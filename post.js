@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { createPass, makePassMaterial } from './fft.js';
 
-const LEVELS = 6, BLOOM = 0.075, SHAFTS = 0.55, HDR_MAX = 60;
+const LEVELS = 6, BLOOM = 0.075, SHAFTS = 0.45, HDR_MAX = 60;
 
 // 13-tap downsample (Jimenez): stable under motion; the first level also weighs down lone sparks (glitter) that would flicker
 const DOWN = /* glsl */`
@@ -31,7 +31,7 @@ const RAYS = /* glsl */`
 varying vec2 vUv; uniform sampler2D t; uniform vec2 sun; uniform float asp;
 void main() {
   vec2 d = (sun - vUv) / 28.0; float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); vec2 p = vUv + d * j; vec3 c = vec3(0.0); float w = 1.0;
-  for (int i = 0; i < 28; i++) { vec3 s = min(texture2D(t, clamp(p, 0.001, 0.999)).rgb, vec3(12.0)); vec2 q = (p - sun) * vec2(asp, 1.0); c += max(s - 1.6, 0.0) * exp(-dot(q, q) * 14.0) * w; w *= 0.965; p += d; }
+  for (int i = 0; i < 28; i++) { vec3 s = min(texture2D(t, clamp(p, 0.001, 0.999)).rgb, vec3(12.0)); vec2 q = (p - sun) * vec2(asp, 1.0); c += max(s - 3.5, 0.0) * exp(-dot(q, q) * 14.0) * w; w *= 0.965; p += d; }
   gl_FragColor = vec4(c / 28.0, 1.0);
 }`;
 // ---- water on the lens: a few drops that bend the image behind them, slide down and dry ----
@@ -72,7 +72,9 @@ void main() {
     vec2 e = vec2(0.006 / asp, 0.006) * w.z;
     col = 0.2 * (col + texture2D(tScene, uv + e).rgb + texture2D(tScene, uv - e).rgb + texture2D(tScene, uv + vec2(e.x, -e.y)).rgb + texture2D(tScene, uv - vec2(e.x, -e.y)).rgb);
   }
-  col = (mix(min(col, vec3(${HDR_MAX.toFixed(1)})), texture2D(tBloom, uv).rgb, uBloom) + texture2D(tRays, uv).rgb * uRays) * w.w;
+  // four taps between texels average 4 x 4 of them: that is the period of the noise the rays are marched with, which else shows as a hatching
+  vec2 tx = 1.0 / vec2(textureSize(tRays, 0)); vec3 rays = (texture2D(tRays, uv + tx).rgb + texture2D(tRays, uv - tx).rgb + texture2D(tRays, uv + vec2(tx.x, -tx.y)).rgb + texture2D(tRays, uv + vec2(-tx.x, tx.y)).rgb) * 0.25;
+  col = (mix(min(col, vec3(${HDR_MAX.toFixed(1)})), texture2D(tBloom, uv).rgb, uBloom) + rays * uRays) * w.w;
   col *= 1.0 - 0.42 * smoothstep(0.25, 1.05, length(c * vec2(mix(1.0, asp, 0.5), 1.0)) * 1.25);   // lens falloff
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
