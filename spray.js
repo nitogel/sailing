@@ -126,16 +126,16 @@ export function createSpray(scene, mobile = false) {
     cool -= dt;
     if (down > thr && cool <= 0) peak = Math.max(peak, down);
     if (peak && down < peak * 0.85) {          // the plunge has bottomed out: one sea thrown up, sized by the impact
-      const hit = smooth(thr, thr + 0.6 * sc, peak); peak = 0; cool = rnd(2.5, 4); points.userData.bursts++;
+      const hit = smooth(thr - 0.1 * sc, thr + 0.4 * sc, peak); peak = 0; cool = rnd(2.5, 4); points.userData.bursts++;
       const up = (3.6 + 2.6 * hit) * K ** 0.25;
-      const much = RATE * Math.sqrt(K) * (0.25 + 0.75 * smooth(7, 17, tws));
+      const much = RATE * Math.sqrt(K) * (0.25 + 0.75 * smooth(7, 15, tws));
       // most of it off the windward bow, so it flies across the foredeck to leeward; a smaller wing peels off to leeward
       for (const [side, share, out] of [[-lee, 1, -0.25], [lee, 0.4, 0.8]]) {
         _lat.copy(_rt).multiplyScalar(side * HULL.beam(HULL.bowWL + 1.2 * K));
         _e.copy(_p).add(_lat);
         _lat.copy(_rt).multiplyScalar(side * out);
-        burst(Math.round((10 + 34 * hit) * share * much), _e, _bv, _lat, up, 0.4 * K, true);
-        burst(Math.round((90 + 300 * hit) * share * much), _e, _bv, _lat, up * 1.15, 0.45 * K, false);
+        burst(Math.round((18 + 34 * hit) * share * much), _e, _bv, _lat, up, 0.4 * K, true);
+        burst(Math.round((180 + 300 * hit) * share * much), _e, _bv, _lat, up * 1.15, 0.45 * K, false);
       }
     }
     accBow += dt * (60 * slam + 90 * cont) * RATE;
