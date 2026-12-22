@@ -294,7 +294,7 @@ sg.setAttribute('position', new THREE.BufferAttribute(lp, 3));
 sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
 const streaks = new THREE.LineSegments(sg, new THREE.LineBasicMaterial({
   vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-streaks.frustumCulled = false;
+streaks.frustumCulled = false; streaks.layers.set(3);   // not in the water's mirror: they fade by colour, not alpha, so there each one blotted out the sky as a black speck
 scene.add(streaks);
 const tmpV = new THREE.Vector3(), _sw = new THREE.Vector3();
 let camPrev = [0, 0], camPrevInit = false;
