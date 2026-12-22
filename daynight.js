@@ -160,7 +160,7 @@ export function createDayNight(o) {
     hemi.color.copy(HS.night).lerp(HS.dusk, ss(-10, -2, e)).lerp(HS.day, ss(-2, 14, e)); hemi.groundColor.copy(HG.night).lerp(HG.day, dayK);
     hemi.intensity = lerp(0.42, 0.3, dayK) * (1 - 0.15 * over);
     // exposure: bright night readable by moonlight; high sun needs less
-    renderer.toneMappingExposure = lerp(1.5, 0.55 - 0.12 * ss(15, 55, e), dayK) * (1 - 0.1 * over);
+    renderer.toneMappingExposure = lerp(1.5, 0.55 - 0.12 * ss(15, 55, e), dayK) * (1 + over * (0.8 * (1 - dayK) - 0.1));   // under an overcast night the sea would go black
 
     // sky + env
     su.sunPosition.value.copy(sun);
