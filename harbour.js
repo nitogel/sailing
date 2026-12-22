@@ -467,12 +467,13 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
     dk = dark;
     moveBoats(dt, t, T, dk);
     const near = far < 700;
-    people.mesh.visible = blobs.visible = flag.mesh.visible = lines.visible = near;
+    people.mesh.visible = blobs.visible = far < 500;   // smaller than five pixels beyond
+    flag.mesh.visible = lines.visible = near;
     if (gulls) gulls.visible = near;
     if (!near) return;
     moveFleet(t, T); moveFlags(T);
     people.U.uHbLamp.value = dk; blobMat.opacity = 0.32 * (1 - 0.7 * dk);
-    movePeople(T, dk);
+    if (people.mesh.visible) movePeople(T, dk);
     if (gulls) moveGulls(dt, t, T);
   }
   return { update, group, folk, craft, birds };

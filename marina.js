@@ -175,15 +175,18 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
     }
     boats.push({ x: 436.5, z: -481, th: 0, loa: 22, beam: 5.6, col: 0xf5f5f1, mast: 0, big: true });
     obsBoats.push({ x0: 433.7, z0: -492, x1: 439.3, z1: -470, boat: true }); }
-  { // the same models as the other players' boats, one instanced set per type and hull colour, sails stowed under covers
-    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3(), sets = new Map();
-    boats.forEach((b, i) => { if (b.big) return; const k = b.loa > 9.4 && i % 2 ? 'hanse460' : 'sloop', key = k + '|' + (k === 'sloop' ? b.col : 0xf4f4f0); if (!sets.has(key)) sets.set(key, []); sets.get(key).push(b); });
-    for (const [key, list] of sets) { const [id, col] = key.split('|'), T = boatParts(id), hullMats = T.mats.slice(); if (+col !== 0xf5f5f1) { hullMats[2] = T.mats[2].clone(); hullMats[2].color.setHex(+col); hullMats[3] = T.mats[3].clone(); hullMats[3].color.setHex(0xe8e4d8); }
-      const cover = new THREE.MeshStandardMaterial({ color: [0x22405f, 0x7d2a2a, 0x3d4a50, 0xcfc4ab][sets.size * 7 + key.length & 3], roughness: 0.9 });
-      for (const [g, mat] of [[T.hull, hullMats], [T.trim, T.trimMat], [T.dark, T.darkMat], [T.mast, T.alu], [T.canvas, T.canvasMat], [T.stowed, cover]]) {
-        const im = new THREE.InstancedMesh(g, mat, list.length); im.name = 'moored';
-        list.forEach((b, i) => { const s = b.loa / T.D.loa; M.compose(P.set(b.x, 0, b.z), Q.setFromAxisAngle(UP, b.th), S.set(s, s, s)); im.setMatrixAt(i, M); (b.parts ||= []).push([im, i]); b.D = T.D; }); im.computeBoundingSphere(); group.add(im); }
-      fleet.boats.push(...list); }
+  { // the same models as the other players' boats, one instanced set per type; the paint of hull, cove stripe and sail cover is per boat. Sails stowed under covers.
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color(), sets = new Map();
+    boats.forEach((b, i) => { if (b.big) return; b.id = b.loa > 9.4 && i % 2 ? 'hanse460' : 'sloop'; if (b.id !== 'sloop') b.col = 0xf4f4f0; const key = b.id + '|' + b.col; if (!sets.has(key)) sets.set(key, []); sets.get(key).push(b); });
+    for (const [key, list] of sets) { const cover = [0x22405f, 0x7d2a2a, 0x3d4a50, 0xcfc4ab][sets.size * 7 + key.length & 3]; for (const b of list) b.cover = cover; fleet.boats.push(...list); }
+    for (const id of ['sloop', 'hanse460']) {
+      const list = fleet.boats.filter((b) => b.id === id), T = boatParts(id), own = (b) => b.col === 0xf5f5f1, white = (m) => { const w = m.clone(); w.color.setHex(0xffffff); return w; };
+      const share = () => { const g = new THREE.BufferGeometry(); g.attributes = T.hull.attributes; g.setIndex(T.hull.index); return g; }, Z = T.hull.groups, rest = share(), zone = (k) => { const g = share(); g.setDrawRange(Z[k].start, Z[k].count); return g; };   // the hull is painted in zones: 2 topsides, 3 cove stripe
+      for (const k of [0, 1, 4]) rest.addGroup(Z[k].start, Z[k].count, k);
+      for (const [g, mat, dry, paint] of [[rest, T.mats], [zone(2), white(T.mats[2]), false, (b) => own(b) ? C.copy(T.mats[2].color) : C.setHex(b.col)], [zone(3), white(T.mats[3]), false, (b) => own(b) ? C.copy(T.mats[3].color) : C.setHex(0xe8e4d8)],
+        [T.trim, T.trimMat, true], [T.dark, T.darkMat, true], [T.mast, T.alu, true], [T.canvas, T.canvasMat, true], [T.stowed, new THREE.MeshStandardMaterial({ roughness: 0.9 }), true, (b) => C.setHex(b.cover)]]) {
+        const im = new THREE.InstancedMesh(g, mat, list.length); im.name = 'moored'; if (dry) im.userData.thinWater = false;   // (stays out of the water's depth pass)
+        list.forEach((b, i) => { const s = b.loa / T.D.loa; M.compose(P.set(b.x, 0, b.z), Q.setFromAxisAngle(UP, b.th), S.set(s, s, s)); im.setMatrixAt(i, M); if (paint) im.setColorAt(i, paint(b)); (b.parts ||= []).push([im, i]); b.D = T.D; }); im.computeBoundingSphere(); group.add(im); } }
     const b = boats.find((q) => q.big), y = motorYacht(b.loa, b.beam); y.position.set(b.x, 0, b.z); group.add(y); fleet.yacht = y; }
   obst.push(...obsBoats);
 

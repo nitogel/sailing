@@ -100,6 +100,8 @@ const spawn = () => { for (let i = 0; i < 20; i++) { const x = (Math.random() - 
 yacht.reset(spawn());
 const LOA = yacht.dims.loa, BK = LOA / 10;          // boat-size scale vs the 10 m sloop (camera, streak heights)
 ocean.setBoat(yacht.dims.wake);
+{ const b = new THREE.Box3(); yacht.group.updateMatrixWorld(true);   // only what reaches down to the waterline goes into the water's depth pass
+  yacht.group.traverse(o => { if (!o.isMesh || o.userData.thinWater !== undefined) return; o.geometry.computeBoundingBox(); o.userData.thinWater = b.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld).min.y < yacht.group.position.y + 0.35; }); }
 // boat selector: reload with ?boat=...
 const boatSel = document.getElementById('boatSel');
 function setBoat(id) { const u = new URL(location.href); u.searchParams.set('boat', id); location.href = u.href; }
@@ -467,7 +469,7 @@ function frame(now) {
 function draw() {
   clouds.prepare(renderer, camera, 'main'); // half-res cloud raymarch, composited in the scene
   ocean.renderDepth(renderer, scene, camera);
-  ocean.renderReflection(renderer, scene, camera);
+  islands.lite(true); ocean.renderReflection(renderer, scene, camera); islands.lite(false);
   shadows.update(yacht.group.position, dn.key);
   if (post) post.render(scene, camera, dn.key, dn.sun.y > -0.03 ? 1 : 0); else renderer.render(scene, camera);
   shadows.after();

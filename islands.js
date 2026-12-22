@@ -324,8 +324,8 @@ transformed *= 1. - smoothstep(${fade[0].toFixed(1)}, ${fade[1].toFixed(1)}, dis
   return m;
 }
 // clumps [r, x, y, z] of a crown -> a dark core each, wrapped in n cards of half width r * size; cell 0 needles, 1 leaves
-function leafy(trunk, clumps, lo, hi, cell, n, size = 0.68) {
-  const rnd = mulberry(clumps.length * 13 + cell), core = mergeParts([...trunk, ...clumps.map(([r, x, y, z]) => ({ geo: new THREE.IcosahedronGeometry(r * 0.66, 0), lo: lo.map((v) => v * 0.6), hi: lo, fn: (g) => g.scale(1, 0.62, 1).translate(x, y, z) }))]);
+function leafy(trunk, clumps, lo, hi, cell, n, size = 0.68, ball = null) {
+  const rnd = mulberry(clumps.length * 13 + cell), core = mergeParts([...trunk, ...clumps.map(([r, x, y, z]) => ({ geo: ball ? ball(r) : new THREE.IcosahedronGeometry(r * 0.66, 0), lo: ball ? lo : lo.map((v) => v * 0.6), hi: ball ? hi : lo, fn: (g) => g.scale(1, 0.62, 1).translate(x, y, z) }))]);
   const pos = [...core.attributes.position.array], nor = [...core.attributes.normal.array], col = [...core.attributes.color.array], uv = new Array(pos.length / 3 * 2).fill(0), O = new THREE.Object3D(), v = new THREE.Vector3();
   const y0 = Math.min(...clumps.map((c) => c[2] - c[0] * 0.8)), y1 = Math.max(...clumps.map((c) => c[2] + c[0] * 0.8));
   for (const [r, x, y, z] of clumps) for (let i = 0; i < n; i++) {
@@ -349,7 +349,7 @@ function tuftGeometry() {
   return cardGeometry(pos, nor, col, uv);
 }
 const PINE = [[0.022, 0.04, 0.014], [0.11, 0.155, 0.05]], OAK = [[0.026, 0.04, 0.017], [0.12, 0.13, 0.058]], CYP = [[0.012, 0.028, 0.013], [0.055, 0.09, 0.034]];
-const stem = (r0, r1, h, lean = 0) => ({ geo: new THREE.CylinderGeometry(r0, r1, h, 5, 1, true), lo: TRUNK, hi: [0.17, 0.125, 0.085], fn: (g) => g.rotateZ(-lean).translate(lean * h / 2, h / 2 - 0.1, 0) });
+const stem = (r0, r1, h, lean = 0, sides = 5) => ({ geo: new THREE.CylinderGeometry(r0, r1, h, sides, 1, true), lo: TRUNK, hi: [0.17, 0.125, 0.085], fn: (g) => g.rotateZ(-lean).translate(lean * h / 2, h / 2 - 0.1, 0) });
 const SCRUB = [[1.1, 0, 0.35, 0], [0.8, 0.9, 0.2, 0.4]];   // maquis: juniper, myrtle, lentisk
 // a tapered branch through the points: one tube, so neither the shading nor the colour breaks at the bends
 function limb(pts, r0, r1, lo = [0.14, 0.1, 0.07], hi = lo) {
@@ -374,7 +374,10 @@ const SPECIES = [
   [[], SCRUB, OAK, 1, 11],
 ];
 // near = the full crown; far = the same clumps with a few big cards, so shape and colour carry over
-const trees = (near) => SPECIES.map(([trunk, clumps, [lo, hi], cell, n], k) => { const g = leafy(near && trunk.length ? boughs(trunk, clumps) : trunk.map(([r0, r1, h, lean]) => stem(r0 * 1.5, r1 * 1.25, h, lean)), clumps, lo, hi, cell, near ? n : 5, near ? 0.68 : 0.94); return k === 3 ? g.scale(0.78, 1.9, 0.78) : g; });
+const CYPRESS = [0.78, 1.9, 0.78];
+const trees = (near) => SPECIES.map(([trunk, clumps, [lo, hi], cell, n], k) => { const g = leafy(near && trunk.length ? boughs(trunk, clumps) : trunk.map(([r0, r1, h, lean]) => stem(r0 * 1.5, r1 * 1.25, h, lean)), clumps, lo, hi, cell, near ? n : 5, near ? 0.68 : 0.94); return k === 3 ? g.scale(...CYPRESS) : g; });
+// from ~400 m a tree is 20 pixels high at most: an octahedron and two cards a clump, a bit lighter than the shaded core of the closer ones
+const farTrees = () => SPECIES.map(([trunk, clumps, [lo, hi], cell], k) => { const g = leafy(trunk.map(([r0, r1, h, lean]) => stem(r0 * 1.5, r1 * 1.25, h, lean, 3)), clumps, lo, hi, cell, 2, 0.8, (r) => new THREE.OctahedronGeometry(r * 0.8, 0)); return k === 3 ? g.scale(...CYPRESS) : g; });
 let leafMat;   // one for the woods and the town
 const leafMaterial = () => leafMat ??= makeTreeMaterial(foliageTexture());
 // the town's cypresses, round trees and bushes (town.js): the same trees as in the woods
@@ -393,7 +396,7 @@ export function createIslands(scene, mobile = false) {
   const terrainMat = makeTerrainMaterial(), foamMat = makeFoamMaterial(), empty = new THREE.BufferGeometry();
   const treeMat = leafMaterial(), leaves = treeMat.map, houseMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   const ROCKS = [...[21, 22, 23].map((s) => rockGeometry(s)), rockGeometry(24, 1)], FAR_ROCKS = [...[21, 22, 23].map((s) => rockGeometry(s, 1)), ROCKS[3]];   // same seeds: the same cuts, so the same outline
-  const TREES = [...trees(false), FAR_ROCKS[0]], NEAR = [...trees(true), ROCKS[0]], rockMat = makeRockMaterial(), K = mobile ? 0.5 : 1, REACH = [700 * K, 1600 * K, 3400 * K, 1e9];
+  const TREES = [...trees(false), FAR_ROCKS[0]], NEAR = [...trees(true), ROCKS[0]], DISTANT = farTrees(), rockMat = makeRockMaterial(), K = mobile ? 0.5 : 1, REACH = [700 * K, 1600 * K, 3400 * K, 1e9];
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0), E = new THREE.Euler();
   const steep = (x, z) => Math.hypot(groundHeight(x + 3, z) - groundHeight(x - 3, z), groundHeight(x, z + 3) - groundHeight(x, z - 3)) / 6;
 
@@ -480,7 +483,7 @@ export function createIslands(scene, mobile = false) {
       Q.setFromEuler(E.set(rnd() * 0.6 - 0.3, rnd() * 6.28, rnd() * 0.6 - 0.3)); S.set(sc * (0.8 + rnd() * 0.8), sc * (0.55 + rnd() * 0.5), sc); P.set(x, h - sc * 0.15, z);
       kinds[5].push([M.compose(P, Q, S).clone(), C.setRGB(1, 0.98, 0.93).multiplyScalar(0.55 + rnd() * 0.35).clone()]);
     }
-    t.trees = kinds.map((list, k) => { if (!list.length) return null; const m = instanced(TREES[k], list, k === 5 ? 'rocks' : 'trees'); m.userData = { n: list.length, k }; return m; }).filter(Boolean);
+    t.trees = kinds.map((list, k) => { if (!list.length) return null; const m = instanced(TREES[k], list, k === 5 ? 'rocks' : 'trees'); m.userData = { n: list.length, hi: NEAR[k], lo: TREES[k], far: DISTANT[k], reach: k === 5 ? ROCK_NEAR : CLOSE, thin: true, thinWater: false }; return m; }).filter(Boolean);   // (thinWater: nothing here stands in the water)
   }
   // broken rock along the waterline, in heaps with bare ledges between; the big blocks lie in the water's edge
   function* strew(t) {
@@ -495,14 +498,35 @@ export function createIslands(scene, mobile = false) {
       const warm = rnd(); let k = loose ? 3 : rnd() * 3 | 0; if (S.z < 0.8) k = 3;   // a small stone needs no more than the 80-triangle shape
       kinds[k].push([M.compose(P, Q, S).clone(), C.setRGB(1, 1 - warm * 0.08, 1 - warm * 0.22).multiplyScalar((0.5 + rnd() * 0.65) * (loose ? 0.75 : 1)).clone()]);
     }
-    t.rocks = kinds.map((list, k) => { if (!list.length) return null; const m = instanced(ROCKS[k], list, 'rocks'); m.userData = { k }; return m; }).filter(Boolean);
+    t.rocks = kinds.map((list, k) => { if (!list.length) return null; const m = instanced(FAR_ROCKS[k], list, 'rocks'); m.userData = { n: list.length, hi: ROCKS[k], lo: FAR_ROCKS[k], reach: ROCK_NEAR }; return m; }).filter(Boolean);
   }
-  const drop = (list) => { for (const m of list) { group.remove(m); m.dispose(); } };
+  // The full shapes only within `reach` of the camera: those instances move into a second mesh, the rest of the tile keeps the simple shape.
+  const detailed = new Set();   // meshes with a near part
+  function split(m, p, n) {
+    const u = m.userData, [mt, col] = u.all ??= [m.instanceMatrix.array.slice(), m.instanceColor.array.slice()];   // kept in the random order that thins the wood
+    if (!u.near) { u.near = new THREE.InstancedMesh(u.hi, m.material, u.n); u.near.setColorAt(0, C); u.near.name = m.name; u.near.receiveShadow = true; u.near.userData.thinWater = u.thinWater; group.add(u.near); detailed.add(m); }
+    const N = u.near, R = u.reach * u.reach, c = [0, 0], to = [m, N];
+    for (let i = 0; i < n; i++) {
+      const o = i * 16, w = (mt[o + 12] - p.x) ** 2 + (mt[o + 13] - p.y) ** 2 + (mt[o + 14] - p.z) ** 2 < R ? 1 : 0, a = to[w].instanceMatrix.array, b = to[w].instanceColor.array, j = c[w]++;
+      for (let q = 0; q < 16; q++) a[j * 16 + q] = mt[o + q];
+      for (let q = 0; q < 3; q++) b[j * 3 + q] = col[i * 3 + q];
+    }
+    to.forEach((x, w) => { x.count = c[w]; x.visible = c[w] > 0; x.instanceMatrix.needsUpdate = x.instanceColor.needsUpdate = true; });
+    N.computeBoundingSphere();
+  }
+  function join(m) {   // out of reach again
+    const u = m.userData; if (!u.near) return;
+    m.instanceMatrix.array.set(u.all[0]); m.instanceColor.array.set(u.all[1]); m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; m.count = u.n; m.visible = true;
+    group.remove(u.near); u.near.dispose(); u.near = u.all = null; detailed.delete(m);
+  }
+  // simple shapes everywhere while the reflection is drawn: it is half size and broken up by the waves
+  const lite = (on) => { for (const m of detailed) m.userData.near.geometry = on ? m.userData.lo : m.userData.hi; };
+  const drop = (list) => { for (const m of list) { join(m); group.remove(m); m.dispose(); } };
   // bring the tiles up to date for a camera position; all = everything now (loading), else one job at a time, about 3 ms of it a frame
   let work = null;
   const finish = (gen) => { while (!gen.next().done); };
   function refresh(p, all) {
-    let job = null, best = 1e9;
+    let job = null, best = 1e9, sorted = false;
     for (const t of tiles) {
       const d = Math.hypot(Math.max(t.x - p.x, 0, p.x - t.x - TILE), Math.max(t.z - p.z, 0, p.z - t.z - TILE), Math.max(0, p.y - 150));
       let lod = REACH.findIndex((r) => d < r); if (lod > t.lod && t.lod >= 0 && d < REACH[t.lod] * 1.15) lod = t.lod;   // a little slack, so a boat on the line does not flip it
@@ -510,8 +534,13 @@ export function createIslands(scene, mobile = false) {
       const wood = d < TREE_FAR * K && !t.trees, stones = d < CLOSE && !t.rocks;
       if (t.trees && d > TREE_FAR * K * 1.3) { drop(t.trees); t.trees = null; }
       if (t.rocks && d > CLOSE * 2) { drop(t.rocks); t.rocks = null; }
-      if (t.trees) for (const m of t.trees) { m.count = Math.ceil(m.userData.n * clamp(1.25 - d / (TREE_FAR * K), 0.12, 1)); const k = m.userData.k; m.geometry = (d < (k === 5 ? ROCK_NEAR : CLOSE) * (m.geometry === NEAR[k] ? 1.1 : 1) ? NEAR : TREES)[k]; }
-      if (t.rocks) for (const m of t.rocks) { const k = m.userData.k; m.geometry = (d < ROCK_NEAR * (m.geometry === ROCKS[k] ? 1.1 : 1) ? ROCKS : FAR_ROCKS)[k]; }
+      t.land.userData.thinWater = d < 900;   // farther off, the shallows are thinner than a pixel
+      for (const list of [t.trees, t.rocks]) if (list) for (const m of list) {
+        const u = m.userData, n = u.thin ? Math.ceil(u.n * clamp(1.25 - d / (TREE_FAR * K), 0.12, 1)) : u.n;
+        if (u.hi !== u.lo && d < u.reach * (u.near ? 1.1 : 1)) {   // sorted afresh every 12 m of the way, one mesh a frame
+          if ((all || !sorted) && (!u.near || u.at.distanceToSquared(p) > 144)) { sorted = true; split(m, p, n); (u.at ??= new THREE.Vector3()).copy(p); }
+        } else { join(m); m.count = n; if (u.far) m.geometry = d > (m.geometry === u.far ? 360 : 400) ? u.far : u.lo; }
+      }
       if (lod === t.lod && !wood && !stones) continue;
       if (all) { if (lod !== t.lod) finish(mesh(t, lod)); if (wood) finish(plant(t)); if (stones) finish(strew(t)); }
       else if (!work && d < best) { best = d; job = () => lod !== t.lod ? mesh(t, lod) : wood ? plant(t) : strew(t); }
@@ -616,5 +645,5 @@ export function createIslands(scene, mobile = false) {
 
   function update(t, camera) { foamUniforms.uTime.value = t; refresh(camera.position); grow(camera.position); }
 
-  return { group, groundHeight, collide, update, places: PLACES, houses, setLight: (x) => { foamUniforms.uLight.value = x; lampMat.opacity = 1 - ss(0.1, 0.45, x); } };
+  return { group, groundHeight, collide, update, lite, places: PLACES, houses, setLight: (x) => { foamUniforms.uLight.value = x; lampMat.opacity = 1 - ss(0.1, 0.45, x); } };
 }
