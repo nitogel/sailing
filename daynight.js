@@ -117,14 +117,14 @@ export function createDayNight(o) {
   const toastEl = document.createElement('div');
   toastEl.style.cssText = 'position:fixed;left:50%;top:62%;transform:translateX(-50%);z-index:25;padding:7px 14px;border-radius:8px;background:rgba(14,24,38,.72);color:#eaf2fa;font:13px ui-monospace,Menlo,monospace;pointer-events:none;opacity:0;transition:opacity .3s';
   document.body.appendChild(toastEl); let toastT = 0;
-  const api = { tod: 12, dark: 0, light: 1, sun, moon, key, stats, get mode() { return Number.isFinite(urlTod) ? 'url' : mode; }, get env() { return envRT; } };
+  const api = { hold: null, tod: 12, dark: 0, light: 1, sun, moon, key, stats, get mode() { return Number.isFinite(urlTod) ? 'url' : mode; }, get env() { return envRT; } };
   api.regenEnv = regenEnv;   // debug/profiling
   api.cycleMode = () => {
     if (Number.isFinite(urlTod)) return;
     mode = MODES[(MODES.indexOf(mode) + 1) % 3]; try { localStorage.setItem('tod.mode', mode); } catch {}
     toastEl.textContent = 'Time: ' + (mode === 'auto' ? `AUTO (a day lasts ${DAY_MIN} min)` : mode === 'day' ? 'DAY (fixed 12:30)' : 'NIGHT (fixed 23:00)'); toastEl.style.opacity = 1; toastT = 2.5;
   };
-  const hourNow = (ms) => Number.isFinite(urlTod) ? urlTod : mode === 'auto' ? gameHours(ms) : FIXED[mode];
+  const hourNow = (ms) => api.hold ?? (Number.isFinite(urlTod) ? urlTod : mode === 'auto' ? gameHours(ms) : FIXED[mode]);   // api.hold: photo mode's clock
 
   let hudMin = -1, hudMode = '';
   const dayRGB = (e, out) => { const t1 = ss(-1, 10, e), t2 = ss(10, 40, e); return out.setRGB(1, lerp(lerp(0.3, 0.7, t1), 0.93, t2), lerp(lerp(0.08, 0.42, t1), 0.8, t2)); };

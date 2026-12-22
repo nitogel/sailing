@@ -33,6 +33,8 @@ import { createMarina, inMarinaZone } from './marina.js';
 import { createWeather } from './weather.js';
 import { createAnchor } from './anchor.js';
 import { createHarbour } from './harbour.js';
+import { createCameraRig } from './camera.js';
+import { createRigSound } from './rigsound.js';
 const horn = createHorn();
 
 const KN = 1.943844, D2R = Math.PI / 180;
@@ -175,11 +177,12 @@ function nextMark() { // reused object: next leg's target (gate = midpoint of bu
 const keys = new Set();
 let stowed = null; // settings saved by the '0' stow-all toggle
 const windSound = createWindSound(); // own AudioContext: engine-off suspend must not mute the wind
+const rigSound = createRigSound();  // creaks, halyards, winches; shares the wind's context, muted with the yacht sounds
 const waterSound = createWaterSound(), bowWave = createBowWave(scene, yacht, ocean);
 const dolphins = createDolphins({ scene, ocean, yacht, camera, groundHeight: noMarina }); // built before the shader warm-up below
-addEventListener('pointerdown', () => { windSound.start(); waterSound.start(); dolphins.start(); }, { once: true });
+addEventListener('pointerdown', () => { windSound.start(); waterSound.start(); dolphins.start(); rigSound.start(windSound.ctx); }, { once: true });
 addEventListener('keydown', e => {
-  windSound.start(); waterSound.start(); dolphins.start(); // needs a user gesture; repeat calls are cheap
+  windSound.start(); waterSound.start(); dolphins.start(); rigSound.start(windSound.ctx); // needs a user gesture; repeat calls are cheap
   if (e.code === 'KeyM') { const m = !windSound.muted; setMute('wind', m); setMute('water', m); }
   if (e.code === 'KeyH' && !e.repeat) horn.set(!mute.yacht);
   keys.add(e.code);
@@ -195,7 +198,7 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyV') minimap.toggleVectors();
     if (e.code === 'Equal' || e.code === 'Minus') minimap.setZoom(e.code === 'Equal' ? 1 : -1);
     if (e.code === 'KeyC') compass.toggle();
-    if (e.code === 'Backslash') { view = (view + 1) % VIEWS.length; cineT = 0; }
+    if (e.code === 'Backslash') rig.cycle();
     if (e.code === 'Tab') document.body.classList.toggle('nohud');
     if (e.code === 'Slash') toggleHelp();
     if (e.code === 'Digit1' || e.code === 'Numpad1') { controls.mainReef = (controls.mainReef + 1) % 4; stowed = null; }
@@ -238,7 +241,7 @@ for (const [k, name, label] of [['wind', 'wind sound', 'Wind'], ['water', 'water
 
 const marina = createMarina({ scene, yacht, groundHeight, controls, pressKey, isMuted: () => mute.water, camera }); // before the shader warm-up
 const anchor = createAnchor({ scene, yacht, groundHeight, controls, pressKey, leaveBerth: () => { if (marina.state.moored) marina.throwLines(); } });
-const harbour = createHarbour({ scene, ocean, camera, yacht, marina, wind, groundHeight, now: () => net.clock.now() });   // moored boats, people, gulls, flags, small craft
+const harbour = createHarbour({ scene, ocean, camera, yacht, marina, wind, groundHeight, now: () => rig.now() });   // moored boats, people, gulls, flags, small craft
 
 // ---- engine sound (WebAudio): firing-rate saw + sub + filtered noise; created on the first ignition key press ----
 function engineSound(on) {
@@ -268,58 +271,9 @@ function updateEngineSound(T) {
   au.master.gain.setTargetAtTime(mute.yacht ? 0 : T.engineRunning ? 0.025 + 0.035 * Math.max(0, (rpm - 800) / 2200) : 0.02, now, 0.08);   // hushed (~-9 dB)
 }
 
-// ---- camera orbit ----
-let orbYaw = 0, orbPitch = Math.atan2(2, 14), orbDist = Math.hypot(14, 2) * BK, camHeading = 0, dragging = false;   // 1.4 x LOA behind, low: water flow past the hull reads as speed
-let lastX = 0, lastY = 0;
-renderer.domElement.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; renderer.domElement.setPointerCapture(e.pointerId); });
-renderer.domElement.addEventListener('pointerup', () => { dragging = false; });
-renderer.domElement.addEventListener('pointercancel', () => { dragging = false; });
-renderer.domElement.addEventListener('pointermove', e => {
-  if (!dragging) return;
-  orbYaw -= (e.clientX - lastX) * 0.005;
-  orbPitch = clamp(orbPitch + (e.clientY - lastY) * 0.005, -0.1, 1.45);
-  lastX = e.clientX; lastY = e.clientY;
-});
-renderer.domElement.addEventListener('wheel', e => {
-  e.preventDefault();
-  orbDist = clamp(orbDist * Math.exp(e.deltaY * 0.001), 6 * BK, 80 * BK);
-}, { passive: false });
-
-const camTarget = new THREE.Vector3(), camPos = new THREE.Vector3(), _tgt = new THREE.Vector3(), _want = new THREE.Vector3();
-let camInit = false;
-// views: chase -> helm (standing at the wheel, rolls with the boat) -> cinema (a slow long-lens orbit)
-const VIEWS = ['chase', 'helm', 'cinema'], _eye = new THREE.Vector3(); let view = 0, cineT = 0;
-function setFov(want, dt) { if (Math.abs(camera.fov - want) > 0.05) { camera.fov += (want - camera.fov) * (1 - Math.exp(-2 * dt)); camera.updateProjectionMatrix(); } }
-function updateCamera(dt, t) {
-  const h = yacht.telemetry.heading || 0;
-  camHeading += wrapPi(h - camHeading) * (1 - Math.exp(-1.5 * dt)); // lag behind turns
-  const p = yacht.group.position;
-  const tgt = _tgt.set(p.x, p.y + 3 * BK, p.z);
-  camera.up.set(0, 1, 0);
-  if (VIEWS[view] === 'helm') {
-    const z = HULL.sternZ - 0.07 * LOA, g = yacht.group; g.updateMatrixWorld();
-    camera.position.copy(g.localToWorld(_eye.set(0.42 * HULL.beam(z), HULL.sheerY(z) + 1.75 + 0.012 * LOA, z)));
-    camera.up.lerp(_want.set(0, 1, 0).applyQuaternion(g.quaternion), 0.45).normalize();   // the head stays more level than the deck
-    const y = h + orbYaw, q = orbPitch - 0.1;
-    camera.lookAt(_tgt.set(Math.sin(y) * Math.cos(q), -Math.sin(q), -Math.cos(y) * Math.cos(q)).add(camera.position));
-    camInit = false; setFov(72, dt); return;
-  }
-  const cine = VIEWS[view] === 'cinema'; if (cine) cineT += dt;
-  const a = camHeading + orbYaw + Math.PI + cineT * 0.05; // behind the boat
-  if (cine) tgt.y += 0.35 * LOA;   // the whole rig in frame
-  const dist = orbDist * (cine ? 2.5 : 1), want = _want.set(
-    tgt.x + Math.sin(a) * Math.cos(orbPitch) * dist,
-    tgt.y + Math.sin(orbPitch) * dist,
-    tgt.z - Math.cos(a) * Math.cos(orbPitch) * dist);
-  if (!camInit) { camPos.copy(want); camTarget.copy(tgt); camInit = true; }
-  const k = 1 - Math.exp(-6 * dt);
-  camPos.lerp(want, k); camTarget.lerp(tgt, k);
-  camera.position.copy(camPos);
-  const minY = ocean.getHeight(camPos.x, camPos.z, t) + BK;
-  if (camera.position.y < minY) camera.position.y = minY;
-  camera.lookAt(camTarget);
-  setFov(cine ? 34 : 55 + 15 * clamp(((yacht.telemetry.speed || 0) * KN - 2) / 10, 0, 1), dt); // speed FOV kick: 55° at 2 kn -> 70° at 12 kn
-}
+// ---- camera: views, handheld motion, photo mode (camera.js) ----
+const rig = createCameraRig({ camera, renderer, scene, yacht, ocean, groundHeight, net, race,
+  getDn: () => dn, getPost: () => post, getRain: () => weather.now.rain });
 
 // ---- wind streaks ----
 const N = 400, BOX = 80;
@@ -407,11 +361,12 @@ function watchFps(raw) {
 // ---- loop ----
 const clock = new THREE.Clock();
 const seaWind = new THREE.Vector2(Math.sin(wind.dir) * wind.speed, -Math.cos(wind.dir) * wind.speed);
-let lastFrame = 0, sndDt = 0, sndHit = 0;
+let lastFrame = 0, sndDt = 0, sndHit = 0, simT = 0;
 function frame(now) {
   if (now - lastFrame < FRAME_MS - 2) { requestAnimationFrame(frame); return; }   // frame cap (2 ms slack for vsync jitter)
   lastFrame = now;
-  const raw = clock.getDelta(), dt = Math.min(raw, 0.1), t = clock.elapsedTime; if (t > 5) watchFps(raw);   // up to 10 fps runs in real time (yacht substeps at 1/120 s); below that the sim slows rather than jumps
+  const raw = clock.getDelta(), real = Math.min(raw, 0.1), held = rig.frozen, dt = held ? 0 : real, t = simT += held ? 0 : raw;   // held: photo mode offline
+  if (clock.elapsedTime > 5) watchFps(raw);   // up to 10 fps runs in real time (yacht substeps at 1/120 s); below that the sim slows rather than jumps
 
   // controls
   const steer = (down('KeyD', 'ArrowRight') ? 1 : 0) - (down('KeyA', 'ArrowLeft') ? 1 : 0);
@@ -437,8 +392,8 @@ function frame(now) {
     seaWind.y += (-Math.cos(wind.baseDir) * wind.baseSpeed - seaWind.y) * a;
     ocean.setWind(Math.hypot(seaWind.x, seaWind.y), Math.atan2(seaWind.x, -seaWind.y));
   }
-  weather.update(dt, camera, net.clock.now(), dn.dark);
-  dn.update(dt, yacht.group.position, camera);   // sun/moon/sky/fog/env before anything reads them
+  weather.update(dt, camera, rig.now(), dn.dark);
+  dn.update(real, yacht.group.position, camera); renderer.toneMappingExposure *= rig.exposure;   // sun/moon/sky/fog/env before anything reads them
   ocean.update(t, camera);
   yacht.update(dt, t, wind, controls);
   islands.collide(yacht, dt);
@@ -452,7 +407,7 @@ function frame(now) {
   spray.update(dt, yacht, ocean, wind.sample(yacht.group.position.x, yacht.group.position.z, _windV));
   dolphins.update(dt, t);
   ocean.pushWake(yacht.group.position.x, yacht.group.position.z, yacht.telemetry.heading, yacht.telemetry.speed, t);
-  updateCamera(dt, t);
+  rig.update(real, t, bw);
   yacht.setViewer(camera);
   race.update(dt, t, camera);
   if ((boardT -= dt) <= 0) { boardT = 0.25; const p = yacht.group.position;
@@ -477,34 +432,41 @@ function frame(now) {
       engine: { on: controls.engineOn, running: T.engineRunning, rpm: T.rpm, throttle: controls.throttle } });
     compass.update(dt, { heading: T.heading || 0, heel: T.heel || 0, pitch: T.pitch || 0 }); }
   clouds.update(dt, camera, wind.dir, wind.speed, clamp(0.25 + wind.speed / 33 * 0.7, 0, 0.95)); // fair-weather cumulus -> storm overcast
-  updateStreaks(dt);
+  updateStreaks(dt); streaks.visible = !rig.photo;
   updateHud(t);
   sndHit = Math.max(sndHit, bw.slamHit);   // a slam lasts one frame: keep it until the sounds next look
-  if ((sndDt += dt) >= 0.05) {             // 20 Hz: the audio parameters glide to their targets, and ~30 AudioParam calls a frame cost ~1 ms
+  if ((sndDt += real) >= 0.05) {             // 20 Hz: the audio parameters glide to their targets, and ~30 AudioParam calls a frame cost ~1 ms
     updateEngineSound(yacht.telemetry);
     const T = yacht.telemetry, mean = Math.hypot(seaWind.x, seaWind.y) || 1;
     waterSound.update(sndDt, { speed: T.speed || 0, crest: bw.crest, slamHit: sndHit, slam: bw.slam,
       heel: T.heel || 0, camDist: camera.position.distanceTo(yacht.group.position) / BK });
     windSound.update(sndDt, { aws: T.aws || 0, awa: T.awa || 0, tws: T.tws || 0, gust01: clamp((wind.speed / mean - 1) / 0.3, 0, 1),
       luff: T.luff || 0, mainFrac: T.mainFrac ?? 1, jibFurl: T.jibFurl || 0, heel: T.heel || 0, speed: T.speed || 0,
-      camYawRel: wrapPi(camHeading + orbYaw - (T.heading || 0)), bft: 0 });
+      camYawRel: rig.yawRel(T.heading || 0), bft: 0 });
+    rigSound.setMuted(mute.yacht);
+    rigSound.update(sndDt, { aws: T.aws || 0, awa: T.awa || 0, heel: T.heel || 0, speed: T.speed || 0, sheet: controls.sheet, jibFurl: T.jibFurl || 0, mainFrac: T.mainFrac ?? 1,
+      boom: yacht.sails.main.theta, mainFlap: yacht.sails.main.flap, jibFlap: yacht.sails.jib.flap, slamHit: sndHit });
     sndDt = 0; sndHit = 0;
   }
   nav.update(camera, navOn ? dn.dark : 0, yacht.telemetry.engineRunning);
+  draw();
+  if (rig.takeShot()) rig.save(draw, pixelRatio());
+  requestAnimationFrame(frame);
+}
+function draw() {
   clouds.prepare(renderer, camera, 'main'); // half-res cloud raymarch, composited in the scene
   ocean.renderDepth(renderer, scene, camera);
   ocean.renderReflection(renderer, scene, camera);
   shadows.update(yacht.group.position, dn.key);
   if (post) post.render(scene, camera, dn.key, dn.sun.y > -0.03 ? 1 : 0); else renderer.render(scene, camera);
   shadows.after();
-  requestAnimationFrame(frame);
 }
 const post = MOBILE ? null : createPost(renderer);   // phones draw straight to the screen: the HDR passes cost too much battery
 const shadows = createShadows({ renderer, scene, sunLight, boat: yacht.group, loa: LOA, mobile: MOBILE, statics: [islands.group, marina.group, lighthouse.group] });
 const weather = createWeather({ scene, wind, clouds, lamps: [lighthouse.position, { x: 480, y: 7, z: -430 }], isMuted: () => mute.wind, mobile: MOBILE });
 const dn = createDayNight({ weather, renderer, scene, sky, sunLight, hemi, pmrem, ocean, clouds, spray, bowWave, islands, streaks, shim: _SHIM, hudEl: $('tod') });
 dn.update(0, yacht.group.position, camera);   // builds the first env map + night sky objects before the warm-up compiles everything
-window.game = { weather, post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, harbour, controls, wind }; // debug/profiling handle
+window.game = { rig, rigSound, weather, post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, harbour, controls, wind }; // debug/profiling handle
 // Shader warm-up: compile every material once at load, incl. parts hidden at start (spinnaker, bow wave, furl roll,
 // exhaust...), for both the screen and the (linear, untonemapped) reflection target. Otherwise the first hoist or
 // first time a part appears freezes the game for up to ~2 s while its shaders compile.
@@ -575,7 +537,7 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
     if (pick !== yacht.id) { setBoat(pick); return; }
     $('mpName').value = myName; net.setName(myName);
     open = false; el.classList.add('hide');
-    windSound.start(); waterSound.start(); dolphins.start();   // the click is a user gesture: start the audio now
+    windSound.start(); waterSound.start(); dolphins.start(); rigSound.start(windSound.ctx);   // the click is a user gesture: start the audio now
   };
   $('startGo').onclick = go;
   // while open, the sim must not see keys (typing a name would steer, reef, call races...); Enter sets sail
