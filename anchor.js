@@ -42,11 +42,9 @@ export function createAnchor({ scene, yacht, groundHeight, controls, pressKey, l
 
   // ---- panel under MARINA (left column)
   const st = document.createElement('style');
-  st.textContent = `#anchor{position:fixed;left:16px;top:242px;width:236px;z-index:19;font-size:12px;line-height:1.5;padding:10px 12px}
-  #anchor .mh{pointer-events:auto;cursor:pointer;letter-spacing:.08em}#anchor .mh::after{content:" \\25BE"}#anchor.col .mh::after{content:" \\25B8"}#anchor.col .mb{display:none}
-  #anchor .bt{display:flex;gap:4px;margin:4px 0}#anchor button{flex:1;pointer-events:auto;font:inherit;font-size:11px;color:var(--fg);background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:3px 4px;cursor:pointer;touch-action:none}
-  #anchor button:hover{background:rgba(255,255,255,.22)}#anchor canvas{width:100%;height:76px;border-radius:6px;margin-top:4px}
-  #anchor .r{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}#anchor .k{color:var(--dim)}#anchor .s{min-height:3em;margin-top:3px}#anchor .bad{color:var(--warn)}#anchor .ok{color:#9f9}`;
+  st.textContent = `#anchor{width:248px}
+  #anchor .bt{display:flex;gap:4px;margin:4px 0}#anchor button{flex:1;font-size:11px;padding:4px;touch-action:none}#anchor canvas{width:100%;height:76px;border-radius:6px;margin-top:4px}
+  #anchor .r{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}#anchor .k{color:var(--dim)}#anchor .s{min-height:3em;margin-top:3px}#anchor .bad{color:var(--warn)}#anchor .ok{color:var(--acc)}`;
   document.head.appendChild(st);
   const el = document.createElement('div'); el.id = 'anchor'; el.className = 'panel col';
   el.innerHTML = `<div class="mh">ANCHOR</div><div class="mb"><div class="bt"><button id="anGo" title="Teleport to the anchorage, under engine, sails stowed">GO TO THE BAY</button></div>
@@ -54,7 +52,7 @@ export function createAnchor({ scene, yacht, groundHeight, controls, pressKey, l
   <div class="r"><span class="k">BOW TO BED</span><span id="anH"></span></div><div class="r"><span class="k">CHAIN / SCOPE</span><span id="anL"></span></div><div class="r"><span class="k">PULL / GRIP</span><span id="anP"></span></div>
   <canvas width="424" height="152"></canvas><div class="s" id="anS" role="status"></div></div>`;
   document.body.appendChild(el);
-  const $ = (id) => el.querySelector('#' + id), cv = el.querySelector('canvas'), g = cv.getContext('2d'), marina = document.getElementById('marina');
+  const $ = (id) => el.querySelector('#' + id), cv = el.querySelector('canvas'), g = cv.getContext('2d');
   el.querySelector('.mh').onclick = () => el.classList.toggle('col');
   $('anGo').addEventListener('pointerdown', e => e.stopPropagation()); $('anGo').onclick = () => { goToBay(); $('anGo').blur(); };
   let hold = 0;
@@ -115,7 +113,6 @@ export function createAnchor({ scene, yacht, groundHeight, controls, pressKey, l
     draw();
     if ((hudT -= dt) <= 0) {
       hudT = 0.2;
-      if (marina && getComputedStyle(el).position === 'fixed') el.style.top = marina.getBoundingClientRect().bottom + 8 + 'px';
       if (el.classList.contains('col')) return;
       $('anH').textContent = T.h > 50 ? '> 50 m' : T.h.toFixed(1) + ' m, ' + bottomAt(bow.x, bow.z).name;
       $('anL').textContent = T.L ? `${T.L.toFixed(0)} m / ${(T.L / T.h).toFixed(1)}:1` : 'stowed';

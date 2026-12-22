@@ -11,25 +11,25 @@ export function createRadio() {
   const box = document.createElement('div');
   box.innerHTML = `
 <style>
-#radio{position:fixed;right:16px;top:16px;width:236px;padding:8px 10px 9px;border-radius:8px;z-index:20;
-  background:linear-gradient(#2a2d33,#16181c);border:1px solid #000;box-shadow:inset 0 1px 0 #444,0 4px 14px rgba(0,0,0,.5);
-  font:11px/1.2 ui-monospace,Menlo,monospace;color:#9aa;user-select:none}
-#radio .lcd{background:#0b1a10;border:1px solid #000;border-radius:3px;padding:5px 7px;height:34px;overflow:hidden;
-  color:#7dff9a;text-shadow:0 0 6px #3f9;box-shadow:inset 0 0 8px #000}
-#radio.off .lcd{color:#1d3324;text-shadow:none}
+#radio{pointer-events:auto;width:248px;box-sizing:border-box;padding:8px 10px 10px;border-radius:var(--r);
+  background:var(--metal);border:1px solid var(--line);
+  font:11px/1.2 ui-monospace,Menlo,monospace;color:#a9bac8;user-select:none}
+#radio .lcd{background:#06141e;border:1px solid #000;border-radius:5px;padding:5px 7px;height:34px;overflow:hidden;
+  color:#8fdcff;text-shadow:0 0 6px rgba(92,200,255,.6);box-shadow:inset 0 0 8px #000}
+#radio.off .lcd{color:#17303f;text-shadow:none}
 #radio .top{display:flex;justify-content:space-between;font-size:10px;opacity:.85}
 #radio .name{font-size:14px;white-space:nowrap;margin-top:3px}
 #radio .row{display:flex;gap:5px;margin-top:7px;align-items:center}
-#radio button{flex:1;font:inherit;color:#ccd;background:linear-gradient(#3a3e46,#24272d);border:1px solid #000;border-radius:3px;
+#radio button{flex:1;min-height:28px;font:inherit;color:#ccd;background:linear-gradient(#3a3e46,#24272d);border:1px solid #000;border-radius:3px;
   padding:3px 0;cursor:pointer;box-shadow:inset 0 1px 0 #555}
 #radio button:active{background:#1b1d22}
-#radio .pwr{color:#f66}#radio:not(.off) .pwr{color:#6f8}
-#radio .vol{flex:2;height:5px;background:#0b1a10;border:1px solid #000;border-radius:3px;overflow:hidden}
-#radio .vol i{display:block;height:100%;background:#4c8}
+#radio .pwr{color:#f66}#radio:not(.off) .pwr{color:var(--acc)}
+#radio .vol{flex:2;height:5px;background:#06141e;border:1px solid #000;border-radius:3px;overflow:hidden}
+#radio .vol i{display:block;height:100%;background:var(--acc)}
 </style>
 <div id="radio" class="off">
   <div class="lcd"><div class="top"><span class="ch"></span><span class="st"></span></div><div class="name"></div></div>
-  <div class="row"><button class="pwr" title="K">⏻</button><button data-d="-1" title="[">◀◀</button><button data-d="1" title="]">▶▶</button>
+  <div class="row"><button class="pwr" title="K" aria-label="Radio power"><svg class="ic" aria-hidden="true"><use href="#i-power"/></svg></button><button data-d="-1" title="[" aria-label="Previous station"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button><button data-d="1" title="]" aria-label="Next station"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>
   <button data-v="-1" title=";">−</button><div class="vol"><i></i></div><button data-v="1" title="'">+</button></div>
 </div>`;
   document.body.appendChild(box);

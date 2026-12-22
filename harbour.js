@@ -35,41 +35,48 @@ function instanced(geo, mat, n, name, centre, radius) {
 }
 
 // ---------------------------------------------------------------- people: one figure, limbs swung in the vertex shader
-// bone: 0 body, 1/2 left thigh/shin, 3/4 right, 5/6 left arm/forearm, 7/8 right. part: 0 skin, 1 shirt, 2 trousers, 3 shoes, 4 hair, 5 hat, 6 skirt
+// bone: 0 body, 1/2 left thigh/shin, 3/4 right, 5/6 left arm/forearm, 7/8 right.
+// part: 0 skin, 1 shirt, 2 trousers, 3 shoes, 4 hair, 5 hat, 6 skirt, 7 long hair, 8 hat band
 function personGeometry() {
-  const out = [], add = (g, bone, part) => { g = g.toNonIndexed(); g.deleteAttribute('uv'); const n = g.attributes.position.count; g.setAttribute('bone', new THREE.BufferAttribute(new Float32Array(n).fill(bone), 1)); g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1)); out.push(g); };
-  const cyl = (rt, rb, y0, y1, x, seg = 6, sz = 1) => new THREE.CylinderGeometry(rt, rb, y1 - y0, seg).scale(1, 1, sz).translate(x, (y0 + y1) / 2, 0);
-  for (const [x, t] of [[-0.095, 1], [0.095, 3]]) {
-    add(cyl(0.082, 0.06, 0.48, 0.94, x), t, 2);
-    add(cyl(0.058, 0.042, 0.07, 0.49, x), t + 1, 2);
-    add(new THREE.BoxGeometry(0.1, 0.08, 0.25).translate(x, 0.04, -0.045), t + 1, 3);
+  const out = [], add = (g, bone, part) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const n = g.attributes.position.count; g.setAttribute('hBone', new THREE.BufferAttribute(new Float32Array(n).fill(bone), 1)); g.setAttribute('hPart', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1)); out.push(g); };
+  // a turned shape from [radius, height] pairs, bottom up; sz flattens it front to back
+  const turned = (pts, x = 0, sz = 1, seg = 8) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg).scale(1, 1, sz).translate(x, 0, 0);
+  const ball = (rx, ry, rz, x, y, z, w = 8, h = 6) => new THREE.SphereGeometry(1, w, h).scale(rx, ry, rz).translate(x, y, z);
+  for (const [sx, t] of [[-1, 1], [1, 3]]) {
+    add(turned([[0.05, 0.47], [0.062, 0.6], [0.078, 0.78], [0.084, 0.93]], sx * 0.09), t, 2);
+    add(turned([[0.033, 0.07], [0.039, 0.18], [0.06, 0.34], [0.047, 0.45], [0.05, 0.5]], sx * 0.092), t + 1, 2);
+    add(ball(0.052, 0.045, 0.125, sx * 0.094, 0.045, -0.035), t + 1, 3);
   }
-  add(cyl(0.15, 0.162, 0.9, 1.06, 0, 8, 0.68), 0, 2);                                   // hips
-  add(cyl(0.155, 0.135, 1.06, 1.27, 0, 8, 0.66), 0, 1);                                 // waist, chest, shoulders
-  add(cyl(0.19, 0.155, 1.27, 1.45, 0, 8, 0.6), 0, 1);
-  add(cyl(0.075, 0.19, 1.45, 1.52, 0, 8, 0.6), 0, 1);
-  add(cyl(0.045, 0.05, 1.5, 1.57, 0), 0, 0);
-  add(new THREE.SphereGeometry(0.105, 9, 7).scale(0.93, 1.15, 1).translate(0, 1.65, 0), 0, 0);
-  add(new THREE.SphereGeometry(0.113, 9, 5, 0, TAU, 0, 1.75).rotateX(0.45).scale(0.95, 1.13, 1.02).translate(0, 1.662, 0.008), 0, 4);
-  add(new THREE.CylinderGeometry(0.19, 0.2, 0.018, 12).translate(0, 1.73, 0), 0, 5);
-  add(new THREE.CylinderGeometry(0.09, 0.112, 0.09, 10).translate(0, 1.78, 0), 0, 5);
-  add(cyl(0.155, 0.25, 0.55, 1.02, 0, 10, 0.75), 0, 6);
-  for (const [x, t] of [[-0.228, 5], [0.228, 7]]) {
-    add(cyl(0.052, 0.04, 1.13, 1.45, x), t, 1);
-    add(cyl(0.038, 0.028, 0.86, 1.14, x), t + 1, 0);
-    add(new THREE.SphereGeometry(0.038, 5, 4).scale(0.8, 1.3, 1).translate(x, 0.82, 0), t + 1, 0);
+  add(turned([[0.02, 0.85], [0.12, 0.87], [0.162, 0.95], [0.148, 1.02], [0.132, 1.07]], 0, 0.68, 10), 0, 2);   // hips
+  add(turned([[0.132, 1.07], [0.128, 1.14], [0.148, 1.24], [0.172, 1.34], [0.18, 1.41], [0.15, 1.47], [0.085, 1.505], [0.045, 1.525]], 0, 0.62, 10), 0, 1);   // waist, chest, sloping shoulders
+  add(turned([[0.046, 1.49], [0.042, 1.59]]), 0, 0);
+  add(ball(0.09, 0.118, 0.098, 0, 1.66, -0.004, 10, 8), 0, 0);
+  add(ball(0.016, 0.026, 0.022, 0, 1.645, -0.098, 5, 4), 0, 0);   // nose
+  add(new THREE.SphereGeometry(0.108, 10, 6, 0, TAU, 0, 1.75).rotateX(0.5).scale(0.95, 1.14, 1.02).translate(0, 1.668, 0.006), 0, 4);
+  add(ball(0.11, 0.15, 0.065, 0, 1.585, 0.055), 0, 7);
+  const hat = (g) => g.translate(0, -1.74, 0).rotateX(0.1).translate(0, 1.74, 0);
+  add(hat(turned([[0.175, 1.728], [0.17, 1.738], [0.1, 1.748]], 0, 1, 12)), 0, 5);
+  add(hat(turned([[0.102, 1.74], [0.094, 1.805], [0.065, 1.825], [0.001, 1.82]], 0, 1, 10)), 0, 5);
+  add(hat(turned([[0.104, 1.746], [0.101, 1.77]], 0, 1, 10)), 0, 8);
+  add(turned([[0.245, 0.55], [0.215, 0.74], [0.188, 0.93], [0.142, 1.065]], 0, 0.76, 10), 0, 6);
+  for (const [sx, t] of [[-1, 5], [1, 7]]) {
+    add(ball(0.056, 0.062, 0.056, sx * 0.172, 1.415, 0), t, 1);
+    add(turned([[0.042, 1.27], [0.05, 1.36], [0.052, 1.43]], sx * 0.208, 1, 7), t, 1);                    // short sleeve
+    add(turned([[0.031, 1.12], [0.04, 1.22], [0.039, 1.28]], sx * 0.212, 1, 7), t, 0);
+    add(turned([[0.022, 0.87], [0.035, 1.03], [0.031, 1.14]], sx * 0.218, 1, 7), t + 1, 0);
+    add(ball(0.022, 0.058, 0.036, sx * 0.218, 0.825, -0.004, 6, 5), t + 1, 0);
   }
   return mergeGeometries(out);
 }
 const PEOPLE_V = `
-attribute float bone; attribute float part; attribute vec4 anim; attribute vec3 cShirt; attribute vec3 cPants; attribute vec4 cSkin;
-varying vec3 vPc;
-vec2 gait(float u, float s) {   // hip angle and knee bend: planted foot goes back exactly as fast as the body goes on
+attribute float hBone; attribute float hPart; attribute vec4 hAnim; attribute vec3 hShirt; attribute vec3 hPants; attribute vec4 hSkin;
+varying vec3 vHc;
+vec2 hGait(float u, float s) {   // hip angle and knee bend: planted foot goes back exactly as fast as the body goes on
   float x, k = 0.0;
   if (u < 0.5) x = s * (0.5 - 2.0 * u); else { float w = 2.0 * u - 1.0; x = s * (w * w * (3.0 - 2.0 * w) - 0.5); k = sin(3.14159 * w) * 1.05; }
   return vec2(asin(clamp(x / 0.9, -0.9, 0.9)), k);
 }
-void turn(inout vec3 p, inout vec3 n, float py, float a) {   // about a sideways axis at height py; + swings a hanging limb forward (-z)
+void hTurn(inout vec3 p, inout vec3 n, float py, float a) {   // about a sideways axis at height py; + swings a hanging limb forward (-z)
   float c = cos(a), s = sin(a), y = p.y - py, z = p.z;
   p.y = py + y * c - z * s; p.z = z * c + y * s;
   n.yz = vec2(n.y * c - n.z * s, n.z * c + n.y * s);
@@ -78,47 +85,52 @@ const PEOPLE_POSE = `
 vec3 pP = position, objectNormal = vec3(normal);
 {
   vec2 l = vec2(0.0), r = vec2(0.0), al = vec2(0.04, 0.12), ar = vec2(0.04, 0.12); float drop = 0.0;
-  int flags = int(cSkin.a + 0.5);
-  if (anim.y > 1.5) { l = r = vec2(1.57, 1.57); al = ar = vec2(0.4, 0.85); }
-  else if (anim.y > 0.5) {
-    float u = fract(anim.x), v = fract(anim.x + 0.5);
-    l = gait(u, anim.w) * anim.z; r = gait(v, anim.w) * anim.z;
+  int flags = int(hSkin.a + 0.5);
+  if (hAnim.y > 1.5) { float q = hAnim.w; l = vec2(1.57, 1.45 + 0.3 * q); r = vec2(1.57, 1.8 - 0.35 * q); al = vec2(0.3 + 0.25 * q, 0.7 + 0.5 * q); ar = vec2(0.5 - 0.2 * q, 1.1 - 0.4 * q); }
+  else if (hAnim.y > 0.5) {
+    float u = fract(hAnim.x), v = fract(hAnim.x + 0.5);
+    l = hGait(u, hAnim.w) * hAnim.z; r = hGait(v, hAnim.w) * hAnim.z;
     drop = 0.9 * (1.0 - cos(u < 0.5 ? l.x : r.x));
     al = vec2(r.x * 0.75, 0.2 + max(r.x, 0.0) * 0.5); ar = vec2(l.x * 0.75, 0.2 + max(l.x, 0.0) * 0.5);
-  } else { float g = anim.z * smoothstep(0.1, 0.8, sin(anim.x * 6.2832)); ar += vec2(g * 0.35, g * (1.3 + 0.3 * sin(anim.x * 40.0))); }
-  int b = int(bone + 0.5);
-  if (b == 2) turn(pP, objectNormal, 0.48, -l.y);
-  if (b == 1 || b == 2) turn(pP, objectNormal, 0.92, l.x);
-  if (b == 4) turn(pP, objectNormal, 0.48, -r.y);
-  if (b == 3 || b == 4) turn(pP, objectNormal, 0.92, r.x);
-  if (b == 6) turn(pP, objectNormal, 1.13, al.y);
-  if (b == 5 || b == 6) turn(pP, objectNormal, 1.43, al.x);
-  if (b == 8) turn(pP, objectNormal, 1.13, ar.y);
-  if (b == 7 || b == 8) turn(pP, objectNormal, 1.43, ar.x);
-  int pt = int(part + 0.5); bool hat = (flags & 1) != 0, skirt = (flags & 2) != 0, shorts = (flags & 4) != 0;
-  if ((pt == 5 && !hat) || (pt == 6 && !skirt)) pP = vec3(0.0, 1.2, 0.0);
-  if (pt == 6 && anim.y > 1.5) { turn(pP, objectNormal, 0.95, 1.35); }   // sitting: the skirt lies over the thighs
+  } else {
+    if (hAnim.w < 0.5) { l = vec2(0.09, 0.1); r = vec2(-0.05, 0.02); } else { l = vec2(-0.04, 0.02); r = vec2(0.06, 0.12); }   // weight on one leg
+    if (hAnim.w > 0.75) al = vec2(-0.25, 0.5); else if (hAnim.w < 0.2) al = vec2(0.3, 1.6);   // hand behind the back / holding a phone
+    float g = hAnim.z * smoothstep(0.1, 0.8, sin(hAnim.x * 6.2832)); ar += vec2(g * 0.35, g * (1.3 + 0.3 * sin(hAnim.x * 40.0))); }
+  int b = int(hBone + 0.5);
+  if (b == 2) hTurn(pP, objectNormal, 0.48, -l.y);
+  if (b == 1 || b == 2) hTurn(pP, objectNormal, 0.92, l.x);
+  if (b == 4) hTurn(pP, objectNormal, 0.48, -r.y);
+  if (b == 3 || b == 4) hTurn(pP, objectNormal, 0.92, r.x);
+  if (b == 6) hTurn(pP, objectNormal, 1.13, al.y);
+  if (b == 5 || b == 6) hTurn(pP, objectNormal, 1.43, al.x);
+  if (b == 8) hTurn(pP, objectNormal, 1.13, ar.y);
+  if (b == 7 || b == 8) hTurn(pP, objectNormal, 1.43, ar.x);
+  int pt = int(hPart + 0.5); bool hat = (flags & 1) != 0, skirt = (flags & 2) != 0, shorts = (flags & 4) != 0;
+  if (((pt == 5 || pt == 8) && !hat) || (pt == 6 && !skirt) || (pt == 7 && (flags & 64) == 0)) pP = vec3(0.0, 1.2, 0.0);
+  if (pt == 6 && hAnim.y > 1.5) { hTurn(pP, objectNormal, 0.95, 1.35); }   // sitting: the skirt lies over the thighs
   pP.y -= drop;
   bool bare = (pt == 2 && (b == 2 || b == 4) && (skirt || shorts)) || (pt == 2 && skirt && (b == 1 || b == 3));
-  vPc = pt == 0 || bare ? cSkin.rgb : pt == 1 ? cShirt : pt == 2 ? cPants : pt == 3 ? cPants * 0.35 + 0.02 : pt == 4 ? cSkin.rgb * cSkin.rgb * 0.22 : pt == 5 ? ((flags & 8) != 0 ? vec3(0.75, 0.73, 0.68) : vec3(0.55, 0.4, 0.16)) : cPants;
+  int hc = (flags >> 4) & 3;
+  vec3 hair = hc == 0 ? vec3(0.018, 0.012, 0.008) : hc == 1 ? vec3(0.07, 0.033, 0.014) : hc == 2 ? vec3(0.3, 0.18, 0.06) : vec3(0.2, 0.19, 0.18);
+  vHc = pt == 0 || bare ? hSkin.rgb : pt == 1 ? hShirt : pt == 2 ? hPants : pt == 3 ? hPants * 0.3 + 0.015 : pt == 4 || pt == 7 ? hair : pt == 5 ? ((flags & 8) != 0 ? vec3(0.74, 0.7, 0.6) : vec3(0.52, 0.37, 0.15)) : pt == 8 ? hShirt * 0.3 : hPants;
 }`;
 function createPeople(n, rnd) {
   const geo = personGeometry(), anim = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4), shirt = new Float32Array(n * 3), pants = new Float32Array(n * 3), skin = new Float32Array(n * 4);
   anim.setUsage(THREE.DynamicDrawUsage);
   const pick = (a) => lin(a[(rnd() * a.length) | 0]);
   for (let i = 0; i < n; i++) {
-    const c = pick([0xf2f0ea, 0xf2f0ea, 0xc8463c, 0x2f5f8a, 0x7fa8c4, 0xe8c46a, 0x3f7a62, 0x23262c, 0xd98a9a, 0xd9712f]), p = pick([0x2b3550, 0x3a3c40, 0xc8b48c, 0xe8e2d4, 0x55606e, 0x8a3f34, 0x274a5a]), k = pick([0xd9a183, 0xc98a63, 0xb87752, 0xe0b096, 0x8a5a3c]);
+    const c = pick([0xeeeae0, 0xf3f1ea, 0x9fb7c9, 0x3d5a77, 0xa8524a, 0xd9c08a, 0x6f8a74, 0x30353d, 0xd7a3a0, 0xbd7a4e, 0x8a9096]), p = pick([0x2b3550, 0x3a3c40, 0xb8a684, 0xd8d1c0, 0x5a6678, 0x4a4038, 0x7c8894]), k = pick([0xdcae8c, 0xcc9a76, 0xb98260, 0xe6bea0, 0x8f6248]);
     shirt.set([c.r, c.g, c.b], i * 3); pants.set([p.r, p.g, p.b], i * 3);
-    const skirt = rnd() < 0.3;
-    skin.set([k.r, k.g, k.b, (rnd() < 0.45 ? 1 : 0) | (skirt ? 2 : rnd() < 0.55 ? 4 : 0) | (rnd() < 0.4 ? 8 : 0)], i * 4);
+    const skirt = rnd() < 0.3;   // flags: 1 hat, 2 skirt, 4 shorts, 8 white hat, 16+32 hair colour, 64 long hair
+    skin.set([k.r, k.g, k.b, (rnd() < 0.4 ? 1 : 0) | (skirt ? 2 : rnd() < 0.55 ? 4 : 0) | (rnd() < 0.4 ? 8 : 0) | ((rnd() * 4) | 0) << 4 | (rnd() < (skirt ? 0.85 : 0.12) ? 64 : 0)], i * 4);
   }
-  geo.setAttribute('anim', anim);
-  geo.setAttribute('cShirt', new THREE.InstancedBufferAttribute(shirt, 3)); geo.setAttribute('cPants', new THREE.InstancedBufferAttribute(pants, 3)); geo.setAttribute('cSkin', new THREE.InstancedBufferAttribute(skin, 4));
-  const U = { uLamp: { value: 0 } }, mat = new THREE.MeshLambertMaterial();
+  geo.setAttribute('hAnim', anim);
+  geo.setAttribute('hShirt', new THREE.InstancedBufferAttribute(shirt, 3)); geo.setAttribute('hPants', new THREE.InstancedBufferAttribute(pants, 3)); geo.setAttribute('hSkin', new THREE.InstancedBufferAttribute(skin, 4));
+  const U = { uHbLamp: { value: 0 } }, mat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + PEOPLE_V).replace('#include <beginnormal_vertex>', PEOPLE_POSE).replace('#include <begin_vertex>', 'vec3 transformed = pP;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPc; uniform float uLamp;').replace('#include <map_fragment>', 'diffuseColor.rgb = vPc;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vPc * vec3(1.0, 0.55, 0.22) * 0.3 * uLamp;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHc; uniform float uHbLamp;').replace('#include <map_fragment>', 'diffuseColor.rgb = vHc;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vHc * vec3(1.0, 0.55, 0.22) * 0.3 * uHbLamp;');
   };
   const mesh = instanced(geo, mat, n, 'harbourPeople'); mesh.receiveShadow = true;
   return { mesh, anim, U };
@@ -126,7 +138,7 @@ function createPeople(n, rnd) {
 
 // ---------------------------------------------------------------- gulls
 function gullGeometry() {
-  const out = [], add = (g, wing) => { g.setAttribute('wing', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(wing), 1)); out.push(g); };
+  const out = [], add = (g, wing) => { g.setAttribute('hWing', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(wing), 1)); out.push(g); };
   const W = 0xe9e9e6, GREY = 0x8d949e, BLACK = 0x14161a;
   add(tint(new THREE.SphereGeometry(1, 8, 6).scale(0.085, 0.085, 0.25), W), 0);
   add(tint(new THREE.SphereGeometry(0.065, 8, 6).translate(0, 0.04, -0.25), W), 0);
@@ -142,12 +154,12 @@ function gullGeometry() {
   return mergeGeometries(out);
 }
 function gullMaterial() {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float wing; attribute vec2 pose;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hWing; attribute vec2 hPose;')
       .replace('#include <beginnormal_vertex>', `vec3 gP = position, objectNormal = vec3(normal);
-if (wing > 0.5) {
-  float x = abs(gP.x), s = sign(gP.x), a = pose.x, b = pose.x * 1.5 - 0.24, f = pose.y, i = min(x, 0.34), o = max(x - 0.34, 0.0), ang = x > 0.34 ? b : a;
+if (hWing > 0.5) {
+  float x = abs(gP.x), s = sign(gP.x), a = hPose.x, b = hPose.x * 1.5 - 0.24, f = hPose.y, i = min(x, 0.34), o = max(x - 0.34, 0.0), ang = x > 0.34 ? b : a;
   float z = gP.z;
   gP.x = s * mix(i * cos(a) + o * cos(b), 0.088 - x * 0.05, f);   // folded: flat against the flank, tips crossed over the tail
   gP.y = mix(i * sin(a) + o * sin(b), 0.03 - z * 0.4 + x * 0.04, f);
@@ -168,21 +180,27 @@ function flagTexture() {
   band(192, ['#f2c230', '#1c6b45', '#f2c230']);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
+// cloth lets the sun through: seen from the side away from it, sails and flags still glow
+const THROUGH = `#include <emissivemap_fragment>
+#if NUM_DIR_LIGHTS > 0
+totalEmissiveRadiance += diffuseColor.rgb * directionalLights[0].color * 0.13 * max(-dot(normal, directionalLights[0].direction), 0.0);
+#endif`;
 function createFlags(list) {   // list: [{ w, h, row, pennant }]
   const geo = new THREE.PlaneGeometry(1, 1, 12, 4).translate(0.5, -0.5, 0), look = new Float32Array(list.length * 4);
   list.forEach((f, i) => look.set([f.row, f.pennant ? 1 : 0, i * 1.9, f.w], i * 4));
-  geo.setAttribute('look', new THREE.InstancedBufferAttribute(look, 4));
-  const U = { uT: { value: 0 }, uFly: { value: 0 } }, mat = new THREE.MeshLambertMaterial({ map: flagTexture(), side: THREE.DoubleSide });
+  geo.setAttribute('hLook', new THREE.InstancedBufferAttribute(look, 4));
+  const U = { uHbT: { value: 0 }, uHbFly: { value: 0 } }, mat = new THREE.MeshStandardMaterial({ map: flagTexture(), roughness: 0.8, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 look; uniform float uT, uFly;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vec2(uv.x, (uv.y + 3.0 - look.x) * 0.25);')
-      .replace('#include <beginnormal_vertex>', `float fu = position.x, fk = uFly, fa = fu * 8.0 - uT * (4.0 + 7.0 * fk) + look.z, amp = 0.09 * (0.35 + 0.65 * fk);
-vec3 fP = vec3(fu * (0.25 + 0.75 * fk), position.y * (1.0 - look.y * fu * 0.9) - look.y * fu * 0.45, 0.0);
-fP.y -= (1.0 - fk) * fu * look.w * 0.8 / max(look.w, 1.0) + 0.04 * fu * sin(fa * 0.7);   // hangs in light air
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 hLook; uniform float uHbT, uHbFly;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vec2(uv.x, (uv.y + 3.0 - hLook.x) * 0.25);')
+      .replace('#include <beginnormal_vertex>', `float fu = position.x, fk = uHbFly, fa = fu * 8.0 - uHbT * (4.0 + 7.0 * fk) + hLook.z, amp = 0.09 * (0.35 + 0.65 * fk);
+vec3 fP = vec3(fu * (0.25 + 0.75 * fk), position.y * (1.0 - hLook.y * fu * 0.9) - hLook.y * fu * 0.45, 0.0);
+fP.y -= (1.0 - fk) * fu * hLook.w * 0.8 / max(hLook.w, 1.0) + 0.04 * fu * sin(fa * 0.7);   // hangs in light air
 fP.z = amp * fu * sin(fa + position.y * 2.0) + 0.05 * fk * fu * sin(fa * 2.1 - position.y * 5.0);
 vec3 objectNormal = normalize(vec3(-amp * (sin(fa + position.y * 2.0) + fu * 8.0 * cos(fa + position.y * 2.0)), 0.0, 1.0));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = fP;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', THROUGH);
   };
   const mesh = instanced(geo, mat, list.length, 'harbourFlags', new THREE.Vector3(CX + 20, 8, CZ), 130);
   list.forEach((f, i) => f.i = i);
@@ -230,16 +248,18 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
   const mobile = matchMedia('(pointer: coarse)').matches, rnd = mulberry(4711);
   const group = new THREE.Group(); group.name = 'harbour'; scene.add(group);
   camera.layers.enable(SMALL);
-  const small = (o) => { o.layers.set(SMALL); group.add(o); return o; };
+  const small = (o) => { o.layers.set(SMALL); o.userData.thinWater = false; group.add(o); return o; };   // (thinWater: nor in water.js's depth prepass)
   const fleet = marina.fleet;
 
   // ---- small boats
   const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide });
-  const sailMat = new THREE.MeshLambertMaterial({ color: 0xf1ead8, side: THREE.DoubleSide }), sailGeo = sailGeometry();
+  const sailMat = new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.75, side: THREE.DoubleSide }), sailGeo = sailGeometry();
+  sailMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', THROUGH); };
+  sailMat.customProgramCacheKey = () => 'harbourSail';
   const craft = ROUTES.slice(0, mobile ? 3 : ROUTES.length).map((def, k) => {
     const spec = BOATS[def.type](), mesh = new THREE.Mesh(mergeGeometries(spec.g), boatMat); mesh.name = 'harbourBoat'; mesh.receiveShadow = true; mesh.rotation.order = 'YXZ'; group.add(mesh);
     let sail = null; if (def.type === 'sailer') { sail = new THREE.Mesh(sailGeo, sailMat); mesh.add(sail); }
-    return { ...spec, route: buildRoute(def), mesh, sail, s: {}, w: {}, ox: 0, oz: 0, ph: k * 2.3 };
+    return { ...spec, route: buildRoute(def), mesh, sail, s: {}, w: {}, ox: 0, oz: 0, rate: 1, lag: 0, a: {}, ph: k * 2.3 };
   });
 
   // ---- people: walkers, sitters, talkers, then the boats' crews
@@ -264,7 +284,7 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
   const NG = mobile ? 0 : 20, pose = new Float32Array(NG * 2), poseA = new THREE.InstancedBufferAttribute(pose, 2); poseA.setUsage(THREE.DynamicDrawUsage);
   let gulls = null; const birds = [];
   if (NG) {
-    const g = gullGeometry(); g.setAttribute('pose', poseA);
+    const g = gullGeometry(); g.setAttribute('hPose', poseA);
     gulls = small(instanced(g, gullMaterial(), NG, 'harbourGulls'));
     const fishers = craft.filter((_, i) => ROUTES[i].type === 'pasara');
     const perch = [[441.4, 2.2, -390], [441.4, 2.2, -420], [441.4, 2.2, -444], [346.6, 4.32, -430]];
@@ -300,7 +320,7 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
   const wg = new THREE.BufferGeometry(); wg.setIndex(wix);
   for (const [n, a, s] of [['position', wpos, 3], ['color', wcol, 4], ['uv', wuv, 2]]) wg.setAttribute(n, new THREE.BufferAttribute(a, s).setUsage(THREE.DynamicDrawUsage));
   wg.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(wpos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  const wake = new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, alphaMap: foamTexture(mulberry(5)), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const wake = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, transparent: true, depthWrite: false, alphaMap: foamTexture(mulberry(5)), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
   wake.name = 'harbourWake'; wake.frustumCulled = false; wake.renderOrder = 2; small(wake);
   const lpos = new Float32Array(NB * 9), lcol = new Float32Array(NB * 9), lg = new THREE.BufferGeometry();
   lg.setAttribute('position', new THREE.BufferAttribute(lpos, 3).setUsage(THREE.DynamicDrawUsage)); lg.setAttribute('color', new THREE.BufferAttribute(lcol, 3).setUsage(THREE.DynamicDrawUsage));
@@ -311,7 +331,16 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
   function moveBoats(dt, t, T, dark) {
     const yp = yacht.group.position, reach = yacht.dims.loa / 2 + 9, night = dark > 0.3;
     for (let n = 0; n < NB; n++) {
-      const c = craft[n], o = c.route.at(T, c.s);
+      const c = craft[n];
+      // In the lanes there is no room to go round you, so a boat eases to a stop while you lie across its path and then
+      // hurries to get back on time (local only). Gives up after 40 s and passes through, e.g. if you anchor in the fairway.
+      { const q = c.route.at(T - c.lag + 4, c.a), hd = yacht.telemetry.heading || 0, ux = Math.sin(hd), uz = -Math.cos(hd), half = yacht.dims.loa / 2;
+        const gap = (x, z) => { const k = clamp((x - yp.x) * ux + (z - yp.z) * uz, -half, half); return Math.hypot(x - yp.x - ux * k, z - yp.z - uz * k); };   // to your centreline
+        const room = c.B / 2 + yacht.dims.beam / 2 + 1.5, here = c.route.at(T - c.lag, c.s);
+        const blocked = c.lag < 40 && inMarinaZone(here.x, here.z) && gap(q.x, q.z) < room && gap(q.x, q.z) < gap(here.x, here.z);
+        c.rate += ((blocked ? 0 : c.lag > 0.05 ? 1.35 : 1) - c.rate) * (1 - Math.exp(-1.2 * dt));
+        c.lag = Math.max(0, c.lag + (1 - c.rate) * dt); }
+      const o = c.route.at(T - c.lag, c.s); o.v *= c.rate;
       // keep out of your way: a side-step in open water (in the harbour there is no room: the boats just pass through)
       let tx = 0, tz = 0; const dx = o.x - yp.x, dz = o.z - yp.z, d = Math.hypot(dx, dz) || 1;
       if (d < reach && !inMarinaZone(o.x, o.z)) { tx = dx / d * (reach - d); tz = dz / d * (reach - d); if (groundHeight(o.x + tx, o.z + tz) > -1.5) tx = tz = 0; }
@@ -328,7 +357,7 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
       // wake: where the route was a moment ago
       const back = c.L * 0.45, k0 = Math.min(1, Math.max(0, o.v - 0.6) / 2.5);
       for (let k = 0; k < NW; k++) {
-        const w = k ? c.route.at(T - k * 0.45 - back / (o.v + 1), c.w) : o, fade = 1 - k / (NW - 1);
+        const w = k ? c.route.at(T - c.lag - k * 0.45 - back / (o.v + 1), c.w) : o, fade = 1 - k / (NW - 1);
         const wx = k ? w.x + c.ox * fade : x - fx * back, wz = k ? w.z + c.oz * fade : z - fz * back, half = c.B * 0.22 + k * 0.1 * Math.min(1.4, w.v / 3);
         const h = ocean.getHeight(wx, wz, t) + 0.07, rx = Math.cos(w.h) * half, rz = Math.sin(w.h) * half, a = k0 * fade ** 1.4 * Math.min(1, w.v / 2) * Math.min(1, k * 0.5 + 0.4);
         const i = (n * NW + k) * 3;
@@ -374,7 +403,7 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
 
   function moveFlags(T) {
     const d = wind.dir;
-    flag.U.uT.value = T % 3600; flag.U.uFly.value = clamp((wind.speed - 0.8) / 7, 0, 1);
+    flag.U.uHbT.value = T % 3600; flag.U.uHbFly.value = clamp((wind.speed - 0.8) / 7, 0, 1);
     for (const f of flags) {
       if (f.boat) A.copy(f.at).applyMatrix4(f.boat.m); else A.set(f.x, f.y, f.z);
       flag.mesh.setMatrixAt(f.i, M.compose(A, Q.setFromAxisAngle(UP, Math.PI / 2 - d), S.set(f.w, f.h, f.w)));
@@ -394,7 +423,7 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
       } else {
         compose(M, p.x, p.y, p.z, 0, -p.h, 0, p.scale);
         if (p.boat) M.premultiply(p.boat.mesh.matrix);
-        a[i * 4] = p.talk === undefined ? 0 : (T * 0.13 + p.talk) % 1; a[i * 4 + 1] = p.mode; a[i * 4 + 2] = p.talk === undefined ? 0 : 1;
+        a[i * 4] = p.talk === undefined ? 0 : (T * 0.13 + p.talk) % 1; a[i * 4 + 1] = p.mode; a[i * 4 + 2] = p.talk === undefined ? 0 : 1; a[i * 4 + 3] = (i * 0.618) % 1;
       }
       people.mesh.setMatrixAt(i, shown ? M : ZERO);
       shown &&= p.shade !== false && p.mode !== 2;
@@ -451,7 +480,7 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
     if (gulls) gulls.visible = near;
     if (!near) return;
     moveFleet(t, T); moveFlags(T);
-    people.U.uLamp.value = dk; blobMat.opacity = 0.32 * (1 - 0.7 * dk);
+    people.U.uHbLamp.value = dk; blobMat.opacity = 0.32 * (1 - 0.7 * dk);
     movePeople(T, dk);
     if (gulls) moveGulls(dt, t, T);
   }

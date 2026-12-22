@@ -58,9 +58,9 @@ export function createMinimap(groundHeight, places = []) {
   const rank = ['land', 'sea', 'town'], names = [...places].sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind));
   // ---------------------------------------------------------------- DOM
   const panel = document.createElement('div'); panel.id = 'minimap';
-  panel.style.cssText = 'position:fixed;right:16px;bottom:16px;border-radius:14px;overflow:hidden;' +
-    'border:1px solid rgba(20,30,40,.75);box-shadow:0 8px 30px rgba(0,0,0,.25);background:#fff;' +
-    'user-select:none;pointer-events:none;z-index:5;line-height:0;';
+  panel.style.cssText = 'position:relative;border-radius:10px;overflow:hidden;' +
+    'border:1px solid rgba(20,30,40,.75);background:#fff;' +
+    'user-select:none;pointer-events:none;line-height:0;';
   const cv = document.createElement('canvas');
   cv.style.cssText = 'width:100%;height:100%;display:block;';
   panel.style.transition = 'width .25s ease,height .25s ease';
@@ -476,7 +476,7 @@ export function createMinimap(groundHeight, places = []) {
       return range;
     },
     toggleSize() {
-      big = !big; btn.textContent = big ? '\u2921' : '\u2922';
+      big = !big; panel.classList.toggle('big', big); btn.textContent = big ? '\u2921' : '\u2922';
       resize();
       return big;
     },

@@ -24,7 +24,7 @@ const KN = 1.943844, D2R = Math.PI / 180, TAU = Math.PI * 2, NM = 1852;
 const W = 150, H = 110;
 const KEY = 'instruments.pages.v1';
 const SHALLOW = 5, DEPTH_CAP = 60; // islands.js seabed is -60 m, so open sea reads a flat 60 -> shown ">60"
-const C = { bg0: '#0b1216', bg1: '#02060a', fg: '#f3efc4', dim: '#7f8e94', cy: '#5cc8ff', am: '#ffb454', red: '#ff4d4d', gr: '#3ddc84' };
+const C = { bg0: '#0b1216', bg1: '#02060a', fg: '#eef5fb', dim: '#7f8e94', cy: '#5cc8ff', am: '#ffb454', red: '#ff4d4d', gr: '#3ddc84' };
 const MONO = 'ui-monospace,"SF Mono",Menlo,Consolas,monospace';
 
 const ok = v => typeof v === 'number' && Number.isFinite(v);
@@ -226,9 +226,9 @@ export function createInstruments() {
   let acc2 = 0, acc1 = 0, accDraw = 1, accFlash = 0, visible = true, last = {};
 
   const style = document.createElement('style');
-  style.textContent = `#instruments{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:6;display:flex;gap:8px;user-select:none;-webkit-user-select:none}
-#instruments .ins{position:relative;width:${W + 12}px;height:${H + 12}px;padding:6px;box-sizing:border-box;border-radius:12px;cursor:pointer;
-background:linear-gradient(145deg,#2a2d31,#0a0b0c 60%);box-shadow:0 6px 18px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px #000}
+  style.textContent = `#instruments{pointer-events:auto;display:flex;gap:8px;user-select:none;-webkit-user-select:none}
+#instruments .ins{position:relative;width:${W + 12}px;height:${H + 12}px;padding:6px;box-sizing:border-box;border-radius:var(--r);cursor:pointer;
+background:var(--metal);border:1px solid var(--line);padding:5px}
 #instruments canvas{display:block;width:${W}px;height:${H}px;border-radius:7px;box-shadow:inset 0 0 8px #000,0 0 0 1px #000}
 #instruments .ins b{position:absolute;top:50%;margin-top:-10px;width:16px;height:20px;line-height:20px;text-align:center;font:600 11px ${MONO};color:#cfd8dc;
 background:rgba(0,0,0,.55);border-radius:4px;opacity:0;transition:opacity .15s;z-index:1}
@@ -239,8 +239,8 @@ background:rgba(0,0,0,.55);border-radius:4px;opacity:0;transition:opacity .15s;z
   const cells = pages.map((_, i) => {
     const el = document.createElement('div'); el.className = 'ins';
     const cv = document.createElement('canvas'); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    const l = document.createElement('b'); l.className = 'l'; l.textContent = '◀';
-    const r = document.createElement('b'); r.className = 'r'; r.textContent = '▶';
+    const l = document.createElement('b'); l.className = 'l'; l.textContent = '‹';
+    const r = document.createElement('b'); r.className = 'r'; r.textContent = '›';
     el.append(cv, l, r); root.appendChild(el);
     const step = n => { pages[i] = (pages[i] + n + PAGES.length) % PAGES.length; save(); draw(i); };
     for (const t of ['mousedown', 'pointerdown', 'wheel', 'dblclick']) el.addEventListener(t, e => { e.stopPropagation(); if (t === 'wheel') e.preventDefault(); }, { passive: false });

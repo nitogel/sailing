@@ -29,14 +29,13 @@ const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; 
 
 export function createCompass() {
   const wrap = document.createElement('div'); wrap.id = 'compass';
-  wrap.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:5;' +
+  wrap.style.cssText = 'position:relative;' +
     'pointer-events:none;user-select:none;display:flex;flex-direction:column;align-items:center;gap:4px;' +
     'font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;';
   const cv = document.createElement('canvas');
   const out = document.createElement('div');
   out.style.cssText = 'padding:3px 12px;font-size:13px;letter-spacing:.08em;color:var(--fg,#eaf2fa);' +
-    'background:var(--glass,rgba(14,24,38,.45));border:1px solid var(--line,rgba(255,255,255,.16));border-radius:10px;' +
-    'backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);';
+    'background:var(--glass,rgba(9,15,23,.8));border:1px solid var(--line,rgba(255,255,255,.12));border-radius:6px;';
   wrap.append(cv, out);
   document.body.appendChild(wrap);
   const ctx = cv.getContext('2d');

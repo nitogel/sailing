@@ -222,7 +222,7 @@ const throttleUI = createThrottle(controls, () => pressKey('KeyI')), sailUI = cr
 let navOn = (() => { try { return localStorage.getItem('nav.on') !== '0'; } catch { return true; } })();   // nav lights switch, remembered
 const auxUI = createAuxPanel(() => navOn, v => { navOn = v; try { localStorage.setItem('nav.on', v ? '1' : '0'); } catch {} }, on => horn.set(on && !mute.yacht));
 
-// ---- sound mute buttons (wind / water / yacht = engine + horn), next to the mic button; remembered per browser ----
+// ---- sound mute buttons (wind / water / yacht = engine + horn), in the SOUND panel; remembered per browser ----
 const mute = (() => { try { return { wind: false, water: false, yacht: false, ...JSON.parse(localStorage.getItem('snd.mute') || '{}') }; } catch { return { wind: false, water: false, yacht: false }; } })();
 const sndBtn = {};
 let au = null;   // engine sound graph (created on first ignition)
@@ -232,15 +232,12 @@ function setMute(k, m) {
   else if (mute.yacht) { horn.set(false); if (au) au.master.gain.setTargetAtTime(0, au.ctx.currentTime, 0.05); }
   if (sndBtn[k]) { sndBtn[k].classList.toggle('muted', mute[k]); sndBtn[k].title = (mute[k] ? 'Unmute ' : 'Mute ') + sndBtn[k].dataset.name; }
 }
-{ const st = document.createElement('style');
-  st.textContent = '.sndBtn{position:fixed;top:148px;width:40px;height:40px;border-radius:50%;z-index:20;border:2px solid #4d6;background:#1a1c20;font-size:18px;cursor:pointer;padding:0;user-select:none}' +
-    '.sndBtn.muted{border-color:#555;opacity:.75}.sndBtn.muted::after{content:"";position:absolute;left:6px;right:6px;top:50%;border-top:3px solid #f55;transform:rotate(-45deg)}';
-  document.head.appendChild(st);
-  [['wind', 'wind sound', '\u{1F32C}\uFE0F'], ['water', 'water sound', '\u{1F30A}'], ['yacht', 'yacht sounds (engine, horn)', '\u26F5']].forEach(([k, name, icon], i) => {
-    const b = sndBtn[k] = document.createElement('button'); b.className = 'sndBtn'; b.textContent = icon; b.dataset.name = name; b.style.left = (64 + i * 48) + 'px';
-    b.addEventListener('pointerdown', e => e.stopPropagation()); b.addEventListener('click', () => { windSound.start(); waterSound.start(); setMute(k, !mute[k]); b.blur(); });
-    document.body.appendChild(b); setMute(k, mute[k]);
-  }); }
+for (const [k, name, label] of [['wind', 'wind sound', 'Wind'], ['water', 'water sound', 'Water'], ['yacht', 'yacht sounds (engine, horn)', 'Boat']]) {
+  const b = sndBtn[k] = document.createElement('button'); b.className = 'sndBtn'; b.dataset.name = name;
+  b.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${k === 'yacht' ? 'horn' : k}"/></svg>${label}`;
+  b.addEventListener('click', () => { windSound.start(); waterSound.start(); setMute(k, !mute[k]); b.blur(); });
+  document.querySelector('#soundp .btns').appendChild(b); setMute(k, mute[k]);
+}
 
 const marina = createMarina({ scene, yacht, groundHeight, controls, pressKey, isMuted: () => mute.water, camera }); // before the shader warm-up
 const anchor = createAnchor({ scene, yacht, groundHeight, controls, pressKey, leaveBerth: () => { if (marina.state.moored) marina.throwLines(); } });
@@ -324,7 +321,8 @@ function updateStreaks(dt) {
 }
 
 // ---- HUD ----
-const el = Object.fromEntries(['rTime','rLeg','sea','sheetv','sheetbar','online'].map(i => [i, $(i)]));
+const el = Object.fromEntries(['rTime','rLeg','sea','warn','sheetv','sheetbar','online'].map(i => [i, $(i)]));
+const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };   // no layout work unless it changed
 const BFT_KN = [1, 4, 7, 11, 17, 22, 28, 34, 41, 48, 56, 64]; // lower edge of Bft 1..12 in kn
 const BFT_NAME = ['Calm', 'Light air', 'Light breeze', 'Gentle breeze', 'Moderate breeze', 'Fresh breeze', 'Strong breeze',
   'Near gale', 'Gale', 'Strong gale', 'Storm', 'Violent storm', 'Hurricane force'];
@@ -332,11 +330,13 @@ function updateHud(t) { // speed, heading, wind, heel, rudder, sails, engine liv
   const T = yacht.telemetry;
   const bf = BFT_KN.filter(k => k <= (T.tws ?? wind.speed) * KN).length;
   const slide = Math.abs(T.leeway), over = Math.abs(T.heel) > 0.56 || (slide > 0.5 && slide < 2.2 && T.speed > 0.8 && T.aws > 8 && T.mainReef < 3);   // laid over, or stalled and sliding sideways
-  el.sea.textContent = yacht.aground ? '⚠ AGROUND' : over ? '⚠ EASE (S) / REEF (1)' : `Bft ${bf} ${BFT_NAME[bf]}`;
-  { const n = net.connected ? '\u25CF ' + (net.peers.size + 1) + ' online' : 'offline'; if (el.online.textContent !== n) el.online.textContent = n; }
+  setText(el.sea, `Bft ${bf} ${BFT_NAME[bf]}`);
+  const warn = yacht.aground ? 'AGROUND' : over ? 'EASE (S) / REEF (1)' : '';
+  if (el.warn.textContent !== warn) { el.warn.innerHTML = warn && `<svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg>${warn}`; el.warn.classList.toggle('bad', !!yacht.aground); }
+  setText(el.online, net.connected ? '\u25CF ' + (net.peers.size + 1) + ' online' : 'offline');
   $('race').classList.toggle('idle', race.state === 'setup');   // no race on: only the headline, the start line and the buttons
-  el.sheetv.textContent = (controls.sheet * 100).toFixed(0) + '%';
-  el.sheetbar.style.cssText = `left:0;width:${controls.sheet * 100}%`;
+  const sheet = (controls.sheet * 100).toFixed(0) + '%';
+  if (el.sheetv.textContent !== sheet) { el.sheetv.textContent = sheet; el.sheetbar.style.cssText = `left:0;width:${sheet}`; }
 }
 
 // ---- resize ----
