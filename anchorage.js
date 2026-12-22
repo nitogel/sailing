@@ -70,7 +70,7 @@ export class Tackle {
     const Va = anchorV(H, L, h, w), a = H / w;
     this.H = H; this.V = w * Math.min(L, Math.sqrt(h * h + 2 * h * a)) + Va; this.X = X - moved;
     this.lift = Math.atan2(Va, Math.max(H, 1e-6)) * 180 / Math.PI; this.cap = this.capAt(H);
-    this.drag += (moved / dt - this.drag) * Math.min(1, dt * 2);
+    if (dt > 0) this.drag += (moved / dt - this.drag) * Math.min(1, dt * 2);   // dt 0: paused (photo mode)
     // ponytail: burial ignores the pull's direction (modern anchors turn with the boat); add a heading if wind shifts should trip it
     this.set = clamp(this.set + moved / SET_LEN * Math.min(clamp((12 - this.lift) / 6, -1, 1), clamp(2 - this.drag, -1, 1)), 0, 1);   // flat, slow pull digs in; steep or fast (> 2 m/s) ploughs out
   }

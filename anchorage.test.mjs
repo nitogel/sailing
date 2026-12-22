@@ -26,4 +26,7 @@ for (const [id, m, F] of [['sloop', 4500, 1150], ['hanse460', 11500, 2450], ['en
 assert(pull('sloop', 4500, 1150, 6, 35, 1).d > 2 * pull('sloop', 4500, 1150, 6).d, 'full astern into slack chain drags much further');
 { const { T } = pull('sloop', 4500, 1150, 6); const b = { x: T.x, y: 1.2, z: T.z };   // motor up over it and heave in: comes off the seabed, then stows
   let broke = false; for (let i = 0; i < 6000 && T.L; i++) { T.winch(-1, 1 / 60); T.step(b, 1 / 60); broke ||= !T.down; } assert(broke && T.L === 0 && !T.down); }
+// paused (dt = 0, photo mode): nothing may turn into NaN
+{ const { T } = pull('sloop', 4500, 1150, 6); const b = { x: T.x + T.X, y: 1.2, z: T.z }; T.winch(1, 0); T.step(b, 0); T.step(b, 0);
+  assert([T.drag, T.set, T.cap, T.H, T.L].every(Number.isFinite), 'paused'); }
 console.log('anchorage ok');

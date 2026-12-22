@@ -269,7 +269,7 @@ function updateEngineSound(T) {
   au.o1.frequency.setTargetAtTime(f, now, 0.05); au.o2.frequency.setTargetAtTime(f / 2, now, 0.05);
   au.lp.frequency.setTargetAtTime(120 + rpm * 0.15, now, 0.05);   // muffled: engine box closed
   au.ng.gain.setTargetAtTime(0.05 + 0.1 * Math.abs(T.throttle || 0), now, 0.1);
-  au.master.gain.setTargetAtTime(mute.yacht ? 0 : T.engineRunning ? 0.025 + 0.035 * Math.max(0, (rpm - 800) / 2200) : 0.02, now, 0.08);   // hushed (~-9 dB)
+  au.master.gain.setTargetAtTime(mute.yacht || rig.frozen ? 0 : T.engineRunning ? 0.025 + 0.035 * Math.max(0, (rpm - 800) / 2200) : 0.02, now, 0.08);   // hushed (~-9 dB)
 }
 
 // ---- camera: views, handheld motion, photo mode (camera.js) ----
@@ -362,7 +362,7 @@ function watchFps(raw) {
 // ---- loop ----
 const clock = new THREE.Clock();
 const seaWind = new THREE.Vector2(Math.sin(wind.dir) * wind.speed, -Math.cos(wind.dir) * wind.speed);
-let lastFrame = 0, sndDt = 0, sndHit = 0, simT = 0;
+let lastFrame = 0, sndDt = 0, sndHit = 0, simT = 0, quiet = false;
 function frame(now) {
   if (now - lastFrame < FRAME_MS - 2) { requestAnimationFrame(frame); return; }   // frame cap (2 ms slack for vsync jitter)
   lastFrame = now;
@@ -437,6 +437,10 @@ function frame(now) {
   updateStreaks(dt); streaks.visible = !rig.photo;
   updateHud(t);
   sndHit = Math.max(sndHit, bw.slamHit);   // a slam lasts one frame: keep it until the sounds next look
+  if (quiet !== rig.frozen) {   // a paused world is silent; the mute buttons' own choice comes back afterwards
+    quiet = !quiet;
+    windSound.setMuted(quiet || mute.wind); waterSound.setMuted(quiet || mute.water); dolphins.setMuted(quiet || mute.water);
+  }
   if ((sndDt += real) >= 0.05) {             // 20 Hz: the audio parameters glide to their targets, and ~30 AudioParam calls a frame cost ~1 ms
     updateEngineSound(yacht.telemetry);
     const T = yacht.telemetry, mean = Math.hypot(seaWind.x, seaWind.y) || 1;
@@ -445,7 +449,7 @@ function frame(now) {
     windSound.update(sndDt, { aws: T.aws || 0, awa: T.awa || 0, tws: T.tws || 0, gust01: clamp((wind.speed / mean - 1) / 0.3, 0, 1),
       luff: T.luff || 0, mainFrac: T.mainFrac ?? 1, jibFurl: T.jibFurl || 0, heel: T.heel || 0, speed: T.speed || 0,
       camYawRel: rig.yawRel(T.heading || 0), bft: 0 });
-    rigSound.setMuted(mute.yacht);
+    rigSound.setMuted(mute.yacht || quiet);
     rigSound.update(sndDt, { aws: T.aws || 0, awa: T.awa || 0, heel: T.heel || 0, speed: T.speed || 0, sheet: controls.sheet, jibFurl: T.jibFurl || 0, mainFrac: T.mainFrac ?? 1,
       boom: yacht.sails.main.theta, mainFlap: yacht.sails.main.flap, jibFlap: yacht.sails.jib.flap, slamHit: sndHit });
     sndDt = 0; sndHit = 0;
@@ -466,7 +470,7 @@ function draw() {
 const crew = createCrew(yacht, { mobile: MOBILE, mark: () => nextMark(), peers: () => remotes.list(), idle: () => !!marina.state.moored || anchor.tackle.down });   // before createShadows: they cast
 const post = MOBILE ? null : createPost(renderer);   // phones draw straight to the screen: the HDR passes cost too much battery
 const shadows = createShadows({ renderer, scene, sunLight, boat: yacht.group, loa: LOA, mobile: MOBILE, statics: [islands.group, marina.group, lighthouse.group] });
-const weather = createWeather({ scene, wind, clouds, lamps: [lighthouse.position, { x: 480, y: 7, z: -430 }], isMuted: () => mute.wind, mobile: MOBILE });
+const weather = createWeather({ scene, wind, clouds, lamps: [lighthouse.position, { x: 480, y: 7, z: -430 }], isMuted: () => mute.wind || rig.frozen, mobile: MOBILE });
 const dn = createDayNight({ weather, renderer, scene, sky, sunLight, hemi, pmrem, ocean, clouds, spray, bowWave, islands, streaks, shim: _SHIM, hudEl: $('tod') });
 dn.update(0, yacht.group.position, camera);   // builds the first env map + night sky objects before the warm-up compiles everything
 window.game = { crew, rig, rigSound, weather, post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, harbour, controls, wind }; // debug/profiling handle

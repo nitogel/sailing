@@ -109,7 +109,7 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
   }
 
   // ---- photo mode ----
-  let on = false, frozenNow = 0, shot = false, drops = false, fov0 = 55, yaw = 0, pitch = 0, roll = 0, focal = 24, ev = 0, tick = 0;
+  let on = false, held = 0, lag = 0, shot = false, drops = false, fov0 = 55, yaw = 0, pitch = 0, roll = 0, focal = 24, ev = 0, tick = 0;
   const free = new THREE.Vector3(), moves = new Set();
   dom.classList.add('view3d');
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
@@ -140,7 +140,7 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
       fov0 = camera.fov; _eye.setFromMatrixColumn(camera.matrixWorld, 2);
       free.copy(camera.position).sub(yacht.group.position);
       const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); pitch = e.x; yaw = e.y; roll = e.z;
-      focal = 12 / Math.tan(camera.fov * D2R / 2); ev = 0; drops = false; frozenNow = net.clock.now();   // 24 mm tall sensor
+      focal = 12 / Math.tan(camera.fov * D2R / 2); ev = 0; drops = false;   // 24 mm tall sensor
       q('drops').checked = false; q('shake').checked = shake; q('tod').value = dn.tod; showTime(dn.tod);
       sync(); names(false);
     } else {
@@ -171,6 +171,7 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
   const enter = e => e.code === 'Enter' || e.code === 'NumpadEnter';
   // capture phase: in photo mode no key reaches the boat, the wind or the radio (keyups still pass, so nothing stays held)
   addEventListener('keydown', e => {
+    if (on && (e.metaKey || e.ctrlKey)) { e.stopImmediatePropagation(); return; }   // the browser keeps its shortcuts, the boat gets none
     if (e.target.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea') || e.metaKey || e.ctrlKey) return;
     const start = document.getElementById('start'); if (start && !start.classList.contains('hide')) return;
     if (!on) {
@@ -230,7 +231,13 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
     get photo() { return on; },
     // offline, and no race clock running: the world can stand still
     get frozen() { return on && !net.connected && race.state !== 'countdown' && race.state !== 'racing'; },
-    now: () => api.frozen ? frozenNow : (frozenNow = net.clock.now()),
+    // the harbour's and the weather's clock. Offline it stands still in a pause and carries on from there afterwards
+    // (lag = time spent paused); with a server it is the shared clock, which everybody else sees too.
+    now() {
+      const c = net.clock.now();
+      if (net.connected) lag = 0; else if (api.frozen) lag = c - held;
+      return (held = c - lag);
+    },
     get exposure() { return on ? 2 ** ev : 1; },
     takeShot: () => { const s = shot; shot = false; return s; },
     // draw() renders one frame; here once more at up to 2x, saved, then back to the screen size

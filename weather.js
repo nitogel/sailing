@@ -129,23 +129,24 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
   bolt.visible = false; bolt.frustumCulled = false; bolt.name = 'bolt'; scene.add(bolt);
 
   // thunder (own context, like windsound.js; it follows the wind mute)
-  let ctx = null, noise = null;
+  let ctx = null, noise = null, out = null, quiet = false;
   const start = () => {
     if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ctx = new AC(); noise = ctx.createBuffer(1, ctx.sampleRate * 7, ctx.sampleRate);
+    ctx = new AC(); out = ctx.createGain(); quiet = !!isMuted(); out.gain.value = quiet ? 0 : 1; out.connect(ctx.destination);   // the rumble is scheduled seconds ahead: mute it on the way out
+    noise = ctx.createBuffer(1, ctx.sampleRate * 7, ctx.sampleRate);
     const d = noise.getChannelData(0);
     for (let i = 0, l = 0; i < d.length; i++) { l = (l + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = l * 3.5; }
   };
   addEventListener('pointerdown', start); addEventListener('keydown', start);
   function thunder(dist) {
-    if (!ctx || ctx.state !== 'running' || isMuted()) return;
+    if (!ctx || ctx.state !== 'running') return;
     const at = ctx.currentTime + dist / 343, s = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain(), peak = 0.9 / (1 + dist / 2500);
     s.buffer = noise; lp.type = 'lowpass'; lp.frequency.value = 120 + 900 * Math.exp(-dist / 1500);   // far thunder is all rumble
     g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(peak, at + 0.08);
     for (let k = 1; k < 6; k++) g.gain.linearRampToValueAtTime(peak * (0.25 + Math.random() * 0.75) * (1 - k / 7), at + k * 0.7);   // rolling
     g.gain.linearRampToValueAtTime(0, at + 6.5);
-    s.connect(lp); lp.connect(g); g.connect(ctx.destination); s.start(at); s.stop(at + 6.8);
+    s.connect(lp); lp.connect(g); g.connect(out); s.start(at); s.stop(at + 6.8);
   }
 
   // the four cells nearest the camera; returns how deep under one it is
@@ -169,6 +170,7 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
   const last = new THREE.Vector3(), vel = new THREE.Vector3(), wv = new THREE.Vector3(), v = new THREE.Vector3();
   function update(dt, camera, time, dark) {
     ms = time; t += dt;
+    if (out && quiet !== !!isMuted()) { quiet = !quiet; out.gain.setTargetAtTime(quiet ? 0 : 1, ctx.currentTime, 0.05); }
     weatherAt(ms, api.force, W);
     const [wet, over, mist, sq, electric] = W, p = camera.position;
     squalls = sq;

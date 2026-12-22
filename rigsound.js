@@ -55,18 +55,19 @@ export function synth(kind, strength, wood, sr, rnd = Math.random) {
 // ---- what makes a noise, and when (pure) ----
 // update(dt, s): s = { aws m/s, awa rad, heel rad, speed m/s, sheet 0..1, jibFurl 0..1, mainFrac 0..1, boom rad, mainFlap, jibFlap 0..1, slamHit 0..1 }
 export function rigEvents(play, rnd = Math.random) {
-  let heel0 = null, sheet0 = 0, furl0 = 0, side = 0, luffT = 0, creakT = 2, tapT = 1, groanT = 0, boomT = 0, travel = 0;
+  let heel0 = null, load0 = 0, heelS = 0, loadS = 0, sheet0 = 0, furl0 = 0, side = 0, luffT = 0, creakT = 2, tapT = 1, groanT = 0, boomT = 0, travel = 0;
   return (dt, s) => {
     const aws = num(s.aws), heel = num(s.heel), speed = num(s.speed), sheet = num(s.sheet), furl = num(s.jibFurl), main = num(s.mainFrac, 1);
-    if (heel0 === null) { heel0 = heel; sheet0 = sheet; furl0 = furl; }
     const load = clamp(aws * aws / 150, 0, 1) * (0.6 * main + 0.4 * (1 - furl));   // sail force on the gear
-    // creaks: every few degrees of heel change, and now and then under load
+    if (heel0 === null) { heel0 = heelS = heel; load0 = loadS = load; sheet0 = sheet; furl0 = furl; }
+    // creaks: the gear complains when heel or load really change (a puff, a turn), not at every wave; rarely otherwise
+    const lp = Math.min(1, dt / 2); heelS += (heel - heelS) * lp; loadS += (load - loadS) * lp;
     creakT -= dt;
     if (creakT <= 0) {
-      const d = Math.abs(heel - heel0);
-      if (d > 0.04 || rnd() < dt * (0.02 + 0.16 * load + 0.02 * clamp(speed / 5, 0, 1))) {
-        play(rnd() < 0.35 + 0.3 * load ? 'rope' : 'creak', clamp(0.25 + load * 0.5 + d * 4, 0, 1) * (0.5 + 0.5 * rnd()));
-        heel0 = heel; creakT = 0.9 + 2.5 * rnd();
+      const d = Math.abs(heelS - heel0), l = Math.abs(loadS - load0);
+      if (d > 0.07 || l > 0.22 || rnd() < dt * (0.01 + 0.03 * load)) {
+        play(rnd() < 0.35 + 0.3 * load ? 'rope' : 'creak', clamp(0.25 + load * 0.4 + d * 3 + l, 0, 1) * (0.5 + 0.5 * rnd()));
+        heel0 = heelS; load0 = loadS; creakT = 3 + 5 * rnd();
       }
     }
     // halyards tap the mast when nothing holds them quiet: moored, or head to wind with the sails shaking
