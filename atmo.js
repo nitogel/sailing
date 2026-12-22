@@ -10,7 +10,7 @@ import * as THREE from 'three';
 export const HAZE_GLSL = /* glsl */`
 vec3 hazeCol(vec3 base, vec3 d, vec3 s, vec3 g) { float c = max(dot(d, s), 0.0); return base + g * (0.16 * c * c + 0.34 * pow(c, 8.0) + 0.5 * pow(c, 40.0)); }
 uniform vec4 uMist;      // sea fog density (1/m), its scale height (m), rain 0..1, seconds
-uniform vec4 uLamp[2];   // lights that glow in the fog: xyz, strength
+uniform vec4 uWxLamp[2];   // lights that glow in the fog: xyz, strength
 uniform vec4 uCell[4];   // squall cells: x, z, radius, strength (0 = none)
 // share of a ray taken by the low fog, whose density falls off with height (masts and hilltops stick out of it)
 float mistF(vec3 cam, vec3 d, float dist) {
@@ -21,9 +21,9 @@ float mistF(vec3 cam, vec3 d, float dist) {
 vec3 lampGlow(vec3 cam, vec3 d, float dist) {   // light scattered by the fog from each lamp along the ray (closed form for a point source)
   vec3 g = vec3(0.0);
   for (int i = 0; i < 2; i++) {
-    if (uLamp[i].w <= 0.0) continue;
-    vec3 l = uLamp[i].xyz - cam; float t = dot(l, d), h = max(length(l - d * t), 4.0);
-    g += vec3(1.0, 0.72, 0.4) * uLamp[i].w * (atan((dist - t) / h) + atan(t / h)) / h * exp(-h * uMist.x);
+    if (uWxLamp[i].w <= 0.0) continue;
+    vec3 l = uWxLamp[i].xyz - cam; float t = dot(l, d), h = max(length(l - d * t), 4.0);
+    g += vec3(1.0, 0.72, 0.4) * uWxLamp[i].w * (atan((dist - t) / h) + atan(t / h)) / h * exp(-h * uMist.x);
   }
   return g;
 }
