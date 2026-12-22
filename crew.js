@@ -466,13 +466,15 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
       if (T.stance) { gx += side * Math.abs(p.lx) * 0.16 * Math.cos(T.yaw); gz -= side * Math.abs(p.lx) * 0.16 * Math.sin(T.yaw); }   // wider stance as she heels
       if (fresh) { f.x = gx; f.y = g.y; f.z = gz; f.k = 1; f.lift = 0; }
       if (f.k >= 1) f.hi = Math.max(T.hi, Math.abs(f.y - g.y) > 0.15 ? 0.4 : 0);   // decided as he lifts it: changing in the air would snap the foot
-      stepFoot(f, gx, g.y, gz, p.feet[1 - n].k >= 1, dt, p.phase === 'walk' ? 0.24 : 0.3, p.phase === 'walk' ? 0.09 : 0.13);
+      stepFoot(f, gx, g.y, gz, p.feet[1 - n].k >= 1, dt, f.hi > 0.2 ? 0.5 : p.phase === 'walk' ? 0.24 : 0.3, p.phase === 'walk' ? 0.09 : 0.13);
       if (f.k < 1 || fresh) f.yaw += wrap(T.footYaw[n] - f.yaw) * (fresh ? 1 : ease(14, dt));
       f.tip += (T.tip - f.tip) * k;
     }
     for (let n = 0; n < 2; n++) {
-      const h = p.hands[n], g = T.hands[n], m = fresh ? 1 : ease(g.rate, dt);
+      const h = p.hands[n], g = T.hands[n];
       a1.copy(g.pos); if (p.duck > 0.01 && !T.sit && p.role !== 'helm') a1.y -= p.duck * 0.25;
+      // never faster than 4 m/s (the helmsman's hands must keep up with the rim)
+      const m = fresh ? 1 : Math.min(ease(g.rate, dt), p.role === 'helm' ? 1 : 4 * dt / (h.pos.distanceTo(a1) || 1));
       h.pos.lerp(a1, m); h.dir.lerp(g.dir, m); h.back.lerp(g.back, m); h.pole.lerp(g.pole, m);
     }
 
