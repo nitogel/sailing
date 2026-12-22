@@ -31,6 +31,7 @@ import { createLeaderboard } from './leaderboard.js';
 import { createThrottle, createSailPanel, createAuxPanel } from './throttle.js';
 import { createMarina, inMarinaZone } from './marina.js';
 import { createAnchor } from './anchor.js';
+import { createHarbour } from './harbour.js';
 const horn = createHorn();
 
 const KN = 1.943844, D2R = Math.PI / 180;
@@ -239,6 +240,7 @@ function setMute(k, m) {
 
 const marina = createMarina({ scene, yacht, groundHeight, controls, pressKey, isMuted: () => mute.water, camera }); // before the shader warm-up
 const anchor = createAnchor({ scene, yacht, groundHeight, controls, pressKey, leaveBerth: () => { if (marina.state.moored) marina.throwLines(); } });
+const harbour = createHarbour({ scene, ocean, camera, yacht, marina, wind, groundHeight, now: () => net.clock.now() });   // moored boats, people, gulls, flags, small craft
 
 // ---- engine sound (WebAudio): firing-rate saw + sub + filtered noise; created on the first ignition key press ----
 function engineSound(on) {
@@ -439,6 +441,7 @@ function frame(now) {
   yacht.update(dt, t, wind, controls);
   islands.collide(yacht, dt);
   marina.update(dt, t);
+  harbour.update(dt, t, dn.dark);
   anchor.update(dt, (down('Digit8', 'Numpad8') ? 1 : 0) - (down('Digit9', 'Numpad9') ? 1 : 0));
   remotes.update(dt, t, camera, dn.dark);
   voice.update(dt);
@@ -498,7 +501,7 @@ const post = MOBILE ? null : createPost(renderer);   // phones draw straight to 
 const shadows = createShadows({ renderer, scene, sunLight, boat: yacht.group, loa: LOA, mobile: MOBILE, statics: [islands.group, marina.group, lighthouse.group] });
 const dn = createDayNight({ renderer, scene, sky, sunLight, hemi, pmrem, ocean, clouds, spray, bowWave, islands, streaks, shim: _SHIM, hudEl: $('tod') });
 dn.update(0, yacht.group.position, camera);   // builds the first env map + night sky objects before the warm-up compiles everything
-window.game = { post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, controls, wind }; // debug/profiling handle
+window.game = { post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, harbour, controls, wind }; // debug/profiling handle
 // Shader warm-up: compile every material once at load, incl. parts hidden at start (spinnaker, bow wave, furl roll,
 // exhaust...), for both the screen and the (linear, untonemapped) reflection target. Otherwise the first hoist or
 // first time a part appears freezes the game for up to ~2 s while its shaders compile.
