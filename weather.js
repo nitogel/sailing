@@ -65,14 +65,14 @@ void main() {
 
 const RAIN_VERT = /* glsl */`
 attribute vec3 seed;
-uniform vec3 uOff, uVel, uBox; uniform float uW;
+uniform vec3 uOff, uVel, uBox; uniform float uW; uniform vec4 uShape;   // streak seconds, least half width (m), near fade from..to (m)
 varying float vA;
 void main() {
   vec3 p = mod(seed * uBox + uOff - cameraPosition, uBox) - 0.5 * uBox + cameraPosition;
   vec3 to = p - cameraPosition; float d = length(to);
   vec3 side = normalize(cross(uVel, to));
-  p += -uVel * 0.028 * position.y + side * position.x * max(0.004, d * uW);   // never thinner than about a pixel
-  vA = smoothstep(0.8, 2.5, d) * (1.0 - smoothstep(0.3, 0.5, d / uBox.x)) * (1.0 - position.y) * step(0.25, p.y);
+  p += -uVel * uShape.x * position.y + side * position.x * max(uShape.y, d * uW);
+  vA = smoothstep(uShape.z, uShape.w, d) * (1.0 - smoothstep(0.3, 0.5, d / uBox.x)) * (1.0 - position.y) * step(0.25, p.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 const RAIN_FRAG = /* glsl */`
@@ -115,11 +115,11 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
   curtains.frustumCulled = false; curtains.visible = false; curtains.name = 'squalls'; scene.add(curtains);
 
   // rain: streaks in a box that travels with the camera
-  const DROPS = mobile ? 900 : 5000;
+  const DROPS = mobile ? 3000 : 5000;
   const rg = new THREE.InstancedBufferGeometry();
   rg.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3)); rg.setIndex([0, 1, 2, 2, 1, 3]);
   rg.setAttribute('seed', new THREE.InstancedBufferAttribute(Float32Array.from({ length: DROPS * 3 }, Math.random), 3));
-  const rainU = { uOff: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3(0, -9, 0) }, uBox: { value: mobile ? new THREE.Vector3(17, 13, 17) : new THREE.Vector3(30, 20, 30) }, uW: { value: mobile ? 0.0032 : 0.0013 }, fogColor: curU.fogColor, uA: { value: 0 } };
+  const rainU = { uOff: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3(0, -9, 0) }, uBox: { value: mobile ? new THREE.Vector3(24, 16, 24) : new THREE.Vector3(30, 20, 30) }, uW: { value: 0.0013 }, uShape: { value: mobile ? new THREE.Vector4(0.07, 0, 2, 3.5) : new THREE.Vector4(0.028, 0.004, 0.8, 2.5) }, fogColor: curU.fogColor, uA: { value: 0 } };
   const rain = new THREE.Mesh(rg, new THREE.ShaderMaterial({ uniforms: rainU, vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
   rain.frustumCulled = false; rain.visible = false; rain.renderOrder = 4; rain.name = 'rain'; scene.add(rain);
   let drops = 0;
@@ -192,7 +192,8 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
       const off = rainU.uOff.value.addScaledVector(wv, dt), box = rainU.uBox.value;
       off.x %= box.x; off.y %= box.y; off.z %= box.z;
       rainU.uVel.value.copy(wv).sub(vel);
-      drops = Math.round(DROPS * Math.min(1, now.rain * 1.2)); rainU.uA.value = (0.18 + 0.2 * now.rain) * (mobile ? 2.2 : 1.15);
+      drops = Math.round(DROPS * Math.min(1, now.rain * 1.2)); rainU.uA.value = (0.18 + 0.2 * now.rain) * (mobile ? 1.6 : 1.15);
+      if (mobile) rainU.uW.value = 1.4 / (camera.projectionMatrix.elements[5] * innerHeight);   // 1.4 CSS px wide at any distance: fatter reads as pale bars
     }
 
     // lightning
