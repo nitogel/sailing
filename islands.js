@@ -183,7 +183,8 @@ float bare, relief; vec2 limeK;
   if (beach > 0.) { float peb = texture2D(uNoise, p/5.9).g; c = mix(c, mix(vec3(.27,.23,.17), vec3(.5,.46,.37), mix(.45,peb,near1)) * (1.+grit) * mix(.45,1.,smoothstep(.1,.55,h+grit*.2)), beach); bare *= 1.-beach*.8; }
   c = mix(c, mix(vec3(.2,.21,.16), vec3(.05,.07,.065), smoothstep(-2.,-6.,h)), smoothstep(-.3,-1.5,h));   // seabed: pale stones, then weed
   diffuseColor.rgb = c;
-  relief *= (1.-shore*.85) / (1.+px*.7);
+  relief *= (1.-shore*.85) / (1.+px*.7) * smoothstep(.012,.07,px);   // closer than that the 8-bit heights show as stipple
+  c *= 1. + (texture2D(uNoise, p/2.3).b-.5)*.7*(1.-shore);   // grain underfoot
 }`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = limeBump(limeBump(normalize(normal), -vViewPosition, relief, .55), -vViewPosition, limeK.y, bare);');
   };
