@@ -85,9 +85,10 @@ const LOOK = [
   { top: 0xe3e6ea, legs: 0x3d4a58, shorts: true, shoe: 0x39424c, vest: 0xd8b21a, hat: 0x1f3a5c },
   { top: 0x2e6f73, legs: 0xb9a57e, shorts: true, sleeves: true, shoe: 0x6a4a32, glasses: true, style: 'bob' },
 ];
-const WHITES = { top: 0xf1efe8, legs: 0xeae7dd, sleeves: true, shoe: 0xbfb8a8, hat: null };
+// the J's paid hands: navy jerseys over white trousers, so they read against her pale deck from the chase camera
+const WHITES = { top: 0x14213d, legs: 0xf1efe8, sleeves: true, shoe: 0xbfb8a8, hat: 0xf4f2ec };
 function lookFor(i, white) {
-  const base = white ? { ...WHITES, hat: i % 3 === 1 ? null : 0xf4f2ec, shorts: i % 4 === 2 } : LOOK[i % LOOK.length];
+  const base = white ? { ...WHITES, ...(i === 0 ? { top: 0x0d1526 } : i === 3 || i === 6 ? { top: 0xf1efe8, sleeves: false, hat: null } : {}) } : LOOK[i % LOOK.length];   // 0: the skipper's blazer; 3, 6: shirtsleeves
   const style = base.style ?? ['short', 'short', 'bob', 'short', 'bald'][(i * 3 + 1) % 5];
   return { ...base, skin: SKIN[(i * 5 + 1) % SKIN.length], hair: HAIR[(i * 7 + 2) % HAIR.length], style: style === 'bald' && base.hat == null ? 'short' : style, girth: style === 'bob' || style === 'tail' ? 0.92 : 1 };
 }
