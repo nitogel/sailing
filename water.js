@@ -303,6 +303,8 @@ uniform float uDepthOn;
 // value noise read from a 256x256 random texture: one fetch instead of four hashes (this shader calls it dozens of times per
 // pixel), and no banding at large coordinates. Repeats every 256 cells.
 uniform sampler2D uNoise;
+uniform vec4 uBoat;       // live boat: x, z, heading, speed
+uniform vec3 uWakeLen;    // waterline ahead of / behind the origin (m), width scale
 float hash21(vec2 p) {   // shadow-sample dither only
   vec3 q = fract(p.xyx * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -335,6 +337,29 @@ float foamCover(float amt, float patt) {
 
 // height (0..1) of the churning lumps in thick foam, q in metres
 float foamH(vec2 q) { return vnoise(q * 1.8) * 0.62 + vnoise(q * 5.1 + 13.1) * 0.38; }
+
+// white water the own boat makes as it moves: off both sides of the bow and aft along the hull, the quarter wave, the wash
+// under the transom. How much (0..1) at world xz p; grows with the fraction of hull speed. Analytic, so it shows from any view.
+float hullFoam(vec2 p) {
+  vec2 rel = p - uBoat.xy;
+  float L = uWakeLen.x + uWakeLen.y, B = 1.45 * uWakeLen.z;
+  if (uBoat.w < 1.2 || dot(rel, rel) > 4.0 * L * L) return 0.0;
+  vec2 f = vec2(sin(uBoat.z), -cos(uBoat.z));
+  float a = uWakeLen.x - dot(rel, f), v = abs(dot(rel, vec2(-f.y, f.x)));   // metres aft of the bow, and off the centreline
+  float k = clamp(uBoat.w / (1.55 * sqrt(L)), 0.0, 1.0), s = smoothstep(0.35, 1.0, k);
+  float hw = B * sqrt(clamp(a / (0.45 * L), 0.0, 1.0));                        // the hull's waterline
+  v += (vnoise(p * 0.9) - 0.5) * (0.3 + 0.06 * max(a, 0.0));                   // ragged, never a ruled line
+  float edge = hw + 0.35 + max(a, 0.0) * (0.12 + 0.14 * k);                    // the bow wave peels away going aft
+  float wd = 0.3 + 0.06 * max(a, 0.0);
+  float bow = max(exp(-(v - edge) * (v - edge) / (wd * wd)), 0.8 * (1.0 - smoothstep(hw, edge, v)) * (1.0 - smoothstep(0.1 * L, 0.7 * L, a)));
+  bow *= smoothstep(-0.9, 0.2, a) * (1.0 - smoothstep(0.55 * L, 1.35 * L, a));
+  float q = a - 0.75 * L;                                                      // quarter wave: a second shoulder by the stern
+  float qe = 0.9 * B + 0.34 * q, qw = 0.4 + 0.08 * max(q, 0.0);
+  float quarter = exp(-(v - qe) * (v - qe) / (qw * qw)) * smoothstep(0.0, 0.15 * L, q) * (1.0 - smoothstep(0.5 * L, 1.2 * L, q));
+  float b = a - L + 0.6;                                                       // wash boiling out from under the transom
+  float wash = (1.0 - smoothstep(0.4, 1.0, v / (0.7 * B + 0.14 * max(b, 0.0)))) * smoothstep(0.0, 0.8, b) * exp(-max(b, 0.0) / (0.9 * L));
+  return max(bow, max(quarter * 0.85, wash)) * (0.22 + 0.78 * s) * smoothstep(1.2, 2.4, uBoat.w);
+}
 
 vec3 skyColor(vec3 r) { // analytic fallback (no env map)
   float h = clamp(r.y, 0.0, 1.0);
@@ -438,8 +463,9 @@ void main() {
     vec4 c2 = uReflMat * vec4(P0 + R * tr, 1.0);
     vec2 ruv = c2.xy / max(c2.w, 1e-4);
     float farA = sqrt(uFarRough * smoothstep(60.0, 700.0, dist)) * tr / (tr + dist) * (1.0 - mirror);   // slopes too small to resolve out there
-    vec4 pr = texture(uReflMap, ruv, min(6.0, ${REFL_FAR_BLUR.toFixed(1)} * farA));
-    float pe = step(0.0, min(c1.w, c2.w)) * smoothstep(0.0, 0.05, min(min(ruv.x, ruv.y), min(1.0 - ruv.x, 1.0 - ruv.y)));
+    vec4 pr = texture(uReflMap, vec2(clamp(ruv.x, 0.002, 0.998), ruv.y), min(6.0, ${REFL_FAR_BLUR.toFixed(1)} * farA));
+    // off the sides of the mirror the edge column is stretched outwards: falling back to the sky there left vertical bands
+    float pe = step(0.0, min(c1.w, c2.w)) * smoothstep(0.0, 0.05, min(ruv.y, 1.0 - ruv.y));
     refl = min(pr.rgb, vec3(${PLANAR_CLAMP.toFixed(1)})) * pe + refl * (1.0 - pr.a * pe);
   }
 #endif
@@ -499,6 +525,8 @@ void main() {
   // Most of the sea has none, and the noise below is half of this shader's cost: run it only where one of the terms can be
   // non-zero (a crest near breaking, accumulated foam, the wake, storm streaks).
   bool foamy = score + 0.3 > thr || acc > 0.1 || wk > ${WAKE_FOAM_FROM.toFixed(2)} || vWake.y > 0.02 || uBft > 6.5;
+  float hf = hullFoam(wp2);
+  foamy = foamy || hf > 0.0;
 #if defined(BOW_PATCH) || !defined(USE_FOAMACC)
   foamy = true;
 #endif
@@ -574,6 +602,7 @@ void main() {
     float wLace = foamCover(smoothstep(0.0, 0.45, wA) * (0.35 + 0.9 * boil), clamp(patt * 0.75 + grain * 0.4 - 0.1, 0.0, 1.0));
     float arm = smoothstep(0.004, 0.024, vWake.z) * smoothstep(0.01, 0.12, vWake.y) * (1.0 - wA);
     float wf = max(wCore + (1.0 - wCore) * wLace * 0.55, foamCover(arm * (0.25 + 1.0 * h0), rough) * 0.8);
+    wf = max(wf, min(1.0, foamCover(hf * (0.5 + 0.9 * h0), rough) * 1.2));
     col = mix(col, foamCol * (0.95 + 0.15 * boil * wA), clamp(wf, 0.0, 1.0) * 0.92);
     alpha = mix(alpha, 1.0, clamp(wf, 0.0, 1.0) * 0.9);
 #ifdef BOW_PATCH
@@ -875,6 +904,7 @@ export function createOcean(scene, renderer) {
     uPlanarOn: { value: 0 },
     uFoamPat: { value: foamPat },
     uNoise: { value: noiseTex },
+    uBoat: { value: new THREE.Vector4(0, 0, 0, 0) },
     uFoamAcc: { value: null },
     uFoamC: { value: new THREE.Vector3(0, 0, FOAM_SIZE) },
     uDepthTex: { value: null },
@@ -958,7 +988,7 @@ export function createOcean(scene, renderer) {
     uPrev: { value: null }, uCenter: { value: new THREE.Vector2() }, uShift: { value: new THREE.Vector2() },
     uDecay: { value: new THREE.Vector2(1, 1) }, uReset: { value: 1 }, uSpread: { value: 0 },
     uWave: uniforms.uWave, uPhase: uniforms.uPhase, uAmp: uniforms.uAmp, uFoamThr: uniforms.uFoamThr,
-    uBoat: { value: new THREE.Vector4(0, 0, 0, 0) }, uWakeLen: uniforms.uWakeLen,
+    uBoat: uniforms.uBoat, uWakeLen: uniforms.uWakeLen,
   };
   if (fft) { fu.uCasc = uniforms.uCasc; for (let i = 0; i < 3; i++) fu['uD' + i] = uniforms['uD' + i]; }
   if (floatRT) {
