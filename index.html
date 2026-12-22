@@ -149,7 +149,8 @@
   body.m #drawer #race { max-width: 340px; } body.m #drawer #rBoard { order: 1; }   /* buttons above a long board */
   body.m #drawer #side .panel, body.m #drawer #vhf, body.m #drawer #radio { width: min(340px, 100%); }
   body.m #drawer button, body.m #drawer select, body.m #drawer input, body.m #drawer .mh, body.m #drawer .hhead, body.m #hint button { min-height: 44px; }
-  body.m #minimap button { width: 44px !important; height: 44px !important; }
+  body.m #minimap button { width: 44px !important; height: 44px !important; font-size: 20px !important; }
+  body.m #minimap:not(.big) button + button { display: none; }   /* no room on the small chart: zoom on the big one */
   body.m #bottom { grid-template-columns: 1fr 1fr; }
   body.m #bottom > #compass { grid-area: 2 / 1; --kc: .45; }
   body.m #bottom > #minimap { grid-area: 2 / 2; }

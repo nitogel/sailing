@@ -97,19 +97,22 @@ export function createMinimap(groundHeight, places = [], { buildings = [], solid
   const cv = document.createElement('canvas');
   cv.style.cssText = 'width:100%;height:100%;display:block;';
   panel.style.transition = 'width .25s ease,height .25s ease';
-  const btn = document.createElement('button');
-  btn.tabIndex = -1; btn.title = 'Maximise / minimise chart';
-  btn.style.cssText = 'position:absolute;top:4px;right:4px;width:22px;height:22px;padding:0;margin:0;' +
-    'pointer-events:auto;cursor:pointer;border:1px solid rgba(20,30,40,.6);border-radius:5px;' +
-    'background:rgba(255,255,255,.88);color:#14212b;font:14px/20px sans-serif;text-align:center;';
-  btn.textContent = '\u2922';
-  btn.addEventListener('mousedown', (e) => e.preventDefault()); // keep keyboard focus on the game
-  btn.addEventListener('click', () => api.toggleSize());
-  panel.appendChild(cv); panel.appendChild(btn);
+  const col = document.createElement('div'); col.style.cssText = 'position:absolute;top:4px;right:4px;display:flex;flex-direction:column;gap:4px;';
+  const button = (label, title, fn) => {
+    const b = document.createElement('button'); b.tabIndex = -1; b.title = title; b.setAttribute('aria-label', title); b.textContent = label;
+    b.style.cssText = 'width:22px;height:22px;padding:0;margin:0;touch-action:manipulation;' +
+      'pointer-events:auto;cursor:pointer;border:1px solid rgba(20,30,40,.6);border-radius:5px;' +
+      'background:rgba(255,255,255,.88);color:#14212b;font:14px/20px sans-serif;text-align:center;';
+    b.addEventListener('mousedown', (e) => e.preventDefault()); // keep keyboard focus on the game
+    b.addEventListener('click', fn); col.appendChild(b); return b;
+  };
+  const btn = button('\u2922', 'Maximise / minimise chart', () => api.toggleSize());
+  const zoomBtn = [button('+', 'Zoom in', () => api.setZoom(1)), button('\u2212', 'Zoom out', () => api.setZoom(-1))];
+  panel.append(cv, col);
   document.body.appendChild(panel);
   const ctx = cv.getContext('2d');
   const mq = window.matchMedia ? window.matchMedia('(max-width: 700px), (max-height: 500px)') : null;
-  let S = 220, dpr = 1, base = 220, big = false, fs = 1, fMain = '', fSnd = '', fBold = '', fData = '', bootZ = 0;
+  let S = 220, dpr = 1, base = 220, big = false, fs = 1, fMain = '', fSnd = '', fBold = '', fData = '', bootZ = 0, bw = 22;
   const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
   function resize() { // backing store only; the bake canvas is untouched
     base = mq && mq.matches ? 130 : 220;
@@ -469,7 +472,7 @@ export function createMinimap(groundHeight, places = [], { buildings = [], solid
 
     // wind arrow: points downwind (wind comes FROM windDir)
     if (s.windDir !== undefined) {
-      ctx.save(); ctx.translate(S - 48, 22); // left of the size button
+      ctx.save(); ctx.translate(S - 26 - bw, 22); // left of the buttons
       ctx.beginPath(); ctx.arc(0, 0, 13, 0, 6.2832); ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fill();
       ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
       ctx.rotate(s.windDir + Math.PI - rot);
@@ -516,7 +519,7 @@ export function createMinimap(groundHeight, places = [], { buildings = [], solid
     update(dt, s) {
       T += dt;
       if (bakeRow < N && mode) bakeSome(performance.now());
-      if ((bootZ += dt) > 1) { bootZ = 0; if (Math.abs(sharp() - dpr) > 0.01) resize(); }   // moved to another screen, or the page was scaled
+      if ((bootZ += dt) > 1) { bootZ = 0; bw = btn.offsetWidth || bw; if (Math.abs(sharp() - dpr) > 0.01) resize(); }   // moved to another screen, or the page was scaled
       trailT += dt;
       if (trailT >= TRAIL_DT) { // ring buffer, sampled even while hidden
         trailT = 0;
@@ -539,6 +542,7 @@ export function createMinimap(groundHeight, places = [], { buildings = [], solid
     setZoom(r) {
       const i = RANGES.indexOf(range);
       range = Math.abs(r) > 1 ? r : RANGES[Math.max(0, Math.min(RANGES.length - 1, i - (r || 1)))];   // +1 = zoom in
+      zoomBtn[0].style.opacity = range === RANGES[0] ? 0.45 : 1; zoomBtn[1].style.opacity = range === RANGES[RANGES.length - 1] ? 0.45 : 1;
       acc = 1;
       return range;
     },
