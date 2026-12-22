@@ -93,7 +93,7 @@ export function createSpray(scene, mobile = false) {
       const vx = bv.x * 0.75 + lat.x * l + rnd(-0.8, 0.8), vz = bv.z * 0.75 + lat.z * l + rnd(-0.8, 0.8);
       const x = p.x + rnd(-jit, jit), y = p.y + rnd(0, 0.5 * jit), z = p.z + rnd(-jit, jit);
       if (sheet) emit(x, y, z, vx, u * 0.8, vz, rnd(0.3, 0.75) * Math.sqrt(K), rnd(0.6, 1.3), rnd(0.75, 1.0), true);
-      else emit(x, y, z, vx * rnd(0.8, 1.2), u, vz * rnd(0.8, 1.2), (0.025 + 0.06 * Math.random() ** 2) * Math.sqrt(K), rnd(0.6, 1.8), rnd(0.65, 1.0), false);
+      else emit(x, y, z, vx * rnd(0.8, 1.2), u, vz * rnd(0.8, 1.2), (0.022 + 0.05 * Math.random() ** 2) * K ** 0.3, rnd(0.6, 1.8), rnd(0.65, 1.0), false);
     }
   }
 
@@ -121,17 +121,18 @@ export function createSpray(scene, mobile = false) {
     cool -= dt;
     if (slam > 0.2 && cool <= 0) {                             // a sea comes over the bow: one burst, mostly to windward so it blows across the foredeck
       cool = 0.45;
-      const up = (2.2 + 2.8 * slam + 0.2 * speed) * Math.sqrt(K);
+      const up = (2.2 + 2.8 * slam + 0.2 * speed) * K ** 0.25;
+      const much = RATE * Math.sqrt(K) * (0.25 + 0.75 * smooth(5, 13, tws));   // a light-air slop throws little
       for (const [side, share] of [[-lee, 1], [lee, 0.5]]) {
         _lat.copy(_rt).multiplyScalar(side * 0.7);
-        burst(Math.round((5 + 14 * slam) * share * K * RATE), _p, _bv, _lat, up, 0.35 * K, true);
-        burst(Math.round((40 + 120 * slam) * share * K * RATE), _p, _bv, _lat, up * 1.15, 0.4 * K, false);
+        burst(Math.round((5 + 14 * slam) * share * much), _p, _bv, _lat, up, 0.35 * K, true);
+        burst(Math.round((40 + 120 * slam) * share * much), _p, _bv, _lat, up * 1.15, 0.4 * K, false);
       }
     }
     accBow += dt * (60 * slam + 90 * cont) * RATE;
     for (; accBow >= 1; accBow--) {
       const side = Math.random() < 0.5 ? -1 : 1;
-      burst(1, _p, _bv, _lat.copy(_rt).multiplyScalar(side), (1.0 + 1.2 * slam + 0.25 * speed) * Math.sqrt(K), 0.2 * K, Math.random() < 0.06);
+      burst(1, _p, _bv, _lat.copy(_rt).multiplyScalar(side), (1.0 + 1.2 * slam + 0.25 * speed) * K ** 0.25, 0.2 * K, Math.random() < 0.06);
     }
     // gunwale dipping when heeled
     const zs = [-2.6 * K, -0.8 * K, 1.0 * K];
