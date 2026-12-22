@@ -84,6 +84,7 @@
   #dock button.rx { box-shadow: 0 0 0 2px var(--acc); }
   #ui #micBtn.muted { color: var(--dim); } #ui #micBtn.live { color: var(--acc); border-color: var(--acc); } #ui #micBtn.denied { color: var(--bad); border-color: var(--bad); }
   #ui #micBtn.muted::after, .sndBtn.muted::after { content: ""; position: absolute; left: 7px; right: 7px; top: 50%; border-top: 1.5px solid var(--bad); transform: rotate(-45deg); }
+  @media (max-width: 1000px) { #dock { max-width: 248px; } }
   #soundp .btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .sndBtn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; font-size: 11px; }
   .sndBtn.muted { color: var(--dim); } .sndBtn.muted::after { left: 22px; right: 22px; top: 16px; }
