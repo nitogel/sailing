@@ -315,16 +315,14 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
 
   // ---------------------------------------------------------------- HUD (left column under the sound buttons; collapsible)
   const st = document.createElement('style');
-  st.textContent = `#marina{position:fixed;left:16px;top:196px;width:236px;z-index:20;font-size:12px;line-height:1.5;padding:10px 12px}
-  #marina .mh{pointer-events:auto;cursor:pointer;letter-spacing:.08em;color:var(--fg)}#marina .mh::after{content:" \\25BE"}#marina.col .mh::after{content:" \\25B8"}#marina.col .mb{display:none}
-  #marina .mb button{pointer-events:auto;font:inherit;font-size:11px;letter-spacing:.05em;color:var(--fg);background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:3px 6px;cursor:pointer;margin:3px 3px 0 0}
-  #marina .mb button:hover{background:rgba(255,255,255,.22)}#marina .mb button.on{border-color:#5f9;color:#9f9}
+  st.textContent = `#marina{width:248px}
+  #marina .mb button{font-size:11px;letter-spacing:.05em;padding:4px 8px;margin:4px 3px 0 0}#marina .mb button.on{border-color:var(--acc);color:var(--acc)}
   #marina .k{color:var(--dim)}#marina .how{color:var(--dim);font-size:11px;margin-top:6px;border-top:1px solid rgba(255,255,255,.07);padding-top:5px}
-  #marToast{position:fixed;left:50%;top:62%;transform:translateX(-50%);z-index:25;padding:7px 14px;border-radius:8px;background:rgba(14,24,38,.72);color:#eaf2fa;font:13px ui-monospace,Menlo,monospace;pointer-events:none;opacity:0;transition:opacity .3s}
-  #marToast.bad{background:rgba(120,20,20,.82)}
+  #marToast{flex:none;padding:8px 14px;border-radius:var(--r);background:var(--glass);color:var(--fg);font-size:13px;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s}
+  #marToast.bad{background:rgba(120,20,20,.9)}
   #marCard{position:fixed;left:50%;top:46%;transform:translate(-50%,-50%);z-index:26;min-width:260px;padding:14px 18px;display:none;pointer-events:auto}
   #marCard h3{margin:0 0 6px;font-size:15px;letter-spacing:.06em;font-weight:600}#marCard .stars{font-size:28px;color:#ffd24a;letter-spacing:4px}
-  #marCard .r{display:flex;justify-content:space-between;gap:20px;font-size:12px;padding:2px 0;border-top:1px solid rgba(255,255,255,.07)}#marCard button{pointer-events:auto;font:inherit;font-size:11px;margin-top:8px;color:var(--fg);background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer}`;
+  #marCard .r{display:flex;justify-content:space-between;gap:20px;font-size:12px;padding:2px 0;border-top:1px solid rgba(255,255,255,.07)}#marCard button{font-size:11px;margin-top:8px;padding:6px 14px}`;
   document.head.appendChild(st);
   const hud = document.createElement('div'); hud.id = 'marina'; hud.className = 'panel col';
   hud.innerHTML = `<div class="mh">MARINA</div><div class="mb"><button id="mGo" title="Teleport to the harbour entrance, under engine, sails stowed">GO TO MARINA</button>

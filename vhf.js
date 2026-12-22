@@ -90,7 +90,7 @@ export function createVHF() {
   if (!(vol >= 0 && vol <= 10)) vol = 6; if (!(sql >= 0 && sql <= 9)) sql = 3;
   if (store('ch') == null) sel = I16;
   let live = null, txOn = false, onPtt = null;   // live: name of a real player being received on 16 (or null)
-  let prev = I9, stage = 0, now = 0, S = { places: [] }, dirty = true, uiT = 0;
+  let prev = I9, stage = 0, now = 0, S = { places: [] }, dirty = true;
   const convs = [], T = CH.map(c => (GAP[c[0]] ? rnd(3, GAP[c[0]][1] * 0.6) : 1e9));
   const air = { ph: 0, t: 0, c: null, spDone: false, tok: 0, sig: 0, ch: -1 };   // ph: 0 idle, 1 head, 2 voice, 3 tail
   const ev = { sec: rnd(240, 600), pan: rnd(900, 1800), may: rnd(3000, 5400), groundAt: 0, groundN: 0, ag: false, wx: null };
@@ -99,9 +99,9 @@ export function createVHF() {
   const box = document.createElement('div');
   box.innerHTML = `
 <style>
-#vhf{position:fixed;right:16px;top:150px;width:236px;padding:8px 10px 9px;border-radius:8px;z-index:20;
-  background:linear-gradient(#17181b,#050506);border:1px solid #000;box-shadow:inset 0 1px 0 #3a3a3e,0 4px 14px rgba(0,0,0,.5);
-  font:11px/1.2 ui-monospace,Menlo,monospace;color:#9aa;user-select:none}
+#vhf{pointer-events:auto;width:248px;box-sizing:border-box;padding:8px 10px 10px;border-radius:var(--r);
+  background:var(--metal);border:1px solid var(--line);
+  font:11px/1.2 ui-monospace,Menlo,monospace;color:#a9bac8;user-select:none}
 #vhf .lcd{background:#9fb59b;border:1px solid #000;border-radius:3px;padding:4px 7px 5px;height:58px;overflow:hidden;color:#142214;
   box-shadow:inset 0 0 10px rgba(20,40,20,.55),0 0 8px rgba(150,200,140,.25)}
 #vhf.off .lcd{background:#2d352c;color:#2d352c;box-shadow:inset 0 0 8px #000}
@@ -114,24 +114,22 @@ export function createVHF() {
 #vhf .nm{font-size:10px;overflow:hidden}
 #vhf.off .ic,#vhf.off .mid{visibility:hidden}
 #vhf .row{display:flex;gap:4px;margin-top:6px;align-items:center}
-#vhf button{flex:1;font:inherit;font-size:10px;color:#ccd;background:linear-gradient(#3a3e46,#24272d);border:1px solid #000;border-radius:3px;
+#vhf button{flex:1;min-height:26px;font:inherit;font-size:10px;color:#ccd;background:linear-gradient(#3a3e46,#24272d);border:1px solid #000;border-radius:3px;
   padding:3px 0;cursor:pointer;box-shadow:inset 0 1px 0 #555}
-#vhf button:active,#vhf button.on{background:#1b1d22}#vhf button.on{color:#7dff9a}
+#vhf button:active,#vhf button.on{background:#1b1d22}#vhf button.on{color:var(--acc)}
 #vhf .ptt{touch-action:none;color:#fc8}#vhf .ptt.on{color:#f66}
-#vhf .pwr{color:#f66}#vhf:not(.off) .pwr{color:#6f8}
+#vhf .pwr{color:#f66}#vhf:not(.off) .pwr{color:var(--acc)}
 </style>
 <div id="vhf" class="off">
   <div class="lcd"><div class="ic"><b class="tx">TX</b><b class="rx">RX</b><b class="pw">HI</b><b class="dw">DW</b><b class="sq"></b><span class="sig"><i></i></span></div>
   <div class="mid"><span class="big">16</span><span class="nm"></span></div></div>
-  <div class="row"><button class="pwr" data-a="pwr" title="U">⏻</button><button data-a="c-" title=",">CH▼</button><button data-a="c+" title=".">CH▲</button>
+  <div class="row"><button class="pwr" data-a="pwr" title="U" aria-label="VHF power"><svg class="ic" aria-hidden="true"><use href="#i-power"/></svg></button><button data-a="c-" title=",">CH▼</button><button data-a="c+" title=".">CH▲</button>
   <button data-a="169">16/9</button><button class="bdw" data-a="dw">DW</button></div>
   <div class="row"><button data-a="s-">SQL▼</button><button data-a="s+">SQL▲</button><button data-a="v-">VOL▼</button><button data-a="v+">VOL▲</button></div>
   <div class="row"><button class="ptt" title="hold O">PTT (hold O) - ch 16</button></div>
 </div>`;
   document.body.appendChild(box);
   const el = box.querySelector('#vhf'), $ = s => el.querySelector(s);
-  const place_ = () => { const r = document.getElementById('radio'); el.style.top = ((r ? r.getBoundingClientRect().bottom : 126) + 8) + 'px'; };
-  place_(); addEventListener('resize', place_);
 
   // ---- audio ----
   let ctx = null, nz = null, hissG, crackG, bedG, out, ready = false, hissT = -1, crT = 0;
@@ -254,7 +252,6 @@ export function createVHF() {
   function update(dt, state) {
     if (state) S = state; dt = Math.min(dt, 0.25); now += dt;
     if (!S.places) S.places = [];
-    if ((uiT -= dt) <= 0) { uiT = 1; place_(); }
     // schedule background traffic (heard or not)
     for (let i = 0; i < CH.length; i++) if (T[i] <= now) { const g = GAP[CH[i][0]]; if (g) { T[i] = now + rnd(g[0], g[1]); generate(i); } }
     if (now > ev.sec) { ev.sec = now + rnd(480, 900); const w = 'Securité, securité, securité. All stations, all stations, all stations.';
