@@ -494,9 +494,9 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
 
 // ---------------------------------------------------------------------------- other players' boats: two figures, posed once
 // spec (model frame of remote.js): floor (cockpit sole), seat, well (half width), sitZ, wheelY, wheelZ, R
-export function crewStatic({ floor, seat, well, sitZ, wheelY, wheelZ, R }) {
+export function crewStatic({ floor, seat, well, sitZ, wheelY, wheelZ, R, big }) {   // big: her flat deck has no seat to sit on
   const out = [];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < (big ? 1 : 2); i++) {
     const p = person(i, {}), J = REST.map(() => ({ position: V(), quaternion: new THREE.Quaternion() }));
     if (i === 0) {   // helmsman, starboard of the wheel
       const x = Math.min(R * 0.8, well - 0.2), z = wheelZ + 0.4;
@@ -516,7 +516,7 @@ export function crewStatic({ floor, seat, well, sitZ, wheelY, wheelZ, R }) {
       }
     }
     pose(p, J);
-    const g = sailorGeometry(lookFor(i, END), 0.5);
+    const g = sailorGeometry(lookFor(i, big), 0.5);
     bake(g, J, p.s);
     out.push(g);
   }

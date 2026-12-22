@@ -221,7 +221,7 @@ function type(id) {
   const jibH = Math.hypot(D.jdy, D.jdz), spinH = Math.hypot(D.head[0] - D.tack[0], D.head[1] - D.tack[1], D.head[2] - D.tack[2]);
   const sole = profile(D)(clamp((D.cp[1] - 0.6 - D.z0) / (D.z1 - D.z0), 0, 1)), wheelY = sole[1] - D.sole + 0.75 * D.hk;   // where deckParts puts the wheel
   return TYPES[id] = {
-    crew: () => crewStatic({ floor: sole[1] - D.sole, seat: sole[1] - D.sole + 0.32, well: 0.6 * sole[0], sitZ: D.cp[0] + 0.5 * D.hk + 0.2, wheelY, wheelZ: D.cp[1] - 0.55 * D.hk, R: (D.classicWheel ? 0.38 : 0.3) * D.hk }),
+    crew: () => crewStatic({ floor: sole[1] - D.sole, seat: sole[1] - D.sole + 0.32, well: 0.6 * sole[0], sitZ: D.cp[0] + 0.5 * D.hk + 0.2, wheelY, wheelZ: D.cp[1] - 0.55 * D.hk, R: (D.classicWheel ? 0.38 : 0.3) * D.hk, big: id === 'endeavour' }),
     D, hull: hullGeometry(D), mast: mergeGeos([mastRig(D), ...(D.ll ? [lifelines(D)] : [])]), boom, foil: mergeGeos(foils), trim: dp.trim, dark: dp.dark, canvas: dp.canvas, canvasMat: std(Lk.canvas ?? D.sail, { roughness: 0.92 }),
     get stowed() {   // moored: mainsail flaked in its bag on the boom, jib rolled on the forestay, boom
       const bag = new THREE.CylinderGeometry(0.15 * D.hk, 0.2 * D.hk, D.mainFoot, 12, 14), p = bag.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + 0.1 * Math.sin(p.getY(i) * 6 + p.getX(i) * 9); p.setX(i, p.getX(i) * k * 0.75); p.setZ(i, p.getZ(i) * k); } bag.rotateX(-Math.PI / 2); bag.computeVertexNormals(); bag.translate(0, D.boomY + 0.16 * D.hk, D.mastZ + 0.15 + D.mainFoot / 2);
