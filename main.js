@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { createPost } from './post.js';
+import { createShadows } from './atmo.js';   // also patches three's fog / shadow shader chunks: keep it ahead of the modules that build materials
 import { createOcean, QUALITY } from './water.js';
 import { Wind } from './wind.js';
 import { Yacht, HULL, _SHIM } from './yacht.js';
@@ -41,11 +43,12 @@ const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
 // phones / tablets, the resolution and the extra passes, so the game doesn't drain the battery or heat the device ----
 const MOBILE = matchMedia('(pointer: coarse)').matches;
 const FPS_CAP = MOBILE ? 30 : 60, FRAME_MS = 1000 / FPS_CAP;
-if (MOBILE) { QUALITY.refl = 0.33; QUALITY.depth = 0.33; CLOUD_Q.main.steps = 10; CLOUD_Q.refl.steps = 6; CLOUD_Q.refl.scale = 0.33; }
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: MOBILE ? 'low-power' : 'default' });
+if (MOBILE) { QUALITY.refl = 0.33; QUALITY.depth = 0.33; CLOUD_Q.main.steps = 14; CLOUD_Q.main.lightN = 3; CLOUD_Q.refl.steps = 6; CLOUD_Q.refl.scale = 0.33; }
+const renderer = new THREE.WebGLRenderer({ antialias: MOBILE, powerPreference: MOBILE ? 'low-power' : 'default' });
 // Shading cost and buffer memory (4x MSAA) go with the pixel count: at most 1.5x the CSS resolution and ~4 megapixels,
 // however large or dense the screen (a maximised window on a 5K display would otherwise shade 18 MP).
-const pixelRatio = () => Math.min(devicePixelRatio, 1.5, Math.sqrt(4e6 / (innerWidth * innerHeight)));
+let resK = 1;   // lowered by watchFps() on a GPU that can't keep up
+const pixelRatio = () => Math.min(devicePixelRatio, 1.5, Math.sqrt(4e6 / (innerWidth * innerHeight))) * resK;
 renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -191,6 +194,8 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyV') minimap.toggleVectors();
     if (e.code === 'Equal' || e.code === 'Minus') minimap.setZoom(e.code === 'Equal' ? 1 : -1);
     if (e.code === 'KeyC') compass.toggle();
+    if (e.code === 'Backslash') { view = (view + 1) % VIEWS.length; cineT = 0; }
+    if (e.code === 'Tab') document.body.classList.toggle('nohud');
     if (e.code === 'Slash') toggleHelp();
     if (e.code === 'Digit1' || e.code === 'Numpad1') { controls.mainReef = (controls.mainReef + 1) % 4; stowed = null; }
     if (e.code === 'Digit0' || e.code === 'Numpad0') {
@@ -201,7 +206,7 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyI') { controls.engineOn = !controls.engineOn; engineSound(controls.engineOn); } // key press = user gesture for WebAudio
   }
   if (e.code === 'Space') { controls.throttle = 0; e.preventDefault(); }
-  if (e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyH') horn.set(false); });
 addEventListener('blur', () => keys.clear());
@@ -224,7 +229,7 @@ function setMute(k, m) {
   if (sndBtn[k]) { sndBtn[k].classList.toggle('muted', mute[k]); sndBtn[k].title = (mute[k] ? 'Unmute ' : 'Mute ') + sndBtn[k].dataset.name; }
 }
 { const st = document.createElement('style');
-  st.textContent = '.sndBtn{position:fixed;top:142px;width:40px;height:40px;border-radius:50%;z-index:20;border:2px solid #4d6;background:#1a1c20;font-size:18px;cursor:pointer;padding:0;user-select:none}' +
+  st.textContent = '.sndBtn{position:fixed;top:148px;width:40px;height:40px;border-radius:50%;z-index:20;border:2px solid #4d6;background:#1a1c20;font-size:18px;cursor:pointer;padding:0;user-select:none}' +
     '.sndBtn.muted{border-color:#555;opacity:.75}.sndBtn.muted::after{content:"";position:absolute;left:6px;right:6px;top:50%;border-top:3px solid #f55;transform:rotate(-45deg)}';
   document.head.appendChild(st);
   [['wind', 'wind sound', '\u{1F32C}\uFE0F'], ['water', 'water sound', '\u{1F30A}'], ['yacht', 'yacht sounds (engine, horn)', '\u26F5']].forEach(([k, name, icon], i) => {
@@ -283,16 +288,30 @@ renderer.domElement.addEventListener('wheel', e => {
 
 const camTarget = new THREE.Vector3(), camPos = new THREE.Vector3(), _tgt = new THREE.Vector3(), _want = new THREE.Vector3();
 let camInit = false;
+// views: chase -> helm (standing at the wheel, rolls with the boat) -> cinema (a slow long-lens orbit)
+const VIEWS = ['chase', 'helm', 'cinema'], _eye = new THREE.Vector3(); let view = 0, cineT = 0;
+function setFov(want, dt) { if (Math.abs(camera.fov - want) > 0.05) { camera.fov += (want - camera.fov) * (1 - Math.exp(-2 * dt)); camera.updateProjectionMatrix(); } }
 function updateCamera(dt, t) {
   const h = yacht.telemetry.heading || 0;
   camHeading += wrapPi(h - camHeading) * (1 - Math.exp(-1.5 * dt)); // lag behind turns
   const p = yacht.group.position;
   const tgt = _tgt.set(p.x, p.y + 3 * BK, p.z);
-  const a = camHeading + orbYaw + Math.PI; // behind the boat
-  const want = _want.set(
-    tgt.x + Math.sin(a) * Math.cos(orbPitch) * orbDist,
-    tgt.y + Math.sin(orbPitch) * orbDist,
-    tgt.z - Math.cos(a) * Math.cos(orbPitch) * orbDist);
+  camera.up.set(0, 1, 0);
+  if (VIEWS[view] === 'helm') {
+    const z = HULL.sternZ - 0.07 * LOA, g = yacht.group; g.updateMatrixWorld();
+    camera.position.copy(g.localToWorld(_eye.set(0.42 * HULL.beam(z), HULL.sheerY(z) + 1.75 + 0.012 * LOA, z)));
+    camera.up.lerp(_want.set(0, 1, 0).applyQuaternion(g.quaternion), 0.45).normalize();   // the head stays more level than the deck
+    const y = h + orbYaw, q = orbPitch - 0.1;
+    camera.lookAt(_tgt.set(Math.sin(y) * Math.cos(q), -Math.sin(q), -Math.cos(y) * Math.cos(q)).add(camera.position));
+    camInit = false; setFov(72, dt); return;
+  }
+  const cine = VIEWS[view] === 'cinema'; if (cine) cineT += dt;
+  const a = camHeading + orbYaw + Math.PI + cineT * 0.05; // behind the boat
+  if (cine) tgt.y += 0.35 * LOA;   // the whole rig in frame
+  const dist = orbDist * (cine ? 2.5 : 1), want = _want.set(
+    tgt.x + Math.sin(a) * Math.cos(orbPitch) * dist,
+    tgt.y + Math.sin(orbPitch) * dist,
+    tgt.z - Math.cos(a) * Math.cos(orbPitch) * dist);
   if (!camInit) { camPos.copy(want); camTarget.copy(tgt); camInit = true; }
   const k = 1 - Math.exp(-6 * dt);
   camPos.lerp(want, k); camTarget.lerp(tgt, k);
@@ -300,8 +319,7 @@ function updateCamera(dt, t) {
   const minY = ocean.getHeight(camPos.x, camPos.z, t) + BK;
   if (camera.position.y < minY) camera.position.y = minY;
   camera.lookAt(camTarget);
-  const fov = 55 + 15 * clamp(((yacht.telemetry.speed || 0) * KN - 2) / 10, 0, 1); // speed FOV kick: 55° at 2 kn -> 70° at 12 kn
-  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * (1 - Math.exp(-2 * dt)); camera.updateProjectionMatrix(); }
+  setFov(cine ? 34 : 55 + 15 * clamp(((yacht.telemetry.speed || 0) * KN - 2) / 10, 0, 1), dt); // speed FOV kick: 55° at 2 kn -> 70° at 12 kn
 }
 
 // ---- wind streaks ----
@@ -360,6 +378,7 @@ function updateHud(t) { // speed, heading, wind, heel, rudder, sails, engine liv
   const slide = Math.abs(T.leeway), over = Math.abs(T.heel) > 0.56 || (slide > 0.5 && slide < 2.2 && T.speed > 0.8 && T.aws > 8 && T.mainReef < 3);   // laid over, or stalled and sliding sideways
   el.sea.textContent = yacht.aground ? '⚠ AGROUND' : over ? '⚠ EASE (S) / REEF (1)' : `Bft ${bf} ${BFT_NAME[bf]}`;
   { const n = net.connected ? '\u25CF ' + (net.peers.size + 1) + ' online' : 'offline'; if (el.online.textContent !== n) el.online.textContent = n; }
+  $('race').classList.toggle('idle', race.state === 'setup');   // no race on: only the headline, the start line and the buttons
   el.sheetv.textContent = (controls.sheet * 100).toFixed(0) + '%';
   el.sheetbar.style.cssText = `left:0;width:${controls.sheet * 100}%`;
 }
@@ -372,6 +391,17 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
+// Frame time over 2 s of steady running; too slow -> 15% fewer pixels a side, down to 55%.
+// ponytail: only ever steps down (no hunting up and down); a reload starts at full resolution again.
+let fpsT = 0, fpsN = 0;
+function watchFps(raw) {
+  if (raw > 0.09 || document.hidden) { fpsT = fpsN = 0; return; }   // a hitch or a throttled background page says nothing about the GPU
+  fpsT += raw; fpsN++;
+  if (fpsT < 2) return;
+  if (fpsT / fpsN > FRAME_MS / 1000 * 1.35 && resK > 0.55) { resK = Math.max(0.55, resK * 0.85); dispatchEvent(new Event('resize')); }
+  fpsT = fpsN = 0;
+}
+
 // ---- loop ----
 const clock = new THREE.Clock();
 const seaWind = new THREE.Vector2(Math.sin(wind.dir) * wind.speed, -Math.cos(wind.dir) * wind.speed);
@@ -379,7 +409,7 @@ let lastFrame = 0, sndDt = 0, sndHit = 0;
 function frame(now) {
   if (now - lastFrame < FRAME_MS - 2) { requestAnimationFrame(frame); return; }   // frame cap (2 ms slack for vsync jitter)
   lastFrame = now;
-  const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;   // up to 10 fps runs in real time (yacht substeps at 1/120 s); below that the sim slows rather than jumps
+  const raw = clock.getDelta(), dt = Math.min(raw, 0.1), t = clock.elapsedTime; if (t > 5) watchFps(raw);   // up to 10 fps runs in real time (yacht substeps at 1/120 s); below that the sim slows rather than jumps
 
   // controls
   const steer = (down('KeyD', 'ArrowRight') ? 1 : 0) - (down('KeyA', 'ArrowLeft') ? 1 : 0);
@@ -460,12 +490,16 @@ function frame(now) {
   clouds.prepare(renderer, camera, 'main'); // half-res cloud raymarch, composited in the scene
   ocean.renderDepth(renderer, scene, camera);
   ocean.renderReflection(renderer, scene, camera);
-  renderer.render(scene, camera);
+  shadows.update(yacht.group.position, dn.key);
+  if (post) post.render(scene, camera, dn.key, dn.sun.y > -0.03 ? 1 : 0); else renderer.render(scene, camera);
+  shadows.after();
   requestAnimationFrame(frame);
 }
+const post = MOBILE ? null : createPost(renderer);   // phones draw straight to the screen: the HDR passes cost too much battery
+const shadows = createShadows({ renderer, scene, sunLight, boat: yacht.group, loa: LOA, mobile: MOBILE, statics: [islands.group, marina.group, lighthouse.group] });
 const dn = createDayNight({ renderer, scene, sky, sunLight, hemi, pmrem, ocean, clouds, spray, bowWave, islands, streaks, shim: _SHIM, hudEl: $('tod') });
 dn.update(0, yacht.group.position, camera);   // builds the first env map + night sky objects before the warm-up compiles everything
-window.game = { dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, controls, wind }; // debug/profiling handle
+window.game = { post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, controls, wind }; // debug/profiling handle
 // Shader warm-up: compile every material once at load, incl. parts hidden at start (spinnaker, bow wave, furl roll,
 // exhaust...), for both the screen and the (linear, untonemapped) reflection target. Otherwise the first hoist or
 // first time a part appears freezes the game for up to ~2 s while its shaders compile.

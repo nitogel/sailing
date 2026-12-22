@@ -28,8 +28,8 @@ const _v = new THREE.Vector3();
 export function createNavLights(spec) {
   shared();
   const R = RIG[spec.id] || RIG.sloop, s = R.loa / 10, len = spec.sternZ - spec.bowZ, group = new THREE.Group(); group.name = 'navLights';
-  const zb = spec.bowZ + 0.13 * len, xb = Math.max(0, spec.beam(zb) - 0.12 * s), yb = spec.sheerY(zb) + 0.5 * s;
-  const zs = spec.sternZ - 0.12 * s, ys = spec.sheerY(zs) + 0.75 * s, ym = R.mastH * 0.55;
+  const zb = spec.bowZ + 0.13 * len, xb = Math.max(0, spec.beam(zb) - 0.1), yb = spec.sheerY(zb) + 0.62;
+  const zs = spec.sternZ - 0.12 * s, ys = spec.sheerY(zs) + 0.7, ym = R.mastH * 0.55;
   // axis = unit vector (x, z) the light shines along; thr = cos(half arc); steam = only while the engine runs
   const L = [
     { p: [-xb, yb, zb], col: RED, m: PORT },                     // 112.5 deg: dead ahead -> 22.5 deg abaft the port beam
@@ -37,7 +37,9 @@ export function createNavLights(spec) {
     { p: [0, ys, zs], col: WHITE, m: SECT.stern },               // 135 deg centred aft
     { p: [0, ym, R.mastZ - 0.14 * s], col: WHITE, m: SECT.mast, steam: true },   // 225 deg forward
   ];
-  const hr = 0.06 * s;
+  const hr = 0.04 * Math.sqrt(s), iron = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5 });
+  for (const l of L.slice(0, 3)) { const y0 = spec.sheerY(l.p[2]), h = l.p[1] - y0;   // housing on a short post
+    for (const g of [new THREE.CylinderGeometry(hr * 0.3, hr * 0.3, h, 6).translate(l.p[0], y0 + h / 2, l.p[2]), new THREE.BoxGeometry(hr * 1.5, hr * 2.6, hr * 1.2).translate(l.p[0] * (1 - 0.6 * hr / (Math.abs(l.p[0]) || 1)), l.p[1], l.p[2] + (l.p[0] ? hr * 0.5 : -hr * 0.8))]) group.add(new THREE.Mesh(g, iron)); }
   for (const l of L) {   // each lens its own mesh + material so it can be screened outside its sector
     l.lm = new THREE.MeshBasicMaterial({ color: new THREE.Color(...l.col).multiplyScalar(0.15) });
     l.lens = new THREE.Mesh(new THREE.IcosahedronGeometry(hr, 1).translate(...l.p), l.lm); group.add(l.lens);
@@ -46,8 +48,7 @@ export function createNavLights(spec) {
   }
   group.children.forEach(o => { o.frustumCulled = false; });
   function update(camera, dark, steaming) {
-    const on = dark > 0.02; group.visible = on;   // by day: no draw calls at all
-    if (!on) { for (const l of L) l.sp.visible = false; return; }
+    if (dark <= 0.02) { for (const l of L) { l.sp.visible = false; l.lm.color.setRGB(...l.col).multiplyScalar(0.15); } return; }
     group.updateWorldMatrix(true, false);
     const cl = _v.copy(camera.position); group.worldToLocal(cl);
     for (const l of L) {
@@ -60,6 +61,6 @@ export function createNavLights(spec) {
       l.sp.scale.setScalar(Math.max(1.1 * s, d * 0.011));   // grows with range: ~11 px across at any distance (core ~3 px)
     }
   }
-  const dispose = () => { for (const l of L) { l.sp.material.dispose(); l.lm.dispose(); } group.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); };
+  const dispose = () => { for (const l of L) { l.sp.material.dispose(); l.lm.dispose(); } iron.dispose(); group.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); };
   return { group, update, dispose };
 }

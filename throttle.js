@@ -22,7 +22,7 @@ export function createThrottle(controls, togglePower) {
   document.head.appendChild(st);
   const el = document.createElement('div'); el.id = 'thr'; el.title = 'Engine: drag the lever (T / G keys, Space = neutral). Double-click = neutral.';
   el.innerHTML = `<button class="pw">ENGINE OFF</button><div class="slot"></div>
-    <span class="tick" style="top:${yOf(MAX) - 4}px">AHD</span><span class="tick n" style="top:${yOf(0) - 4}px">N</span><span class="tick" style="top:${yOf(MIN) - 4}px">AST</span>
+    <span class="tick" style="top:${yOf(MAX) - 4}px">AHD</span><span class="tick n" style="top:${yOf(0) - 4}px">N</span><span class="tick" style="top:${yOf(MIN) - 11}px">AST</span>
     <div class="h"></div><div class="pct"></div>`;
   (document.getElementById('instruments') || document.body).appendChild(el);
   const pw = el.querySelector('.pw'), h = el.querySelector('.h'), pct = el.querySelector('.pct');

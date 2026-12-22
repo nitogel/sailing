@@ -80,7 +80,7 @@ const beamMat = () => new THREE.ShaderMaterial({
     uniform float uStr; varying float vT, vE, vAl;
     #include <fog_pars_fragment>
     void main(){
-      float a = pow(vE, 1.6) * pow(1. - vT, 1.3) * smoothstep(0., .02, vT);
+      float a = pow(clamp(vE, 0., 1.), 1.6) * pow(clamp(1. - vT, 0., 1.), 1.3) * smoothstep(0., .02, vT);   // clamped: MSAA extrapolates varyings past the edge, pow(<0) is NaN
       a *= .35 + 2.2 * pow(vAl, 4.);
       a = min(a * uStr, 1.5);
       #ifdef USE_FOG
@@ -91,7 +91,7 @@ const beamMat = () => new THREE.ShaderMaterial({
         #endif
         a *= 1. - ff;                                               // additive: fade out, don't add fog colour
       #endif
-      gl_FragColor = vec4(vec3(1., .86, .55) * 2.5, a);
+      gl_FragColor = vec4(vec3(1., .86, .55) * .2, a);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -188,7 +188,7 @@ export function createLighthouse(scene, groundHeight, islandSpecs) {
     const a = rnd() * TAU, r = 5 + rnd() * 6.5, s = 1.2 + rnd() * 2.2, gx = X + Math.sin(a) * r, gz = Z + Math.cos(a) * r, gy = groundHeight(gx, gz);
     if (gy < -1.2) continue;
     dummy.position.set(gx - X, gy - Y0 - s * 0.3, gz - Z); dummy.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3); dummy.scale.set(s, s * 0.7, s * (0.8 + rnd() * 0.4)); dummy.updateMatrix();
-    rocks.setMatrixAt(nr, dummy.matrix); rocks.setColorAt(nr, col.setScalar(0.28 + rnd() * 0.22).multiply(col.set(1, 0.97, 0.9))); nr++;
+    rocks.setMatrixAt(nr, dummy.matrix); rocks.setColorAt(nr, col.set(1, 0.97, 0.9).multiplyScalar(0.16 + rnd() * 0.16)); nr++;
   }
   rocks.count = nr; group.add(rocks);
 
@@ -224,7 +224,7 @@ export function createLighthouse(scene, groundHeight, islandSpecs) {
       if (dk == null) { dk = fog ? clamp(1 - (0.299 * fog.color.r + 0.587 * fog.color.g + 0.114 * fog.color.b) * 2.2, 0, 1) : 0; }
       let ff = 0;                                                    // fog factor at the lantern (light pierces most of it)
       if (fog) ff = fog.isFogExp2 ? 1 - Math.exp(-fog.density * fog.density * dist * dist) : ss(fog.near, fog.far, dist);
-      str = 0.2 + 0.8 * dk;
+      str = 0.8 * dk;                                                // no beam in daylight
       const k = (0.1 + flash * (5 + 3 * dk) + dk * 0.4) * (1 - ff * 0.6);   // daylight glint, brighter and wider at night
       flareMat.color.setRGB(1.0 * k, 0.85 * k, 0.55 * k);
       flare.scale.setScalar(clamp(dist * 0.010, 5, 140) * (0.5 + flash * 1.1 + dk * 0.8));

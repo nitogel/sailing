@@ -4,19 +4,22 @@
 //   dn.cycleMode()             // AUTO -> DAY -> NIGHT (local preference, localStorage 'tod.mode')
 //   dn.tod (hours 0..24), dn.dark (0 day .. 1 night, fog-luminance based like lighthouse/marina), dn.sun / dn.moon (unit vectors to the bodies)
 //
-// CLOCK: real Kyiv time (Europe/Kyiv), the same for every player. The sun is the real sun over Kyiv (50.45 N, 30.52 E)
-// for the current date, so sunrise/sunset follow the season. Moon = roughly opposite the sun.
+// CLOCK: a full day lasts DAY_MIN real minutes, counted from the epoch, so every player sees the same time without any network.
+// The sun is the real sun over Kyiv (50.45 N, 30.52 E) for the current date, so sunrise/sunset follow the season. Moon = roughly opposite the sun.
 // ?tod=21.5 freezes the clock at that Kyiv hour today (URL override beats the saved mode).
 import * as THREE from 'three';
+import { haze, HAZE_GLSL } from './atmo.js';
 
 const D2R = Math.PI / 180, LAT = 50.45 * D2R, LON = 30.52;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const lerp = (a, b, k) => a + (b - a) * k;
+const DAY_MIN = 48;   // real minutes per game day
+export const gameHours = (ms) => (ms / 6e4 % DAY_MIN) / DAY_MIN * 24;
 const MODES = ['auto', 'day', 'night'], FIXED = { day: 12.5, night: 23 };
 
 const kyivFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' });
-export const kyivHours = (ms) => { const [h, m, sec] = kyivFmt.format(ms).split(':').map(Number); return h + m / 60 + sec / 3600; };
+export const kyivHours = (ms) => { const [h, m, sec] = kyivFmt.format(ms).split(':').map(Number); return h + m / 60 + (sec + ms % 1000 / 1000) / 3600; };
 // sun azimuth (rad, from north towards east) and elevation (deg) over Kyiv at epoch ms (low-precision almanac, ~0.5 deg)
 export function sunAt(ms) {
   const d = ms / 864e5 - 10957.5, g = (357.529 + 0.98560028 * d) * D2R, q = 280.459 + 0.98564736 * d;
@@ -44,12 +47,12 @@ function makeStars(R) {
   for (let i = 0; i < N; i++) {
     const y = Math.random() * 1.05 - 0.05, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - Math.min(1, y * y));   // upper hemisphere + a sliver below the horizon
     pos.set([Math.cos(a) * r * R, y * R, Math.sin(a) * r * R], i * 3);
-    const b = 0.25 + 0.75 * Math.pow(Math.random(), 3), tint = Math.random();   // few bright, most faint; slight blue/yellow tint
+    const b = 0.04 + 1.6 * Math.pow(Math.random(), 7), tint = Math.random();   // few bright, most faint; slight blue/yellow tint
     col.set([b * (0.85 + 0.15 * tint), b * 0.9, b * (1 - 0.15 * tint)], i * 3);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const m = new THREE.PointsMaterial({ size: 2, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, fog: false, opacity: 0 });
-  const p = new THREE.Points(g, m); p.frustumCulled = false; p.renderOrder = -1; p.name = 'stars'; return p;
+  const p = new THREE.Points(g, m); p.frustumCulled = false; p.renderOrder = -12; p.name = 'stars'; return p;
 }
 function moonTexture() {
   const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
@@ -68,22 +71,28 @@ export function createDayNight(o) {
   const su = sky.material.uniforms, wu = ocean.mesh.material.uniforms;
   const sun = new THREE.Vector3(0, 1, 0), moon = new THREE.Vector3(0, -1, 0), key = new THREE.Vector3(0, 1, 0), lastEnv = new THREE.Vector3(0, 0, 0);
   const keyCol = new THREE.Color(), tmpC = new THREE.Color();
-  const FOG = { day: new THREE.Color(0xc4c9c8), dusk: new THREE.Color(0xd08a70), night: new THREE.Color(0x03060d) };
+  const FOG = { day: new THREE.Color(0xb3c3cf), dusk: new THREE.Color(0xd08a70), night: new THREE.Color(0x03060d) };
   const HS = { day: new THREE.Color(0xa8c8ee), dusk: new THREE.Color(0x9a86a8), night: new THREE.Color(0x1c2c5c) }, HG = { day: new THREE.Color(0x3a5a70), night: new THREE.Color(0x0c1424) };
   const SEA = new THREE.Color(0x1d4256), SPRAY = new THREE.Color(0.9, 0.94, 0.98);
   const MOON = [0.55, 0.65, 1.0];
 
   // ---- night sky: gradient dome (also in the env map -> faint cool ambient) + stars + moon ----
   const domeMat = new THREE.ShaderMaterial({ uniforms: { uK: { value: 0 } }, vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, side: THREE.BackSide, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, transparent: true });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), domeMat); dome.scale.setScalar(4e5); dome.frustumCulled = false; dome.renderOrder = -2; dome.name = 'nightDome';
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), domeMat); dome.scale.setScalar(4e5); dome.frustumCulled = false; dome.renderOrder = -13; dome.name = 'nightDome';
   const SR = 1.2e6, stars = makeStars(SR), moonMat = new THREE.SpriteMaterial({ map: moonTexture(), transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
-  const moonSp = new THREE.Sprite(moonMat); moonSp.renderOrder = -1; moonSp.frustumCulled = false; moonSp.name = 'moon';
+  const moonSp = new THREE.Sprite(moonMat); moonSp.renderOrder = -11;   // stars and moon go behind the clouds (-10)
+  moonSp.frustumCulled = false; moonSp.name = 'moon';
   const MR = 9e5; moonSp.scale.setScalar(MR * 0.2);   // halo is 11 deg across, the disc ~2 deg
   scene.add(dome, stars, moonSp);
   // Sky's sun disc reaches ~1e5..1e6 at high sun: beyond half-float range, so the half-float planar reflection / PMREM targets
   // turn it into inf/NaN speckles after mip-blurring. Clamp it in the Sky shader itself (the screen image saturates anyway).
+  const skyK = { value: 1 };   // Preetham's model never gets dark: fade it out below the horizon, the night dome takes over
   sky.material.customProgramCacheKey = () => 'skyClamp';
-  sky.material.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(4.0e4));\n#include <tonemapping_fragment>'); };
+  sky.material.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <tonemapping_fragment>', `gl_FragColor.rgb = min(gl_FragColor.rgb * uSkyK, vec3(4.0e4));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeCol(uHazeBase, direction, uHazeSun, uHazeGlow), exp(-max(direction.y, 0.0) * 11.0));   // the sky sinks into the same haze as the sea
+    #include <tonemapping_fragment>`)
+    .replace('void main() {', `uniform float uSkyK; uniform vec3 uHazeBase, uHazeSun, uHazeGlow;\n${HAZE_GLSL}\nvoid main() {`);
+    sh.uniforms.uSkyK = skyK; sh.uniforms.uHazeBase = { value: scene.fog.color }; sh.uniforms.uHazeSun = { value: haze.sun }; sh.uniforms.uHazeGlow = { value: haze.glow }; };
   const skyScene = new THREE.Scene(); skyScene.add(new THREE.Mesh(sky.geometry, sky.material), new THREE.Mesh(dome.geometry, domeMat));
   skyScene.children[1].scale.copy(dome.scale); skyScene.children[1].renderOrder = -2;
 
@@ -110,17 +119,17 @@ export function createDayNight(o) {
   api.cycleMode = () => {
     if (Number.isFinite(urlTod)) return;
     mode = MODES[(MODES.indexOf(mode) + 1) % 3]; try { localStorage.setItem('tod.mode', mode); } catch {}
-    toastEl.textContent = 'Time: ' + (mode === 'auto' ? 'AUTO (Kyiv time)' : mode === 'day' ? 'DAY (fixed 12:30 Kyiv)' : 'NIGHT (fixed 23:00 Kyiv)'); toastEl.style.opacity = 1; toastT = 2.5;
+    toastEl.textContent = 'Time: ' + (mode === 'auto' ? `AUTO (a day lasts ${DAY_MIN} min)` : mode === 'day' ? 'DAY (fixed 12:30)' : 'NIGHT (fixed 23:00)'); toastEl.style.opacity = 1; toastT = 2.5;
   };
-  const fixedTod = () => Number.isFinite(urlTod) ? urlTod : mode === 'auto' ? null : FIXED[mode];
+  const hourNow = (ms) => Number.isFinite(urlTod) ? urlTod : mode === 'auto' ? gameHours(ms) : FIXED[mode];
 
   let hudMin = -1, hudMode = '';
   const dayRGB = (e, out) => { const t1 = ss(-1, 10, e), t2 = ss(10, 40, e); return out.setRGB(1, lerp(lerp(0.3, 0.7, t1), 0.93, t2), lerp(lerp(0.08, 0.42, t1), 0.8, t2)); };
 
   api.update = (dt, focus, camera) => {
-    const now = Date.now(), ft = fixedTod(), kh = kyivHours(now);
-    const ms = ft == null ? now : now + ((((ft - kh) % 24) + 36) % 24 - 12) * 36e5;   // a fixed hour = that Kyiv hour today
-    const tod = api.tod = ft == null ? kh : ((ft % 24) + 24) % 24, S = sunAt(ms), e = S.el;
+    const now = Date.now(), ft = hourNow(now), kh = kyivHours(now);
+    const ms = now + ((((ft - kh) % 24) + 36) % 24 - 12) * 36e5;   // the sun of that Kyiv hour today
+    const tod = api.tod = ((ft % 24) + 24) % 24, S = sunAt(ms), e = S.el;
     bodyDir(S.az, e * D2R, sun);
     bodyDir(S.az + 205 * D2R, -e * D2R * 0.95, moon);   // roughly opposite the sun, set/rise with it
     const sunK = ss(-1.5, 6, e), moonK = ss(0, 10, -e), dayK = ss(-9, 10, e), nightK = 1 - ss(-12, -2, e);
@@ -128,18 +137,21 @@ export function createDayNight(o) {
 
     // key light: the sun by day, the moon (reusing the same DirectionalLight) at night
     const useSun = e > -1.5;
-    if (useSun) { key.copy(sun); dayRGB(e, keyCol); sunLight.intensity = 2.6 * sunK; }
+    if (useSun) { key.copy(sun); dayRGB(e, keyCol); sunLight.intensity = 3.6 * sunK; }
     else { key.copy(moon); keyCol.setRGB(...MOON); sunLight.intensity = 1.1 * moonK; }
     sunLight.color.copy(keyCol);
-    sunLight.position.copy(focus).addScaledVector(key, 200); sunLight.target.position.copy(focus);
 
     // fog (sky horizon colour on the water follows it)
     const fog = scene.fog; fog.color.copy(FOG.night).lerp(FOG.dusk, ss(-10, -1, e)).lerp(FOG.day, ss(-1, 16, e));
+    skyK.value = 0.015 + 0.985 * ss(-15, -3, e);
+    // glow of the haze towards the sun (moon: a trace)
+    const gk = useSun ? 1.1 * ss(-8, 3, e) * lerp(1, 0.55, ss(8, 45, e)) : 0.004 * moonK;
+    haze.sun.set([key.x, key.y, key.z]); haze.glow.set([keyCol.r * gk, keyCol.g * gk, keyCol.b * gk]);
     // hemisphere ambient
     hemi.color.copy(HS.night).lerp(HS.dusk, ss(-10, -2, e)).lerp(HS.day, ss(-2, 14, e)); hemi.groundColor.copy(HG.night).lerp(HG.day, dayK);
-    hemi.intensity = lerp(0.42, 0.5, dayK);
+    hemi.intensity = lerp(0.42, 0.3, dayK);
     // exposure: bright night readable by moonlight; high sun needs less
-    renderer.toneMappingExposure = lerp(0.8, 0.55 - 0.12 * ss(15, 55, e), dayK);
+    renderer.toneMappingExposure = lerp(1.5, 0.55 - 0.12 * ss(15, 55, e), dayK);
 
     // sky + env
     su.sunPosition.value.copy(sun);
@@ -163,7 +175,7 @@ export function createDayNight(o) {
     // unlit things that would glow at night
     spray.setSun(key); spray.points.material.uniforms.uColor.value.copy(SPRAY).multiplyScalar(light);
     bowWave.setLight(light); islands.setLight(light); streaks.material.color.setScalar(light);
-    shim.uShim.value = 0.25 * light; shim.uSeaCol.value.copy(SEA).multiplyScalar(light);
+    shim.uShim.value = 0.11 * light; shim.uSeaCol.value.copy(SEA).multiplyScalar(light);
 
     // darkness for lamps / lighthouse / nav lights (same luminance formula they derive from the fog)
     api.dark = clamp(1 - (0.299 * fog.color.r + 0.587 * fog.color.g + 0.114 * fog.color.b) * 2.2, 0, 1);

@@ -1,24 +1,52 @@
 import * as THREE from 'three';
 
-// Raymarched cumulus / stratocumulus slab. Sky-dome mesh centred on the camera; fragment shader
-// marches a thin slab (CLOUD_BASE..CLOUD_TOP) with procedural 3D fbm. No textures.
+import { createPass, makePassMaterial } from './fft.js';
+import { HAZE_GLSL, haze } from './atmo.js';
+
+// Volumetric cumulus slab + a thin cirrus sheet above it. The cloud shape comes from a tiling 3D Perlin-Worley volume (built on the
+// GPU at load); a ray march at half resolution lights it (sun with multiple-scattering octaves, sky from above, sea from below).
+// The main view is accumulated over frames: every frame marches with another jitter, and the history is found again by projecting
+// the point where the ray enters the slab with the previous camera. So ~30 steps a frame look like several hundred.
 
 // ---- tuning constants ----
-const CLOUD_BASE = 1300;      // m, slab bottom
-const CLOUD_TOP = 2500;       // m, slab top
-const DOME_RADIUS = 150000;   // m (inside Sky box half-extent 225000, far plane 2e6)
+const CLOUD_BASE = 1200;      // m, slab bottom
+const CLOUD_TOP = 3000;       // m, slab top
 const WIND_MULT = 2.0;        // high wind vs surface speed
-const NOISE_SCALE = 0.00028;  // 1/m, base cloud-shape frequency (~3.5 km cells)
-const SIGMA = 0.014;          // 1/m, extinction at density 1
-const STEPS = 28;             // primary steps (max 32); also exposed as uniform uSteps
-const STEP_GROWTH = 1.04;     // step size growth per step (far samples coarser)
-const MAX_SEG = 14000;        // m, max marched path length through slab for grazing rays
-const SUN_INTENSITY = 2.4;    // linear radiance multiplier (ACES @ exposure 0.55)
-const AMBIENT_TOP = [0.42, 0.54, 0.72];
-const AMBIENT_BOT = [0.22, 0.25, 0.28];
-const HAZE = 0.35;            // horizon haze strength, multiplied by fog density
-const EVOLVE_SPEED = 6;       // m/s vertical noise slide (slow morphing)
+const VOL = 128;              // texels, noise volume edge
+const SHAPE = 6200;           // m per tile of the shape noise (4 cells a tile)
+const DETAIL = 950;          // m per tile of the erosion noise
+const WEATHER = 23000;        // m per tile of the coverage map
+const SIGMA = 0.024;           // 1/m, extinction at density 1
+const STEP_GROWTH = 1.035;    // step size growth per step (far samples coarser)
+const MAX_SEG = 16000;        // m, max marched path length through slab for grazing rays
+const SUN_INTENSITY = 3.0;    // linear radiance multiplier (ACES @ exposure 0.55)
+const AMBIENT_TOP = [0.50, 0.66, 0.90];
+const AMBIENT_BOT = [0.27, 0.32, 0.38];
+const HAZE_LEN = 34000;       // m, clouds sink into the haze over this distance
+const EVOLVE_SPEED = 3;       // m/s vertical noise slide (slow morphing)
 const COV_LAG = 0.3;          // 1/s, coverage smoothing rate
+const HISTORY = 0.93;         // weight of the accumulated image
+
+// one z slice of the tiling noise volume. r: Perlin-Worley shape, g / b: Worley fbm (finer and finer), a: smooth Perlin fbm
+const VOL_FRAG = /* glsl */`
+varying vec2 vUv; uniform float uZ;
+uvec3 pcg(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
+vec3 h3(ivec3 c, int f, uint s) { ivec3 m = ((c % f) + f) % f; return vec3(pcg(uvec3(m) + s * 97u) & 0xffffu) / 65535.0; }
+float worley(vec3 p, int f) { p *= float(f); ivec3 i = ivec3(floor(p)); vec3 q = fract(p); float d = 9.0;
+  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec3 o = ivec3(x, y, z); vec3 r = vec3(o) + h3(i + o, f, uint(f)) - q; d = min(d, dot(r, r)); }
+  return 1.0 - clamp(sqrt(d), 0.0, 1.0); }
+float g1(ivec3 i, ivec3 o, vec3 q, int f) { return dot(h3(i + o, f, uint(f) + 31u) * 2.0 - 1.0, q - vec3(o)); }
+float perlin(vec3 p, int f) { p *= float(f); ivec3 i = ivec3(floor(p)); vec3 q = fract(p), u = q * q * q * (q * (q * 6.0 - 15.0) + 10.0);
+  return mix(mix(mix(g1(i, ivec3(0,0,0), q, f), g1(i, ivec3(1,0,0), q, f), u.x), mix(g1(i, ivec3(0,1,0), q, f), g1(i, ivec3(1,1,0), q, f), u.x), u.y),
+             mix(mix(g1(i, ivec3(0,0,1), q, f), g1(i, ivec3(1,0,1), q, f), u.x), mix(g1(i, ivec3(0,1,1), q, f), g1(i, ivec3(1,1,1), q, f), u.x), u.y), u.z); }
+float wf(vec3 p, int f) { return worley(p, f) * 0.625 + worley(p, f * 2) * 0.25 + worley(p, f * 4) * 0.125; }
+void main() {
+  vec3 p = vec3(vUv, uZ);
+  float pf = 0.0, a = 0.55; int f = 4; for (int i = 0; i < 5; i++) { pf += a * perlin(p, f); a *= 0.5; f *= 2; }
+  pf = clamp(pf * 0.9 + 0.5, 0.0, 1.0);
+  float w = wf(p, 4), lo = clamp(perlin(p, 3) * 0.75 + perlin(p, 7) * 0.4 + 0.5, 0.0, 1.0);
+  gl_FragColor = vec4(clamp(w + pf * (1.0 - w), 0.0, 1.0), wf(p, 6), wf(p, 12), lo);
+}`;
 
 const VERT = /* glsl */`
 varying vec2 vNdc;
@@ -28,174 +56,108 @@ void main() {
 }`;
 
 const FRAG = /* glsl */`
+precision highp sampler3D;
 varying vec2 vNdc;
+uniform sampler3D uVol;
 uniform mat4 uInvProj;
 uniform mat3 uCamRot;
-uniform vec3 uCamPos;
-uniform float uLightN;
-uniform float uLightLen;
-uniform vec3 uSunDir;
-uniform vec3 uSunCol;
-uniform vec3 uAmbTop;
-uniform vec3 uAmbBot;
-uniform vec3 uFogColor;
-uniform float uFogDens;
+uniform vec3 uCamPos, uSunDir, uSunCol, uAmbTop, uAmbBot, uFogColor, uHazeSun, uHazeGlow;
+uniform float uLightN, uLightLen, uEvolve, uCov, uBase, uTop, uSteps, uFrame;
 uniform vec2 uDrift;
-uniform float uEvolve;
-uniform float uThr;
-uniform float uCov;
-uniform float uBase;
-uniform float uTop;
-uniform float uSteps;
-
-const int MAXSTEPS = 32;
-const float NS = ${NOISE_SCALE.toFixed(6)};
+const int MAXSTEPS = 72;
 const float SIGMA = ${SIGMA.toFixed(4)};
 const float GROWTH = ${STEP_GROWTH.toFixed(3)};
-const float MAXSEG = ${MAX_SEG.toFixed(1)};
+${HAZE_GLSL}
+float remap(float v, float a, float b) { return clamp((v - a) / (b - a), 0.0, 1.0); }
 
-float hash13(vec3 p3) {
-  p3 = fract(p3 * 0.1031);
-  p3 += dot(p3, p3.zyx + 31.32);
-  return fract((p3.x + p3.y) * p3.z);
+// how much cloud there is over a spot: a few-km pattern broken by a wider one, so there are groups, gaps and lone puffs
+float weather(vec2 p) {
+  float w = texture(uVol, vec3(p / ${WEATHER.toFixed(1)}, 0.37)).a * 0.6 + texture(uVol, vec3(p.yx / ${(WEATHER * 0.37).toFixed(1)}, 0.71)).a * 0.4;
+  return smoothstep(0.82 - uCov * 0.72, 1.1 - uCov * 0.62, w + 0.12);
 }
-
-float vnoise(vec3 x) {
-  vec3 i = floor(x);
-  vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = mix(mix(hash13(i), hash13(i + vec3(1.0, 0.0, 0.0)), f.x),
-                mix(hash13(i + vec3(0.0, 1.0, 0.0)), hash13(i + vec3(1.0, 1.0, 0.0)), f.x), f.y);
-  float b = mix(mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), f.x),
-                mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), f.x), f.y);
-  return mix(a, b, f.z);
+float dens(vec3 P, float hf, bool fine, float dist) {
+  vec3 q = vec3(P.x - uDrift.x, P.y + uEvolve, P.z - uDrift.y);
+  float w = weather(q.xz);
+  if (w <= 0.01) return 0.0;
+  float top = mix(0.22, 1.0, w);                                               // big clouds tower, small ones stay flat
+  float prof = smoothstep(0.0, 0.07, hf) * (1.0 - smoothstep(top * 0.35, top, hf));   // flat base, rounded top
+  float d = remap(texture(uVol, q / ${SHAPE.toFixed(1)}).r, 1.0 - 0.62 * prof * (0.45 + 0.55 * w), 1.0);
+  if (d <= 0.0) return 0.0;
+  if (fine) {
+    vec4 n = texture(uVol, q / ${DETAIL.toFixed(1)});
+    float e = mix(n.g, n.b, 0.4);
+    e = mix(1.0 - e, e, clamp(hf * 6.0, 0.0, 1.0));                             // wisps under the base, cauliflower above
+    d = remap(d, (1.0 - e) * 0.72 * (1.0 - smoothstep(18000.0, 40000.0, dist)), 1.0);
+  }
+  return d * mix(1.0, 2.2, hf);
 }
-
-const vec3 OFS = vec3(17.1, 3.7, 9.2);
-
-float fbm2(vec3 p) {
-  float s = 0.5 * vnoise(p); p = p * 2.02 + OFS;
-  s += 0.25 * vnoise(p);
-  return s / 0.75;
-}
-float fbm3(vec3 p) {
-  float s = 0.5 * vnoise(p); p = p * 2.02 + OFS;
-  s += 0.25 * vnoise(p); p = p * 2.02 + OFS;
-  s += 0.125 * vnoise(p);
-  return s / 0.875;
-}
-float fbm4(vec3 p) {
-  float s = 0.5 * vnoise(p); p = p * 2.02 + OFS;
-  s += 0.25 * vnoise(p); p = p * 2.02 + OFS;
-  s += 0.125 * vnoise(p); p = p * 2.02 + OFS;
-  s += 0.0625 * vnoise(p);
-  return s / 0.9375;
-}
-
-vec3 noiseCoord(vec3 P) {
-  return vec3(P.x - uDrift.x, P.y + uEvolve, P.z - uDrift.y);
-}
-
-float heightProfile(float hf) {
-  return smoothstep(0.0, 0.12, hf) * (1.0 - smoothstep(0.55, 1.0, hf));
-}
-
-float shapeDensity(float n, float prof) {
-  float e = n - (1.0 - prof) * 0.45;
-  return smoothstep(uThr, uThr + 0.2, e);
-}
-
-// cheap density for light march (2 octaves, no erosion)
-float densLight(vec3 P) {
-  float hf = (P.y - uBase) / (uTop - uBase);
-  if (hf <= 0.0 || hf >= 1.0) return 0.0;
-  float prof = heightProfile(hf);
-  return shapeDensity(fbm2(noiseCoord(P) * NS), prof);
-}
-
-// full density for view march; early-outs on empty space before the expensive octaves
-float densView(vec3 P, out float hf) {
-  hf = (P.y - uBase) / (uTop - uBase);
-  if (hf <= 0.0 || hf >= 1.0) return 0.0;
-  float prof = heightProfile(hf);
-  vec3 q = noiseCoord(P) * NS;
-  float lo = fbm2(q);
-  if (lo + 0.12 - (1.0 - prof) * 0.45 < uThr) return 0.0;
-  return shapeDensity(fbm3(q), prof);   // simple soft puffs, no erosion pass
-}
-
 float lightOD(vec3 P) {
-  float od = 0.0;
-  float len = uLightLen;
-  vec3 p = P;
-  for (int i = 0; i < 5; i++) {
+  float od = 0.0, len = uLightLen; vec3 p = P;
+  for (int i = 0; i < 6; i++) {
     if (float(i) >= uLightN) break;
-    p += uSunDir * len;
-    od += densLight(p) * len;
-    len *= 2.0;
+    p += uSunDir * len; float hf = (p.y - uBase) / (uTop - uBase);
+    if (hf >= 1.0 || hf <= 0.0) break;
+    od += dens(p, hf, false, 0.0) * len; len *= 1.7;
   }
   return od * SIGMA;
 }
-
-float hgPhase(float c, float g) {   // normalised so that isotropic = 1
-  float g2 = g * g;
-  return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5);
-}
+float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5); }   // isotropic = 1
 
 void main() {
   vec4 vp = uInvProj * vec4(vNdc, 0.0, 1.0);
   vec3 dir = normalize(uCamRot * (vp.xyz / vp.w));
-  if (dir.y <= 0.02) { gl_FragColor = vec4(0.0); return; }   // below horizon: no clouds
-  float edge = smoothstep(0.02, 0.16, dir.y);
-
-  vec3 ro = uCamPos;
-  float t0 = max((uBase - ro.y) / dir.y, 0.0);
-  float t1 = (uTop - ro.y) / dir.y;
-  if (t1 <= t0) { gl_FragColor = vec4(0.0); return; }
-  t1 = min(t1, t0 + MAXSEG);
-  float seg = t1 - t0;
-
-  float N = min(uSteps, float(MAXSTEPS));
-  float dt = seg * (GROWTH - 1.0) / (pow(GROWTH, N) - 1.0);
-  // interleaved gradient noise jitter
-  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  float t = t0 + dt * jit;
-
-  float cosT = dot(dir, uSunDir);
-  float phase = mix(hgPhase(cosT, -0.2), hgPhase(cosT, 0.8), 0.3);
-  phase = min(phase, 8.0);
-
+  if (dir.y <= 0.012) { gl_FragColor = vec4(0.0); return; }
+  float edge = smoothstep(0.012, 0.07, dir.y);
+  vec3 ro = uCamPos, hz = hazeCol(uFogColor, dir, uHazeSun, uHazeGlow);
+  float t0 = max((uBase - ro.y) / dir.y, 0.0), t1 = min((uTop - ro.y) / dir.y, t0 + ${MAX_SEG.toFixed(1)});
+  float N = uSteps, dt = (t1 - t0) * (GROWTH - 1.0) / (pow(GROWTH, N) - 1.0);
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uFrame * 0.61803399);
+  float c = dot(dir, uSunDir), T = 1.0, td = 0.0, dt0 = dt, t = t0 + dt * jit, inside = 0.0;
   vec3 col = vec3(0.0);
-  float T = 1.0;
-  float ambK = mix(1.0, 0.7, uCov);
-
+  // the phase function and the extinction soften with each scattering order (Wrenninge): silver rims, yet no black undersides
+  float p0 = min(mix(hg(c, -0.15), hg(c, 0.78), 0.4), 7.0), p1 = mix(hg(c, -0.1), hg(c, 0.4), 0.4);
   for (int i = 0; i < MAXSTEPS; i++) {
-    if (float(i) >= N || T < 0.03) break;
-    vec3 P = ro + dir * t;
-    float hf;
-    float d = densView(P, hf);
-    if (d > 0.003) {
-      float od = lightOD(P);
-      float powder = mix(1.0, 1.0 - exp(-d * 4.0), 0.7);
-      vec3 sunL = uSunCol * (phase * exp(-od) + 0.3 * exp(-od * 0.2)) * powder;
-      vec3 ambL = mix(uAmbBot, uAmbTop, hf) * ambK;
-      vec3 S = sunL + ambL;
-      float stepT = exp(-d * SIGMA * dt);
-      col += T * (1.0 - stepT) * S;
-      T *= stepT;
-    }
+    if (t > t1 || T < 0.02) break;
+    vec3 P = ro + dir * t; float hf = (P.y - uBase) / (uTop - uBase);
+    float d = hf > 0.0 && hf < 1.0 ? dens(P, hf, true, t) : 0.0;
+    dt = dt0 + (t - t0) * (GROWTH - 1.0);
+    if (d > 0.002) {
+      if (inside < 0.5) { inside = 4.0; t -= dt * 0.75; continue; }   // walked into a cloud: step back and take quarter steps, the rim is where the light is
+      dt *= 0.25; inside = 4.0;
+      float od = lightOD(P), k = 1.0 - exp(-d * SIGMA * 260.0);
+      vec3 S = uSunCol * (0.55 * p0 * exp(-od) + 0.5 * p1 * exp(-od * 0.3) + 0.34 * exp(-od * 0.07)) * mix(0.6, 1.0, k)
+             + mix(uAmbBot, uAmbTop, sqrt(hf)) * mix(1.0, 0.72, uCov);
+      float s = exp(-d * SIGMA * dt);
+      col += T * (1.0 - s) * S; td += T * (1.0 - s) * t; T *= s;
+    } else if (inside > 0.5) { inside -= 1.0; dt *= 0.25; }
     t += dt;
-    dt *= GROWTH;
   }
+  float a = clamp((1.0 - T) / 0.98, 0.0, 1.0);
+  float h = 1.0 - exp(-(a > 0.001 ? td / max(1.0 - T, 1e-3) : t0) / ${HAZE_LEN.toFixed(1)});
+  col = mix(col, hz * a, h);
+  // cirrus: a combed sheet of ice at 8 km, only seen through the gaps
+  if (T > 0.02) {
+    vec2 q = (ro.xz + dir.xz * (8000.0 - ro.y) / dir.y - uDrift * 1.6) / 30000.0; q = mat2(0.8, 0.6, -0.6, 0.8) * q;
+    float w = texture(uVol, vec3(q.x * 0.5, q.y * 1.1, 0.13)).a, f = texture(uVol, vec3(q.x * 0.9 + w * 0.35, q.y * 4.5, 0.55)).a, g = texture(uVol, vec3(q.x * 3.0 + f * 0.3, q.y * 15.0, 0.8)).a;
+    float ci = smoothstep(0.5, 1.0, w * 0.6 + f * 0.3 + g * 0.25) * 0.4 * smoothstep(0.05, 0.3, dir.y);
+    col += T * ci * (uSunCol * (0.24 + 0.05 * p0) + uAmbTop * 0.35); a = 1.0 - (1.0 - a) * (1.0 - ci);
+  }
+  gl_FragColor = vec4(col, a) * edge;
+}`;
 
-  float a = clamp((1.0 - T) / 0.97, 0.0, 1.0);
-  // horizon haze (premultiplied): blend toward fog colour with distance
-  float h = (1.0 - exp(-t0 * uFogDens * ${HAZE.toFixed(3)})) * 0.85;
-  col = col * (1.0 - h) + uFogColor * a * h;
-  col *= edge;
-  a *= edge;
-
-  gl_FragColor = vec4(col, a);
+// temporal accumulation: history looked up where last frame's camera saw this piece of the slab
+const ACC_FRAG = /* glsl */`
+varying vec2 vUv;
+uniform sampler2D tCur, tPrev; uniform vec2 uTexel; uniform mat4 uInvProj, uPrevVP; uniform mat3 uCamRot; uniform vec3 uCamPos; uniform float uBase, uK;
+void main() {
+  vec4 vp = uInvProj * vec4(vUv * 2.0 - 1.0, 0.0, 1.0); vec3 dir = normalize(uCamRot * (vp.xyz / vp.w));
+  vec4 cur = texture2D(tCur, vUv);
+  vec4 p = uPrevVP * vec4(uCamPos + dir * max((uBase - uCamPos.y) / max(dir.y, 0.012), 100.0), 1.0); vec2 uv = p.xy / p.w * 0.5 + 0.5;
+  if (uK <= 0.0 || p.w <= 0.0 || any(greaterThan(abs(uv - 0.5), vec2(0.5)))) {   // new on screen: a spatial blur stands in for the history
+    vec4 s = vec4(0.0); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) s += texture2D(tCur, vUv + vec2(x, y) * uTexel);
+    gl_FragColor = s / 9.0; return;
+  }
+  gl_FragColor = mix(cur, texture2D(tPrev, uv), uK);
 }`;
 
 const COMP_VERT = /* glsl */`
@@ -214,13 +176,16 @@ void main() {
   vec4 c = 0.25 * (texture2D(tClouds, vUv + vec2( o.x,  o.y)) + texture2D(tClouds, vUv + vec2(-o.x,  o.y))
                  + texture2D(tClouds, vUv + vec2( o.x, -o.y)) + texture2D(tClouds, vUv + vec2(-o.x, -o.y)));
   gl_FragColor = c;
+  // straight to the screen (phones) these two are curves: on premultiplied colour they would light up every soft edge
+  float a = max(gl_FragColor.a, 1e-3); gl_FragColor.rgb /= a;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  gl_FragColor.rgb *= a;
 }`;
 
 export const SLOTS = {   // per-view quality (main.js trims steps on phones); reflections are wave-distorted so they get less
-  main: { scale: 0.5, steps: 16, lightN: 2, lightLen: 120 },
-  refl: { scale: 0.5, steps: 10, lightN: 1, lightLen: 300 },
+  main: { scale: 0.5, steps: 26, lightN: 5, lightLen: 60 },
+  refl: { scale: 0.5, steps: 12, lightN: 2, lightLen: 180 },
 };
 
 export function createClouds(scene, sunDir) {
@@ -230,14 +195,14 @@ export function createClouds(scene, sunDir) {
     uAmbTop: { value: new THREE.Vector3(...AMBIENT_TOP) },
     uAmbBot: { value: new THREE.Vector3(...AMBIENT_BOT) },
     uFogColor: { value: new THREE.Vector3(0.55, 0.54, 0.48) },
-    uFogDens: { value: 0.00035 },
+    uHazeSun: { value: haze.sun }, uHazeGlow: { value: haze.glow },
+    uVol: { value: null }, uFrame: { value: 0 },
     uDrift: { value: new THREE.Vector2() },
     uEvolve: { value: 0 },
-    uThr: { value: 0.57 },
     uCov: { value: 0.3 },
     uBase: { value: CLOUD_BASE },
     uTop: { value: CLOUD_TOP },
-    uSteps: { value: STEPS },
+    uSteps: { value: 32 },
   };
   uniforms.uInvProj = { value: new THREE.Matrix4() };
   uniforms.uCamRot = { value: new THREE.Matrix3() };
@@ -258,6 +223,19 @@ export function createClouds(scene, sunDir) {
   const marchScene = new THREE.Scene();
   marchScene.add(marchMesh);
   const marchCam = new THREE.Camera();
+
+  // noise volume, one draw per slice (first prepare())
+  let vol = null;
+  function buildVolume(renderer) {
+    vol = new THREE.WebGL3DRenderTarget(VOL, VOL, VOL, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const tx = vol.texture; tx.wrapS = tx.wrapT = tx.wrapR = THREE.RepeatWrapping; tx.generateMipmaps = false;
+    const m = makePassMaterial(VOL_FRAG, { uZ: { value: 0 } }), mesh = new THREE.Mesh(tri, m), sc = new THREE.Scene(); mesh.frustumCulled = false; sc.add(mesh);
+    for (let z = 0; z < VOL; z++) { m.uniforms.uZ.value = (z + 0.5) / VOL; renderer.setRenderTarget(vol, z); renderer.render(sc, marchCam); }
+    m.dispose(); uniforms.uVol.value = tx;
+  }
+  const accU = { tCur: { value: null }, tPrev: { value: null }, uTexel: { value: new THREE.Vector2() }, uInvProj: uniforms.uInvProj, uPrevVP: { value: new THREE.Matrix4() },
+    uCamRot: uniforms.uCamRot, uCamPos: uniforms.uCamPos, uBase: uniforms.uBase, uK: { value: 0 } };
+  const accMat = makePassMaterial(ACC_FRAG, accU), prevVP = new THREE.Matrix4(); let accPass = null, hist = null;
 
   const slots = {};
   for (const k in SLOTS) {
@@ -282,7 +260,7 @@ export function createClouds(scene, sunDir) {
   mesh.renderOrder = -10; // after opaque (Sky/ocean/yacht), before other transparents
   mesh.onBeforeRender = (renderer, scene_, cam) => {
     const s = slots.refl.cam === cam ? slots.refl : slots.main;
-    compUniforms.tClouds.value = s.rt.texture;
+    compUniforms.tClouds.value = s.tex ?? s.rt.texture;
     compUniforms.uTexel.value.set(1 / s.rt.width, 1 / s.rt.height);
   };
   scene.add(mesh);
@@ -295,7 +273,7 @@ export function createClouds(scene, sunDir) {
     const cfg = SLOTS[slot], s = slots[slot];
     if (sizeSrc) _sz.set(sizeSrc.width, sizeSrc.height); else { renderer.getDrawingBufferSize(_sz); if (slot === 'refl') _sz.multiplyScalar(0.5); }
     const w = Math.max(8, Math.round(_sz.x * cfg.scale)), h = Math.max(8, Math.round(_sz.y * cfg.scale));
-    if (s.rt.width !== w || s.rt.height !== h) s.rt.setSize(w, h);
+    if (s.rt.width !== w || s.rt.height !== h) { s.rt.setSize(w, h); if (slot === 'main') { hist?.forEach((r) => r.dispose()); hist = null; } }
     s.cam = camera;
 
     camera.updateMatrixWorld();
@@ -309,17 +287,21 @@ export function createClouds(scene, sunDir) {
     const prevRT = renderer.getRenderTarget(), prevAuto = renderer.autoClear, xr = renderer.xr.enabled;
     renderer.xr.enabled = false;
     renderer.autoClear = false;   // the triangle writes every texel (blending off)
+    if (!vol) buildVolume(renderer);
+    uniforms.uFrame.value = slot === 'main' ? (uniforms.uFrame.value + 1) % 1024 : uniforms.uFrame.value;
+    marchMat.uniformsNeedUpdate = true;
     renderer.setRenderTarget(s.rt);
     renderer.render(marchScene, marchCam);
+    if (slot === 'main') {   // blend into the history, then swap: s.rt always holds the image to show
+      accPass ??= createPass(renderer); accU.uK.value = hist ? HISTORY : 0; hist ??= [s.rt.clone(), s.rt.clone()];
+      accU.tCur.value = s.rt.texture; accU.tPrev.value = hist[0].texture; accU.uTexel.value.set(1 / w, 1 / h); accU.uPrevVP.value.copy(prevVP);
+      accPass(accMat, hist[1]); hist.reverse(); s.tex = hist[0].texture;
+      prevVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    }
     renderer.setRenderTarget(prevRT);
     renderer.autoClear = prevAuto;
     renderer.xr.enabled = xr;
   }
-
-  // sun colour: warm near horizon -> whiter high up (sunDir is fixed, so compute once)
-  const warm = new THREE.Vector3(1.0, 0.72, 0.45), white = new THREE.Vector3(1.0, 0.95, 0.88);
-  const k = THREE.MathUtils.smoothstep(uniforms.uSunDir.value.y, 0.0, 0.5);
-  uniforms.uSunCol.value.copy(warm).lerp(white, k).multiplyScalar(SUN_INTENSITY);
 
   let time = 0, cov = -1;
   const fogLin = new THREE.Color();
@@ -329,7 +311,6 @@ export function createClouds(scene, sunDir) {
     const target = THREE.MathUtils.clamp(coverage, 0, 1);
     cov = cov < 0 ? target : cov + (target - cov) * Math.min(1, dt * COV_LAG);
     uniforms.uCov.value = cov;
-    uniforms.uThr.value = 0.72 - 0.5 * cov; // cov .3 -> .57 (scattered), .9 -> .27 (overcast)
 
     const sp = windSpeed * WIND_MULT;
     uniforms.uDrift.value.x += Math.sin(windDir) * sp * dt;
@@ -340,7 +321,6 @@ export function createClouds(scene, sunDir) {
     if (fog && fog.color) {
       fogLin.copy(fog.color);
       uniforms.uFogColor.value.set(fogLin.r, fogLin.g, fogLin.b);
-      if (fog.density !== undefined) uniforms.uFogDens.value = fog.density;
     }
   }
 

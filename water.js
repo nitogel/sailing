@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CALM, calmAt } from './marina.js';
 import { BAY } from './anchorage.js';
+import { HAZE_GLSL, SHADOW_GLSL, haze, seaShadow } from './atmo.js';
 import { createFFT, createPass, makePassMaterial, FFT_N } from './fft.js';
 
 // Gerstner ocean (+ optional GPU FFT detail, planar/env reflections, persistent foam).
@@ -156,7 +157,8 @@ void main() {
   d += f0.xyz + f1.xyz + f2.xyz;
   compF = f0.w + f1.w + f2.w;
 #endif
-  { float cK = calmF(p); d *= cK; nxz *= cK; ny = 1.0 - (1.0 - ny) * cK; compF *= cK; jxx = 1.0 - (1.0 - jxx) * cK; jzz = 1.0 - (1.0 - jzz) * cK; jxz *= cK; }
+  { float cK = calmF(p) * (1.0 - smoothstep(650.0, 1000.0, max(abs(position.x), abs(position.z))));   // the grid gets too coarse out there: waves would alias into streaks, roughness stands in for them
+    d *= cK; nxz *= cK; ny = 1.0 - (1.0 - ny) * cK; compF *= cK; jxx = 1.0 - (1.0 - jxx) * cK; jzz = 1.0 - (1.0 - jzz) * cK; jxz *= cK; }
   // ---- yacht wake: each trail sample emits a ring (radius = 0.333*U*age -> ~19.5 deg wedge envelope)
   float wh = 0.0, strip = 0.0, bowF = 0.0;
   vec2 wg = vec2(0.0), wb = p - uWakeB.xy;
@@ -314,16 +316,16 @@ float fbm3(vec2 p) {
 // bubble lace (warped voronoi membranes, two scales) as the fine structure of the torn edges and of the thinner middle
 const mat2 LACE_ROT = mat2(0.8, 0.6, -0.6, 0.8);
 float foamPattern(vec2 p, vec2 gx, vec2 gy) {   // gx, gy: screen derivatives of p, taken by the caller (this runs inside a branch)
-  float n = smoothstep(0.25, 0.75, fbm3(p * 0.6 + 5.2));
-  p += (vec2(vnoise(p * 0.55), vnoise(p * 0.55 + 31.7)) - 0.5) * 1.1;
+  p += (vec2(vnoise(p * 0.55), vnoise(p * 0.55 + 31.7)) - 0.5) * 1.6;   // first, so the clumps do not follow the noise grid
+  float n = smoothstep(0.25, 0.75, fbm3(LACE_ROT * p * 0.6 + 5.2));
   float fine = textureGrad(uFoamPat, LACE_ROT * p * 0.35, LACE_ROT * gx * 0.35, LACE_ROT * gy * 0.35).r;   // ~13 cm bubbles
   float coarse = textureGrad(uFoamPat, p * 0.43 + vec2(0.37, 0.11), gx * 0.43, gy * 0.43).g;                // ~33 cm cells over them: froth of mixed sizes, not a honeycomb
   return clamp(n * 0.7 + max(coarse, fine * 0.8) * 0.3, 0.0, 1.0);
 }
 // thinning foam: solid white while there is a lot of it, then only where the pattern is strongest (ragged clumps, lacy rims)
 float foamCover(float amt, float patt) {
-  float t = 1.0 - clamp(amt, 0.0, 1.0);
-  return smoothstep(0.0, 0.08, amt) * smoothstep(t - 0.25, t, patt) * (0.78 + 0.22 * smoothstep(0.15, 0.7, patt));
+  float t = 1.0 - 0.86 * clamp(amt, 0.0, 1.0);
+  return smoothstep(0.0, 0.25, amt) * smoothstep(t - 0.3, t + 0.12, patt) * (0.5 + 0.5 * smoothstep(0.2, 0.75, patt));
 }
 
 vec3 skyColor(vec3 r) { // analytic fallback (no env map)
@@ -342,6 +344,9 @@ vec3 envRefl(vec3 r, float rough) {
 }
 
 ${CALM_GLSL}
+${HAZE_GLSL}
+uniform vec3 uHazeSun, uHazeGlow;
+${SHADOW_GLSL}
 void main() {
   vec3 L = normalize(sunDir);
   vec3 toCam = cameraPosition - vWorld;
@@ -376,7 +381,7 @@ void main() {
   // capillary ripples (normal only): none at Bft 0, scaly at 1, strong by 4; fade with distance
   float rf = 1.0 - smoothstep(30.0, 250.0, dist);
   float mirror = 1.0 - smoothstep(0.0, 1.0, uBft);
-  float ripAmp = smoothstep(0.0, 0.9, uBft) * (0.05 + 0.25 * smoothstep(1.0, 4.0, uBft)) * rf * (0.3 + 0.7 * calmK) * slick;
+  float ripAmp = smoothstep(0.0, 0.9, uBft) * (0.05 + 0.12 * smoothstep(1.0, 4.0, uBft)) * rf * (0.3 + 0.7 * calmK) * slick;
   vec2 rq = wp2 + uWindDir * uTime * 0.6;
   vec2 rip = vec2(vnoise(rq * 3.1 + vec2(uTime * 0.8, 0.0)) + 0.5 * vnoise(rq * 7.3 - uTime * 0.9),
                   vnoise(rq.yx * 3.3 + vec2(41.7, -uTime * 0.7)) + 0.5 * vnoise(rq.yx * 6.9 + uTime * 0.8)) - 0.75;
@@ -428,6 +433,7 @@ void main() {
   }
 #endif
 
+  float lit = seaSun(vWorld, hash21(gl_FragCoord.xy));   // 0 in the shadow of the sails, the hull, the hills
   // ---- body colour: albedo x ambient light (env, straight up) so it follows time of day
   float sunVis = step(0.0, L.y) * clamp(L.y * 4.0, 0.0, 1.0);
 #ifdef USE_ENV
@@ -438,11 +444,12 @@ void main() {
   float lum = clamp(dot(amb, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);
   float hn = clamp(vH / max(uAmp, 0.1) * 0.5 + 0.5, 0.0, 1.0);
   float h01 = clamp(vH / max(0.5 * uAmp, 0.15), 0.0, 1.0);
-  float sunLum = clamp(dot(sunColor, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);   // moonlight is much dimmer than sunlight
-  vec3 body = mix(deepColor, shallowColor, hn * 0.6 + (1.0 - ndv) * 0.15) * (0.5 + 1.1 * lum + 0.35 * sunVis * L.y * sunLum);
+  float sunLum = lit * clamp(dot(sunColor, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);   // moonlight is much dimmer than sunlight
+  vec3 body = mix(deepColor, shallowColor, hn * 0.6 + (1.0 - ndv) * 0.15) * (0.05 + 0.45 * uLight + 1.1 * lum + 0.35 * sunVis * L.y * sunLum);
   // subsurface (Atlas / GDC 2019): crest height x (V . -L)^4 x (1 - N.V), plus a small ambient term
   float sssMain = h01 * pow(clamp(dot(V, -L), 0.0, 1.0), 4.0) * (1.0 - ndv) * sunVis * sunLum;
   float sssAmb = 0.06 * (0.3 + h01) * (0.5 + 0.5 * (1.0 - ndv));
+  body *= 0.62 + 0.38 * lit;
   body += sssColor * (sssMain * ${SSS_GAIN.toFixed(2)} + sssAmb * (0.3 + lum) * clamp(lum * 2.5, 0.03, 1.0));   // ambient glow dies with the light (night)
 
   body = mix(body, (sssColor * 0.5 + shallowColor) * (0.4 + 0.8 * lum), ${FOAM_AERATE.toFixed(2)} * smoothstep(0.05, 0.5, max(wk, acc)));   // bubbly water (wake, spent whitecap): paler and greener, long after the white is gone
@@ -471,7 +478,7 @@ void main() {
   float D = a2 / (PI * dd2 * dd2);
   float vis = 0.5 / (nl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(nl * nl * (1.0 - a2) + a2) + 1e-4);
   float Fh = 0.02 + 0.98 * pow(1.0 - vh, 5.0);
-  col += sunColor * min(D * vis * Fh * nl * ${SUN_I.toFixed(2)}, 30.0) * sunVis;
+  col += sunColor * min(D * vis * Fh * nl * ${SUN_I.toFixed(2)}, 30.0) * sunVis * lit;
 
   // ---- foam: how much there is (crest breaking now, persistent accumulation, wind streaks), eroded through the lace as it thins
   float sharp = clamp(1.0 - vDet, 0.0, 1.5);
@@ -503,7 +510,7 @@ void main() {
     float white = smoothstep(9.5, 11.5, uBft);                                  // Bft 10+: sea largely white
     amt = max(amt, max(streak * 0.85, white * (0.55 + 0.45 * nFast)));
     float foam = foamCover(amt * (0.8 + 0.4 * detail), patt);
-    vec3 foamCol = (vec3(1.0) * (1.25 + 0.5 * clamp(L.y * 2.0, 0.0, 1.0)) * (0.82 + 0.3 * detail) * (0.85 + 0.15 * patt) * (0.8 + 0.3 * clamp(dot(N, L), 0.0, 1.0)) + skyHorizon * 0.1) * max(uLight, 0.11) * mix(vec3(0.55, 0.72, 1.0), vec3(1.0), uLight);   // moonlit whitecaps: faint and cool blue, not dark grey-brown stains
+    vec3 foamCol = (vec3(1.0) * (0.95 + 0.45 * clamp(L.y * 2.0, 0.0, 1.0)) * (0.7 + 0.5 * detail) * (0.85 + 0.15 * patt) * (0.8 + 0.3 * clamp(dot(N, L), 0.0, 1.0)) * (0.55 + 0.45 * lit) + skyHorizon * 0.1) * max(uLight, 0.11) * mix(vec3(0.55, 0.72, 1.0), vec3(1.0), uLight);   // moonlit whitecaps: faint and cool blue, not dark grey-brown stains
     col = mix(col, foamCol, foam * 0.95);
     alpha = mix(alpha, 1.0, foam * 0.95);
 
@@ -524,7 +531,7 @@ void main() {
   float f = fogParams.x < 0.5
     ? 1.0 - exp(-fogParams.y * fogParams.y * dist * dist)
     : smoothstep(fogParams.y, fogParams.z, dist);
-  col = mix(col, fogColor * alpha, clamp(f, 0.0, 1.0));   // premultiplied: what shows through is already fogged
+  col = mix(col, hazeCol(fogColor, -V, uHazeSun, uHazeGlow) * alpha, clamp(f, 0.0, 1.0));   // premultiplied: what shows through is already fogged
 
 #ifdef BOW_PATCH
   float bwE = (1.0 - smoothstep(0.5, 1.0, vBow.y + (bwBig - 0.5) * 0.3)) * (1.0 - smoothstep(0.6, 1.0, vBow.x + (bwBig - 0.5) * 0.2))
@@ -787,6 +794,7 @@ export function createOcean(scene, renderer) {
     sssColor: { value: new THREE.Color(0.05, 0.5, 0.4) },
     fogColor: { value: new THREE.Color(0.62, 0.74, 0.86) },
     fogParams: { value: new THREE.Vector3(0, 0.0006, 0) },
+    uHazeSun: { value: haze.sun }, uHazeGlow: { value: haze.glow }, ...seaShadow,
     uTime: { value: 0 },
     uLight: { value: 1 },
     uAmp: { value: 1 },

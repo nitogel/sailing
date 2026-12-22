@@ -52,11 +52,11 @@ function mulberry(a) { return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = 
 // x,z centre (m; -Z north), R = nominal shoreline radius, asp = elongation, amp = relief (m),
 // ridge 0..1 = ridged-noise mix, pw = height profile exponent, seg = mesh segments
 const SPECS = [
-  { name: 'Monte (mountain)', x: -1900, z: -2400, R: 800, asp: 1.35, rot: 0.6, amp: 440, ridge: 0.85, pw: 1.1, seg: 256, trees: 1800 },
-  { name: 'Hill A',           x: 750,   z: -500,  R: 260, asp: 1.3,  rot: 2.2, amp: 170,  ridge: 0.3,  pw: 1.0, seg: 192, trees: 450 },
-  { name: 'Hill B',           x: 2400,  z: -1300, R: 330, asp: 1.2,  rot: 0.3, amp: 190, ridge: 0.35, pw: 1.0, seg: 192, trees: 600 },
-  { name: 'Hill C',           x: -1500, z: 2500,  R: 420, asp: 1.5,  rot: 1.1, amp: 210, ridge: 0.4,  pw: 1.0, seg: 224, trees: 700 },
-  { name: 'Hill D',           x: 3500,  z: 2700,  R: 500, asp: 1.1,  rot: 2.8, amp: 230, ridge: 0.5,  pw: 1.0, seg: 224, trees: 800 },
+  { name: 'Monte (mountain)', x: -1900, z: -2400, R: 800, asp: 1.35, rot: 0.6, amp: 440, ridge: 0.85, pw: 1.1, seg: 256, trees: 4600 },
+  { name: 'Hill A',           x: 750,   z: -500,  R: 260, asp: 1.3,  rot: 2.2, amp: 170,  ridge: 0.3,  pw: 1.0, seg: 192, trees: 1500 },
+  { name: 'Hill B',           x: 2400,  z: -1300, R: 330, asp: 1.2,  rot: 0.3, amp: 190, ridge: 0.35, pw: 1.0, seg: 192, trees: 1800 },
+  { name: 'Hill C',           x: -1500, z: 2500,  R: 420, asp: 1.5,  rot: 1.1, amp: 210, ridge: 0.4,  pw: 1.0, seg: 224, trees: 2200 },
+  { name: 'Hill D',           x: 3500,  z: 2700,  R: 500, asp: 1.1,  rot: 2.8, amp: 230, ridge: 0.5,  pw: 1.0, seg: 224, trees: 2600 },
   { name: 'Islet 1',          x: -550,  z: -700,  R: 55,  asp: 1.4,  rot: 0.9, amp: 16,  ridge: 0.7,  pw: 0.7, seg: 128, trees: 0 },
   { name: 'Islet 2',          x: 1150,  z: 1500,  R: 45,  asp: 1.2,  rot: 2.0, amp: 12,  ridge: 0.6,  pw: 0.7, seg: 128, trees: 0 },
   { name: 'Islet 3',          x: 300,   z: 3200,  R: 70,  asp: 1.6,  rot: 0.2, amp: 22,  ridge: 0.8,  pw: 0.7, seg: 128, trees: 20 },
@@ -121,9 +121,11 @@ function makeTerrainMaterial() {
   vec3 aN = abs(N); aN /= (aN.x+aN.y+aN.z);
   float rt = vn(vWP.yz*0.6)*aN.x + vn(vWP.xz*0.6)*aN.y + vn(vWP.xy*0.6)*aN.z;
   float rt2 = vn(vWP.yz*3.1)*aN.x + vn(vWP.xz*3.1)*aN.y + vn(vWP.xy*3.1)*aN.z;
-  vec3 wetSand=vec3(.04,.034,.026), dry=vec3(.34,.28,.17), grass=vec3(.075,.115,.03), scrub=vec3(.13,.13,.05);
+  vec3 wetSand=vec3(.04,.034,.026), dry=vec3(.34,.28,.17), grass=vec3(.088,.1,.036), scrub=vec3(.17,.145,.075);
   vec3 dark=vec3(.025,.055,.022), rock=vec3(.10,.095,.085), rockL=vec3(.2,.19,.175), scree=vec3(.3,.28,.26);
-  vec3 c = mix(grass, scrub, smoothstep(.3,.7,n1));
+  float n4 = fb(vWP.xz*0.017+3.1);
+  vec3 c = mix(grass, scrub, smoothstep(.28,.62,n1*.6+n4*.45));
+  c = mix(c, dark*1.3, smoothstep(.5,.72,vn(vWP.xz*.23+9.)*.6+n4*.5)*.65);   // maquis patches
   c = mix(c, dark, clamp(vValley*1.6,0.,1.));
   c *= .75 + .5*n2 + .2*(n3-.5);
   float alt = h + (n1-.5)*60.;
@@ -170,10 +172,10 @@ function makeFoamMaterial() {
         float edgeFade = smoothstep(0.,.35,-d);          // hide over dry land, terrain pokes through anyway
         float edge = 1. - smoothstep(0., .9 + .5*sin(uTime*1.1 + n*6.), d + .3);
         float ph = d*0.7 + n*2.5 - uTime*0.45;
-        float lines = pow(.5+.5*sin(6.2832*ph), 3.) * (1. - smoothstep(.5, 5., d)) * .55;
+        float lines = pow(.5+.5*sin(6.2832*ph), 3.) * (1. - smoothstep(.4, 3.4, d)) * .4;
         float a = clamp(edge*.9 + lines, 0., 1.) * (.55 + .9*vn(vXZ*1.3 + uTime*.1)) * (1.-edgeFade);
         a = clamp(a,0.,.95) * smoothstep(-.1, .0, d + .0 + .15);
-        gl_FragColor = vec4(vec3(1.5,1.55,1.6)*0.9*uLight, a);
+        gl_FragColor = vec4(vec3(1.05,1.1,1.14)*uLight, a*.8);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -182,13 +184,14 @@ function makeFoamMaterial() {
 }
 
 // ---------------------------------------------------------------- trees
-function mergeParts(parts) {
+function mergeParts(parts) {   // colour = base -> tip gradient over the part's height (dark inside, light where the sun gets)
   const pos = [], nor = [], col = [];
-  for (const { geo, color, fn } of parts) {
-    const g = geo.toNonIndexed(); if (fn) fn(g);
-    const p = g.attributes.position.array, n = g.attributes.normal.array;
-    for (let i = 0; i < p.length; i++) { pos.push(p[i]); nor.push(n[i]); }
-    for (let i = 0; i < p.length / 3; i++) col.push(color[0], color[1], color[2]);
+  for (const { geo, lo, hi = lo, fn } of parts) {
+    const g = geo.index ? geo.toNonIndexed() : geo; g.computeBoundingBox(); const y0 = g.boundingBox.min.y, h = g.boundingBox.max.y - y0;
+    const p = g.attributes.position, k = Array.from({ length: p.count }, (_, i) => (p.getY(i) - y0) / h);
+    if (fn) fn(g);
+    pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
+    for (const q of k) col.push(lo[0] + (hi[0] - lo[0]) * q, lo[1] + (hi[1] - lo[1]) * q, lo[2] + (hi[2] - lo[2]) * q);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -197,32 +200,42 @@ function mergeParts(parts) {
   return g;
 }
 const T = (y) => (g) => g.translate(0, y, 0);
+const TRUNK = [0.1, 0.07, 0.045];
+// push the vertices in and out by a hash of their position (shared corners stay together): no two silhouettes read as a perfect cone / ball
+const ragged = (g, k) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), s = 1 + (hash(Math.round(x * 50), Math.round(z * 50) + Math.round(y * 50) * 7, 5) - 0.5) * k; p.setXYZ(i, x * s, y + (s - 1) * 0.8, z * s); } return g; };
 function pineGeometry() {
-  const gr = [0.03, 0.09, 0.03];
-  return mergeParts([
-    { geo: new THREE.CylinderGeometry(0.25, 0.35, 2, 5), color: [0.12, 0.07, 0.04], fn: T(1) },
-    { geo: new THREE.ConeGeometry(2.2, 3.5, 6), color: gr, fn: T(3.3) },
-    { geo: new THREE.ConeGeometry(1.7, 3.0, 6), color: gr, fn: T(5.3) },
-    { geo: new THREE.ConeGeometry(1.1, 2.5, 6), color: gr, fn: T(7.1) },
-  ]);
+  const lo = [0.018, 0.04, 0.016], hi = [0.075, 0.115, 0.04], tier = (r, h, y) => ({ geo: ragged(new THREE.ConeGeometry(r, h, 7, 1, true), 0.5), lo, hi, fn: T(y) });
+  return mergeParts([{ geo: new THREE.CylinderGeometry(0.16, 0.28, 2.4, 5, 1, true), lo: TRUNK, fn: T(1.2) }, tier(2.0, 3.0, 2.9), tier(1.7, 2.7, 4.4), tier(1.25, 2.4, 5.9), tier(0.75, 2.1, 7.4)]);
 }
-function palmGeometry() {
-  const parts = [{ geo: new THREE.CylinderGeometry(0.17, 0.27, 6, 5), color: [0.16, 0.1, 0.05], fn: T(3) }];
-  for (let i = 0; i < 6; i++) parts.push({
-    geo: new THREE.ConeGeometry(0.45, 3.6, 4), color: [0.06, 0.15, 0.03],
-    fn: (g) => { g.translate(0, 1.8, 0); g.rotateZ(1.9); g.rotateY(i * Math.PI / 3); g.translate(0, 6.1, 0); },
-  });
+function broadGeometry() {   // olive / holm oak: a few ragged crowns on a short trunk
+  const lo = [0.028, 0.042, 0.018], hi = [0.125, 0.135, 0.062], ball = (r, x, y, z) => ({ geo: ragged(new THREE.IcosahedronGeometry(r, 1), 0.45), lo, hi, fn: (g) => g.scale(1, 0.78, 1).translate(x, y, z) });
+  return mergeParts([{ geo: new THREE.CylinderGeometry(0.16, 0.26, 1.8, 5, 1, true), lo: TRUNK, fn: T(0.9) }, ball(1.7, 0, 2.7, 0), ball(1.15, 1.2, 2.2, 0.5)]);
+}
+function cypressGeometry() {
+  const lo = [0.012, 0.03, 0.013], hi = [0.05, 0.085, 0.032], tier = (r, h, y) => ({ geo: ragged(new THREE.SphereGeometry(1, 9, 9), 0.22), lo, hi, fn: (g) => g.scale(r, h, r).translate(0, y, 0) });
+  return mergeParts([{ geo: new THREE.CylinderGeometry(0.1, 0.16, 1, 5, 1, true), lo: TRUNK, fn: T(0.5) }, tier(0.95, 2.6, 3.0), tier(0.78, 2.7, 5.0), tier(0.42, 2.0, 7.4)]);
+}
+function palmGeometry(fronds = 9, N = 4) {   // ringed trunk, arching fronds folded along the rib
+  const parts = [{ geo: new THREE.CylinderGeometry(0.17, 0.27, 6, 8, 1, true), lo: [0.1, 0.07, 0.04], hi: [0.17, 0.12, 0.07], fn: T(3) }, { geo: new THREE.SphereGeometry(0.36, 8, 6), lo: [0.12, 0.08, 0.03], fn: T(5.95) }];
+  for (let i = 0; i < fronds; i++) {
+    const a = i * 2.4, el = 1.15 - (i / fronds) * 1.35, L = 3.0 + (i % 3) * 0.25, pos = [], rib = []; let x = 0.12, y = 0, e = el;
+    for (let k = 0; k <= N; k++) { rib.push([x, y, 0.52 * Math.sin(Math.PI * (0.1 + 0.88 * k / N))]); x += Math.cos(e) * L / N; y += Math.sin(e) * L / N; e -= 1.56 / N; }
+    for (let k = 0; k < N; k++) for (const s of [1, -1]) { const [p, q] = [rib[k], rib[k + 1]], A = [p[0], p[1], 0], B = [p[0] + (q[0] - p[0]) * 0.62, p[1] + (q[1] - p[1]) * 0.62, 0], C = [q[0] + 0.3, q[1] - q[2] * 0.6, s * q[2] * 1.15];
+      for (const f of [[A, B, C], [A, C, B]]) for (const v of f) pos.push(...v); }   // a leaflet a side, both faces (the material is single-sided)
+    for (const f of [[0, N * 0.4 | 0, 0.035], [N * 0.4 | 0, N, 0.02]]) { const [p, q] = [rib[f[0]], rib[f[1]]], w = f[2]; for (const s of [1, -1]) pos.push(p[0], p[1], -w * s, q[0], q[1], -w * s, q[0], q[1], w * s, p[0], p[1], -w * s, q[0], q[1], w * s, p[0], p[1], w * s); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+    parts.push({ geo: g, lo: [0.045, 0.075, 0.02], hi: [0.11, 0.16, 0.045], fn: (q) => { q.rotateY(a); q.translate(0, 6.05, 0); } });
+  }
   return mergeParts(parts);
 }
+export { broadGeometry, cypressGeometry, palmGeometry };   // town.js
 
 // ---------------------------------------------------------------- build
 export function createIslands(scene) {
   const group = new THREE.Group(); group.name = 'islands';
   const terrainMat = makeTerrainMaterial(), foamMat = makeFoamMaterial();
-  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
-  const pineG = pineGeometry(), palmG = palmGeometry();
-  const MAXT = 4000, pines = new THREE.InstancedMesh(pineG, treeMat, MAXT), palms = new THREE.InstancedMesh(palmG, treeMat, MAXT);
-  let np = 0, nl = 0;
+  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  const TREES = [pineGeometry(), broadGeometry(), palmGeometry()];
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
 
   for (const I of SPECS) {
@@ -260,26 +273,27 @@ export function createIslands(scene) {
       const foam = new THREE.Mesh(fg, foamMat); foam.renderOrder = 5; foam.frustumCulled = false; group.add(foam);
     }
 
-    // trees
-    const rnd = mulberry(I.seed * 7 + 1);
+    // trees: woods and clearings (noise), pines higher up, broadleaf below, palms by the water; one instanced mesh a kind and island, so islands out of view cost nothing
+    const rnd = mulberry(I.seed * 7 + 1), kinds = [[], [], []];
     for (let a = 0, placed = 0; a < I.trees * 12 && placed < I.trees; a++) {
       const x = I.x + (rnd() * 2 - 1) * I.Rs * 0.45 * I.asp, z = I.z + (rnd() * 2 - 1) * I.Rs * 0.45 * I.asp;
       if (inMarinaZone(x, z)) continue;
       const h = groundHeight(x, z); if (h < 2.5 || h > 150) continue;
       const hx = groundHeight(x + 3, z) - groundHeight(x - 3, z), hz = groundHeight(x, z + 3) - groundHeight(x, z - 3);
       if (Math.hypot(hx, hz) / 6 > 0.5) continue;                      // too steep
-      const palm = h < 9 && rnd() < 0.7;
-      if (!palm && h < 9 && rnd() < 0.5) continue;
-      if (np >= MAXT || nl >= MAXT) break;
-      const sc = 0.8 + rnd() * 0.7;
+      const palm = h < 9 && rnd() < 0.25;
+      if (!palm && fbm(x * 0.016, z * 0.016, I.seed + 9, 3) + rnd() * 0.22 < 0.62) continue;
+      const kind = palm ? 2 : rnd() < ss(15, 90, h) * 0.8 + 0.12 ? 0 : 1, sc = 0.6 + Math.pow(rnd(), 1.6) * 0.95;
       Q.setFromAxisAngle(UP, rnd() * 6.28); S.set(sc, sc * (0.85 + rnd() * 0.4), sc); P.set(x, h - 0.3, z);
       M.compose(P, Q, S); C.setHSL(0.25 + rnd() * 0.08, 0.3, 0.8 + rnd() * 0.4);
-      if (palm) { palms.setMatrixAt(nl, M); palms.setColorAt(nl++, C); } else { pines.setMatrixAt(np, M); pines.setColorAt(np++, C); }
-      placed++;
+      kinds[kind].push([M.clone(), C.clone()]); placed++;
     }
+    kinds.forEach((list, k) => {
+      if (!list.length) return;
+      const m = new THREE.InstancedMesh(TREES[k], treeMat, list.length); m.name = 'trees';
+      list.forEach(([mt, c], i) => { m.setMatrixAt(i, mt); m.setColorAt(i, c); }); m.computeBoundingSphere(); group.add(m);
+    });
   }
-  pines.count = np; palms.count = nl;
-  for (const m of [pines, palms]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.frustumCulled = false; if (m.count) group.add(m); }
   scene.add(group);
 
   // ------------------------------------------------------------ physics

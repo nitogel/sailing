@@ -16,7 +16,7 @@ const SLOOP = {
   cv: [0.2, 0.12], rail: 0.09, sole: 0.45, cp: [1.8, 4.3], crownK: 0.04, hk: 1, cable: 0.014, ll: 0.62, spr: [5.5, 9.5], sw: 0.85, stayF: -4.8, stayA: 4.8,
   roof: { z0: -2.9, z1: 0.9, H: 0.5, w: 1.0, wedge: 0.42, ports: [[-2.0, -1.45], [-1.3, -0.75], [-0.6, -0.05]] }, winch: true,
   keel: [[-1.75, -0.1], [0.35, -0.1], [-0.15, -1.85], [-1.1, -1.85]], kt: 0.11, bulb: [0.2, 4.5, -1.95, -0.62],
-  rudder: [[4.33, -0.09], [4.83, -0.09], [4.72, -1.25], [4.36, -1.25]], rt: 0.1, twin: 0, k: 1, panel: 1.2, panelS: 1.1,
+  win: [[-2.3, -1.3, 0.43, 0.075], [-0.95, 0.05, 0.43, 0.075], [0.4, 1.4, 0.43, 0.075]], rudder: [[4.33, -0.09], [4.83, -0.09], [4.72, -1.25], [4.36, -1.25]], rt: 0.1, twin: 0, k: 1, panel: 1.2, panelS: 1.1,
 };
 const ENDEAVOUR = {
   loa: 39.6, z0: -19.8, z1: 19.4, B: 3.0, bowP: 1.6, sB: 0.5, fb: 1.22, shB: 0.55, shS: 0.12, yb0: -1.45,
@@ -38,7 +38,7 @@ const HANSE = {
   cv: [0.28, 0.2], rail: 0.1, sole: 0.55, cp: [1.45, 5.85], crownK: 0.04, hk: 1.35, cable: 0.016, ll: 0.68, spr: [7.4, 13.4], sw: 1.15, stayF: -6.1, stayA: null,
   roof: { z0: -4.2, z1: 1.45, H: 0.45, w: 1.35, wedge: 0.55, ports: [[-3.3, -1.95], [-1.75, -0.3], [-0.1, 1.0]] }, winch: false,
   keel: [[-2.6, -0.45], [-1.9, -2.15], [-1.05, -2.15], [-0.7, -0.45]], kt: 0.17, bulb: [0.19, 6.3, -2.0, -1.3],
-  rudder: [[6.1, -0.2], [6.75, -0.2], [6.6, -1.45], [6.2, -1.45]], rt: 0.09, twin: 0.92, k: 1.35, panel: 1.5, panelS: 1.4,
+  win: [[-4.1, -2.5, 0.56, 0.1], [-1.3, 1.5, 0.56, 0.1], [2.6, 3.8, 0.54, 0.09]], rudder: [[6.1, -0.2], [6.75, -0.2], [6.6, -1.45], [6.2, -1.45]], rt: 0.09, twin: 0.92, k: 1.35, panel: 1.5, panelS: 1.4,
 };
 const BOATS = { sloop: SLOOP, endeavour: ENDEAVOUR, hanse460: HANSE };
 const DELAY = 0.15, TIMEOUT = 10, MAIN_NU = 6, MAIN_NV = 10, JIB_NU = 5, JIB_NV = 8, SP_NU = 6, SP_NV = 10, WL = 0.08;
@@ -158,6 +158,17 @@ function deckParts(D) {
   }
   dark.push(place(new THREE.BoxGeometry(R.w * 0.9, 0.03, len * 0.16), 0, by + R.H + 0.015, R.z1 - len * 0.2));   // companionway hatch
   }
+  for (const [z0, z1, d, h] of D.win ?? []) for (const sx of [-1, 1]) {   // hull windows, laid on the lofted skin
+    const p = [], ix = []; for (let i = 0; i <= 12; i++) { const t = i / 6 - 1, z = (z0 + z1) / 2 + t * (z1 - z0) / 2, [B, yd, yb] = prof(sOf(z)), e = Math.sqrt(Math.max(0, 1 - Math.max(0, (Math.abs(t) - 0.85) / 0.15) ** 2)); for (const v of [-1, 1]) { const y = yd - d + v * h * e; p.push(sx * (B * Math.sin(Math.acos(clamp(1 - (y - yb) / (yd - yb), -1, 1))) + 0.012), y, z); } }
+    for (let i = 0; i < 12; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); dark.push(g); }
+  const canvas = [];
+  if (!R.flush) {   // sprayhood over the companionway, windows in front
+    const zf = R.z1 - 1.0 * D.hk, za = R.z1 + 0.42 * D.hk, y0 = Math.min(ydAt(R.z0), ydAt(R.z1)) + R.H - 0.08, y1 = ydAt(za) + 0.12, top = Math.min(D.boomY - D.boomR - 0.1, y0 + 0.7), W0 = R.w * 0.62, W1 = 0.6 * Bat(za) + 0.03;
+    const hood = (t, a, o = 0) => { const e = Math.sin(Math.min(1, t * 1.15) * Math.PI / 2) ** 0.75, w = W0 + (W1 - W0) * Math.min(1, t * 1.25), b = y0 + (y1 - y0) * t * t, c = Math.cos(a); return [-Math.sign(c) * Math.abs(c) ** 0.5 * (w + o), b + ((top - b) * e + 0.03 + o) * Math.sin(a) ** 0.62, zf + (za - zf) * t]; };
+    const grid = (nu, nv, f) => { const p = [], ix = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) p.push(...f(i / nu, j / nv)); for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, c = a + nu + 1; ix.push(a, a + 1, c, a + 1, c + 1, c); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); return g; };
+    canvas.push(grid(16, 7, (u, v) => hood(v, u * Math.PI))); for (const [a, b] of [[0.32, 0.98], [1.08, 2.06], [2.16, 2.82]]) dark.push(grid(5, 3, (u, v) => hood(0.24 + 0.44 * v, a + (b - a) * u, 0.012)));
+  }
   const cz = D.cp[1] - 0.5 * D.hk, sy = ydAt(cz) - D.sole;
   dark.push(place(new THREE.CylinderGeometry(0.1 * D.hk, 0.12 * D.hk, 0.5 * D.hk, 10), 0, sy + 0.25 * D.hk, cz));    // pedestal
   if (D.classicWheel) {   // wooden spoked wheel (trim = mahogany on the J)
@@ -166,7 +177,7 @@ function deckParts(D) {
     trim.push(place(mergeGeos(w), 0, y, z, -0.35));
   } else dark.push(place(new THREE.TorusGeometry(0.3 * D.hk, 0.02 * D.hk, 6, 16), 0, sy + 0.75 * D.hk, cz - 0.05 * D.hk, -0.35));   // wheel
   if (D.winch) for (const sx of [-1, 1]) dark.push(place(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 10), sx * Bat(D.cp[0] + 0.5) * 0.82, ydAt(D.cp[0] + 0.5) + 0.06, D.cp[0] + 0.5));
-  return { trim: mergeGeos(trim), dark: mergeGeos(dark) };
+  return { trim: mergeGeos(trim), dark: mergeGeos(dark), canvas: canvas.length ? mergeGeos(canvas) : null };
 }
 // stanchions + two lifelines per side, closed by a bow pulpit and stern pushpit (merged into the alu mast mesh)
 function lifelines(D) {
@@ -207,7 +218,11 @@ function type(id) {
   const dp = deckParts(D), cloth = (H, panel, o = {}) => sailCloth(std(D.sail, { roughness: 0.62, ...o }), { H, panel, battens: 0, k: D.k });
   const jibH = Math.hypot(D.jdy, D.jdz), spinH = Math.hypot(D.head[0] - D.tack[0], D.head[1] - D.tack[1], D.head[2] - D.tack[2]);
   return TYPES[id] = {
-    D, hull: hullGeometry(D), mast: mergeGeos([mastRig(D), ...(D.ll ? [lifelines(D)] : [])]), boom, foil: mergeGeos(foils), trim: dp.trim, dark: dp.dark,
+    D, hull: hullGeometry(D), mast: mergeGeos([mastRig(D), ...(D.ll ? [lifelines(D)] : [])]), boom, foil: mergeGeos(foils), trim: dp.trim, dark: dp.dark, canvas: dp.canvas, canvasMat: std(Lk.canvas ?? D.sail, { roughness: 0.92 }),
+    get stowed() {   // moored: mainsail flaked in its bag on the boom, jib rolled on the forestay, boom
+      const bag = new THREE.CylinderGeometry(0.15 * D.hk, 0.2 * D.hk, D.mainFoot, 12, 14), p = bag.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + 0.1 * Math.sin(p.getY(i) * 6 + p.getX(i) * 9); p.setX(i, p.getX(i) * k * 0.75); p.setZ(i, p.getZ(i) * k); } bag.rotateX(-Math.PI / 2); bag.computeVertexNormals(); bag.translate(0, D.boomY + 0.16 * D.hk, D.mastZ + 0.15 + D.mainFoot / 2);
+      return mergeGeos([bag, rod([0, D.jy0, D.jz0], [0, D.jy0 + D.jdy * 0.97, D.jz0 + D.jdz * 0.97], 0.042 * D.hk), rod([0, D.boomY - 0.04, D.mastZ], [0, D.boomY - 0.04, D.mastZ + D.boomLen], D.boomR)]);
+    },
     mats: [std(Lk.anti, { roughness: 0.8 }), phys(Lk.boot, { roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.08 }),
       phys(Lk.hull, { roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05 }), phys(Lk.cove, { roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 }),
       std(tex ? 0xffffff : 0x9a6a3a, { map: tex, roughness: 0.75 })],
@@ -266,6 +281,7 @@ function buildBoat(id, name) {
   pivot.add(new THREE.Mesh(T.boom, T.alu));
   const main = gridMesh(MAIN_NU, MAIN_NV, T.main), jib = gridMesh(JIB_NU, JIB_NV, T.jib), spin = gridMesh(SP_NU, SP_NV, T.spin, D.spin);
   const stay = T.stay ? gridMesh(JIB_NU, JIB_NV, T.stay) : null;
+  if (T.canvas) root.add(new THREE.Mesh(T.canvas, T.canvasMat));
   root.add(hull, trim, dark, foil, mast, pivot, main, jib, spin); if (stay) root.add(stay);
   const label = labelSprite(name); label.position.set(0, D.label, 0); root.add(label);
   const prof = profile(D), sOf = (z) => clamp((z - D.z0) / (D.z1 - D.z0), 0, 1);   // nav lights (masthead steaming light needs engine state, which isn't in net state: skipped)
@@ -294,7 +310,7 @@ function poseSails(r, s, t) {
       (v) => v * Math.hypot(hx - tx, hy - ty, hz - tz), s.st, s.sa, s.sf, t, 4.3, P); }
 }
 
-export { buildBoat, poseSails };   // start-screen miniatures (main.js)
+export { buildBoat, poseSails, type as boatParts };   // start-screen miniatures (main.js)
 
 export function createRemotes(scene, ocean, net) {
   const boats = new Map();                 // id -> {root, buf:[{t,s}], lastTs, seen, cur, pos, name, boat}

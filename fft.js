@@ -47,7 +47,7 @@ export function fftVariance(wp) {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-const FS_VERT = 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const FS_VERT = 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const SPEC_FRAG = /* glsl */`
 #define N ${NN}
 #define TWO_PI 6.28318530718

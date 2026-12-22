@@ -41,7 +41,7 @@ export function createVoice({ net, camera, getPeerPos, vhf }) {
   // ---- mute button ----
   const box = document.createElement('div');
   box.innerHTML = `<style>
-#micBtn{position:fixed;left:16px;top:142px;width:40px;height:40px;border-radius:50%;z-index:20;border:2px solid #555;background:#1a1c20;color:#9aa;
+#micBtn{position:fixed;left:16px;top:148px;width:40px;height:40px;border-radius:50%;z-index:20;border:2px solid #555;background:#1a1c20;color:#9aa;
  font-size:18px;cursor:pointer;padding:0;user-select:none;position:fixed}
 #micBtn.muted::after{content:"";position:absolute;left:6px;right:6px;top:50%;border-top:3px solid #f55;transform:rotate(-45deg)}
 #micBtn.live{border-color:#4d6;color:#8f9}#micBtn.denied{border-color:#f55;color:#f55}
