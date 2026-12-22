@@ -24,7 +24,7 @@ export const TUNE = {
 
 export function createWindSound() {
   let ctx = null, N = null, muted = false, t = 0;
-  const api = { start, update, setMuted, get muted() { return muted; } };
+  const api = { start, update, setMuted, get muted() { return muted; }, get ctx() { return ctx; } };
   // random-walk state (plain numbers, no per-frame allocation)
   const R = { gust: 0, gustT: 0, buf: 0, bufT: 0, crack: 0, tap: 2, wh: [0, 0, 0], whT: 0 };
 
