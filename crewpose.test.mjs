@@ -41,4 +41,16 @@ for (const [t, p] of [[v(0.2, -0.3, -0.2), v(0, 0, 1)], [v(3, 0, 0), v(0, 0, 1)]
 }
 // a fast boom cannot slip past somebody between the two ends of its sweep
 assert.equal(boomSweep(0.1, -0.8, 0.9), 0.1); assert.equal(boomSweep(1.5, -0.8, 0.9), 0.9); assert.equal(boomSweep(-2, 0.9, -0.8), -0.8);
+// he changes sides while the wheel spins: the arc slides round, and no hand moves more than 0.12 m in a 60 fps frame
+{
+  const R = 0.77, dt = 1 / 60, hands = [{ g: 0.9, k: 1, a: 0.9, lift: 0, from: 0, to: 0 }, { g: 0.2, k: 1, a: 0.2, lift: 0, from: 0, to: 0 }];
+  let sw = 1, prev = null;
+  for (let i = 0; i < 600; i++) {
+    sw += Math.max(-4 * dt, Math.min(4 * dt, (Math.floor(i / 150) % 2 ? -1 : 1) - sw));
+    const mid = Math.PI / 2 - sw * 1.1, w = 3 * Math.sin(i / 40);
+    const at = hands.map((h, k) => { handOnWheel(h, w, k ? mid - 0.75 : mid - 0.08, k ? mid + 0.08 : mid + 0.75, hands[1 - k].k >= 1, dt, 0.17, 5 * dt / R); const r = R + 0.055 * h.lift; return v(Math.cos(h.a) * r, Math.sin(h.a) * r, 0.055 * h.lift); });
+    if (prev) at.forEach((p, k) => assert(dist(p, prev[k]) < 0.12, `hand ${k} jumps ${dist(p, prev[k])}`));
+    prev = at;
+  }
+}
 console.log('crewpose ok');
