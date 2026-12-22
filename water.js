@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CALM, calmAt } from './marina.js';
 import { BAY } from './anchorage.js';
-import { HAZE_GLSL, SHADOW_GLSL, haze, seaShadow } from './atmo.js';
+import { HAZE_GLSL, SHADOW_GLSL, haze, seaShadow, wx } from './atmo.js';
+import { SEA_WX_GLSL } from './weather.js';
 import { createFFT, createPass, makePassMaterial, FFT_N } from './fft.js';
 
 // Gerstner ocean (+ optional GPU FFT detail, planar/env reflections, persistent foam).
@@ -354,6 +355,7 @@ ${CALM_GLSL}
 ${HAZE_GLSL}
 uniform vec3 uHazeSun, uHazeGlow;
 ${SHADOW_GLSL}
+${SEA_WX_GLSL}
 void main() {
   vec3 L = normalize(sunDir);
   vec3 toCam = cameraPosition - vWorld;
@@ -407,13 +409,15 @@ void main() {
     N = normalize(N - vec3(hx - h0, 0.0, hz - h0) / e * 0.12 * (bwFo + 0.3 * bwAer));
   }
 #endif
+  if (uMist.z > 0.0) N = rainRings(N, wp2, uTime, dist);
+  float paws = catsPaws(wp2, uWindDir, uTime);   // dark, ruffled water under and ahead of a squall
   if (dot(N, V) < 0.0) N = reflect(N, V); // grazing-angle guard
 
   float ndv = clamp(dot(N, V), 0.0, 1.0);
   float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0); // Schlick, F0 = 0.02 (water)
 
   // GGX alpha^2: sun-size floor + sea state + screen-space normal variance + far-field (Cox-Munk) glitter band
-  float a2 = clamp(${A2_MIN.toExponential(1)} + uRough0 + vari + uFarRough * smoothstep(60.0, 700.0, dist), ${A2_MIN.toExponential(1)}, 0.4);
+  float a2 = clamp(${A2_MIN.toExponential(1)} + uRough0 + vari + uFarRough * smoothstep(60.0, 700.0, dist) + 0.07 * paws, ${A2_MIN.toExponential(1)}, 0.4);
   float rough = pow(a2, 0.25); // perceptual roughness for the prefiltered env map
 
   // ---- reflections: env (PMREM of the sky) blended under the planar reflection by its coverage alpha
@@ -441,6 +445,7 @@ void main() {
 #endif
 
   float lit = seaSun(vWorld, hash21(gl_FragCoord.xy));   // 0 in the shadow of the sails, the hull, the hills
+  lit = mix(lit, 1.0, uMist.z);   // rain: no crisp shadows
   // ---- body colour: albedo x ambient light (env, straight up) so it follows time of day
   float sunVis = step(0.0, L.y) * clamp(L.y * 4.0, 0.0, 1.0);
 #ifdef USE_ENV
@@ -474,7 +479,7 @@ void main() {
     T = th < -0.05 ? 0.0 : exp(-max(th, 0.0) / ${THIN_L.toFixed(2)});                     // occluder in front (depth mismatch at edges): opaque
   }
 #endif
-  refl *= ${REFL_K.toFixed(2)};
+  refl *= ${REFL_K.toFixed(2)} * (1.0 - 0.65 * paws); body *= 1.0 - 0.5 * paws;
   vec3 col = mix(body * (1.0 - T), refl, fres);
   float alpha = 1.0 - (1.0 - fres) * T;
 
@@ -581,7 +586,8 @@ void main() {
   float f = fogParams.x < 0.5
     ? 1.0 - exp(-fogParams.y * fogParams.y * dist * dist)
     : smoothstep(fogParams.y, fogParams.z, dist);
-  col = mix(col, hazeCol(fogColor, -V, uHazeSun, uHazeGlow) * alpha, clamp(f, 0.0, 1.0));   // premultiplied: what shows through is already fogged
+  vec3 fogC = hazeCol(fogColor, -V, uHazeSun, uHazeGlow) * alpha;
+  col = mix(mix(col, fogC, clamp(f, 0.0, 1.0)), fogC, mistF(cameraPosition, -V, dist)) + lampGlow(cameraPosition, -V, dist) * alpha;   // premultiplied: what shows through is already fogged
 
 #ifdef BOW_PATCH
   float bwE = (1.0 - smoothstep(0.5, 1.0, vBow.y + (bwBig - 0.5) * 0.3)) * (1.0 - smoothstep(0.6, 1.0, vBow.x + (bwBig - 0.5) * 0.2))
@@ -851,7 +857,7 @@ export function createOcean(scene, renderer) {
     sssColor: { value: new THREE.Color(0.05, 0.5, 0.4) },
     fogColor: { value: new THREE.Color(0.62, 0.74, 0.86) },
     fogParams: { value: new THREE.Vector3(0, 0.0006, 0) },
-    uHazeSun: { value: haze.sun }, uHazeGlow: { value: haze.glow }, ...seaShadow,
+    uHazeSun: { value: haze.sun }, uHazeGlow: { value: haze.glow }, ...wx, ...seaShadow,
     uTime: { value: 0 },
     uLight: { value: 1 },
     uAmp: { value: 1 },

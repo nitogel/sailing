@@ -18,6 +18,7 @@ map.test.mjs
 tools
 anchorage.test.mjs
 harbour.test.mjs
+forecast.test.mjs
 .gitignore
 LICENSE
 worker.test.mjs

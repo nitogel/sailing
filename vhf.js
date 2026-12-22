@@ -79,7 +79,7 @@ const WXTXT = S => {
   const from = deg(S.windDirFrom), k = kn(S.windSpeed), b = S.bft | 0, fc = wxFc(b), cn = compass(S.windDirFrom), c2 = P16[(Math.round(from / 22.5) + fc.turn * 2 + 16) % 16];
   const lo = Math.max(1, b + fc.d), hi = lo + 1;
   return `This is ${CG} with the weather bulletin for local waters. Wind ${cn}, ${dg(String(Math.round(from / 10) * 10 % 360).padStart(3, '0'))} degrees, ${k} knots. ` +
-    `Force ${b}, ${S.bftName || ''}. Sea state ${SEA[Math.min(b, 12)]}. Visibility good. ` +
+    `Force ${b}, ${S.bftName || ''}. Sea state ${SEA[Math.min(b, 12)]}. ${S.sky || 'Visibility good.'} ` +
     `Forecast. ${fc.turn > 0 ? 'Veering' : 'Backing'} ${c2}, ${W[Math.min(lo, 9)]} to ${W[Math.min(hi, 9)]} later. ${CG}, out.`;
 };
 const fc = { b: -1, turn: 1, d: 0 };

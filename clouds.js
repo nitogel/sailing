@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 import { createPass, makePassMaterial } from './fft.js';
-import { HAZE_GLSL, haze } from './atmo.js';
+import { HAZE_GLSL, haze, wx } from './atmo.js';
 
 // Volumetric cumulus slab + a thin cirrus sheet above it. The cloud shape comes from a tiling 3D Perlin-Worley volume (built on the
 // GPU at load); a ray march at half resolution lights it (sun with multiple-scattering octaves, sky from above, sea from below).
@@ -63,6 +63,7 @@ uniform mat4 uInvProj;
 uniform mat3 uCamRot;
 uniform vec3 uCamPos, uSunDir, uSunCol, uAmbTop, uAmbBot, uFogColor, uHazeSun, uHazeGlow;
 uniform float uLightN, uLightLen, uEvolve, uCov, uBase, uTop, uSteps, uFrame;
+uniform vec4 uFlash;   // lightning: x, z, strength
 uniform vec2 uDrift;
 const int MAXSTEPS = 72;
 const float SIGMA = ${SIGMA.toFixed(4)};
@@ -75,13 +76,22 @@ float weather(vec2 p) {
   float w = texture(uVol, vec3(p / ${WEATHER.toFixed(1)}, 0.37)).a * 0.6 + texture(uVol, vec3(p.yx / ${(WEATHER * 0.37).toFixed(1)}, 0.71)).a * 0.4;
   return smoothstep(0.82 - uCov * 0.72, 1.1 - uCov * 0.62, w + 0.12);
 }
+float squall(vec2 p) {   // the dark heads over the squall cells (their place is in world space, they don't drift with the map)
+  float m = 0.0; bool ragged = false;
+  for (int i = 0; i < 4; i++) if (uCell[i].w > 0.0 && distance(p, uCell[i].xy) < 3.0 * uCell[i].z) {
+    if (!ragged) { ragged = true; vec3 n = texture(uVol, vec3(p / 3100.0, 0.23)).rga, k = texture(uVol, vec3(p.yx / 1100.0, 0.61)).rga; p += (n.xz - 0.55) * 900.0 + (k.xz - 0.55) * 450.0; }   // lumpy outline, not a saucer
+    m = max(m, uCell[i].w * smoothstep(2.0, 0.4, distance(p, uCell[i].xy) / uCell[i].z));
+  }
+  return m;
+}
 float dens(vec3 P, float hf, bool fine, float dist) {
   vec3 q = vec3(P.x - uDrift.x, P.y + uEvolve, P.z - uDrift.y);
-  float w = weather(q.xz);
+  float sq = squall(P.xz), w = max(weather(q.xz), sq);
   if (w <= 0.01) return 0.0;
   float top = mix(0.22, 1.0, w);                                               // big clouds tower, small ones stay flat
   float prof = smoothstep(0.0, 0.07, hf) * (1.0 - smoothstep(top * 0.35, top, hf));   // flat base, rounded top
-  float d = remap(texture(uVol, q / ${SHAPE.toFixed(1)}).r, 1.0 - 0.62 * prof * (0.45 + 0.55 * w), 1.0);
+  // the density must run out together with the coverage: cutting it off at w = 0 left vertical walls on small clouds
+  float d = remap(texture(uVol, q / ${SHAPE.toFixed(1)}).r, 1.0 - 0.62 * prof * (0.45 + 0.55 * w) * smoothstep(0.01, 0.3, w) - 0.2 * sq * prof, 1.0);   // a squall head is solid
   if (d <= 0.0) return 0.0;
   if (fine) {
     vec4 n = texture(uVol, q / ${DETAIL.toFixed(1)});
@@ -127,6 +137,8 @@ void main() {
       float od = lightOD(P), k = 1.0 - exp(-d * SIGMA * 260.0);
       vec3 S = uSunCol * (0.55 * p0 * exp(-od) + 0.5 * p1 * exp(-od * 0.3) + 0.34 * exp(-od * 0.07)) * mix(0.6, 1.0, k)
              + mix(uAmbBot, uAmbTop, sqrt(hf)) * mix(1.0, 0.72, uCov);
+      S *= 1.0 - (0.75 - 0.3 * uCov) * squall(P.xz) * (1.0 - 0.6 * hf);   // less under an overcast: it read as a hole
+      if (uFlash.z > 0.0) { vec2 fl = P.xz - uFlash.xy; S += vec3(1.3, 1.5, 2.2) * uFlash.z * exp(-dot(fl, fl) / 4.0e6); }
       float s = exp(-d * SIGMA * dt);
       col += T * (1.0 - s) * S; td += T * (1.0 - s) * t; T *= s;
     } else if (inside > 0.5) { inside -= 1.0; dt *= 0.25; }
@@ -142,6 +154,7 @@ void main() {
     float ci = smoothstep(0.5, 1.0, w * 0.6 + f * 0.3 + g * 0.25) * 0.4 * smoothstep(0.05, 0.3, dir.y);
     col += T * ci * (uSunCol * (0.24 + 0.05 * p0) + uAmbTop * 0.35); a = 1.0 - (1.0 - a) * (1.0 - ci);
   }
+  col = mix(col, hz * a, mistF(ro, dir, 2.0e4));
   gl_FragColor = vec4(col, a) * edge;
 }`;
 
@@ -195,7 +208,7 @@ export function createClouds(scene, sunDir) {
     uAmbTop: { value: new THREE.Vector3(...AMBIENT_TOP) },
     uAmbBot: { value: new THREE.Vector3(...AMBIENT_BOT) },
     uFogColor: { value: new THREE.Vector3(0.55, 0.54, 0.48) },
-    uHazeSun: { value: haze.sun }, uHazeGlow: { value: haze.glow },
+    uHazeSun: { value: haze.sun }, uHazeGlow: { value: haze.glow }, ...wx, uFlash: { value: new THREE.Vector4() },
     uVol: { value: null }, uFrame: { value: 0 },
     uDrift: { value: new THREE.Vector2() },
     uEvolve: { value: 0 },
@@ -293,7 +306,7 @@ export function createClouds(scene, sunDir) {
     renderer.setRenderTarget(s.rt);
     renderer.render(marchScene, marchCam);
     if (slot === 'main') {   // blend into the history, then swap: s.rt always holds the image to show
-      accPass ??= createPass(renderer); accU.uK.value = hist ? HISTORY : 0; hist ??= [s.rt.clone(), s.rt.clone()];
+      accPass ??= createPass(renderer); accU.uK.value = hist ? (uniforms.uFlash.value.z > 0.03 ? 0.5 : HISTORY) : 0; hist ??= [s.rt.clone(), s.rt.clone()];   // lightning must not be averaged away
       accU.tCur.value = s.rt.texture; accU.tPrev.value = hist[0].texture; accU.uTexel.value.set(1 / w, 1 / h); accU.uPrevVP.value.copy(prevVP);
       accPass(accMat, hist[1]); hist.reverse(); s.tex = hist[0].texture;
       prevVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -308,7 +321,7 @@ export function createClouds(scene, sunDir) {
 
   function update(dt, camera, windDir, windSpeed, coverage) {
     time += dt;
-    const target = THREE.MathUtils.clamp(coverage, 0, 1);
+    const target = THREE.MathUtils.clamp(Math.max(coverage, api.over * 0.95), 0, 1);
     cov = cov < 0 ? target : cov + (target - cov) * Math.min(1, dt * COV_LAG);
     uniforms.uCov.value = cov;
 
@@ -332,5 +345,6 @@ export function createClouds(scene, sunDir) {
     uniforms.uAmbBot.value.set(...AMBIENT_BOT).multiplyScalar(amb);
   }
 
-  return { mesh, update, prepare, uniforms, setSun };
+  const api = { mesh, update, prepare, uniforms, setSun, over: 0 };   // over: overcast 0..1 from the weather
+  return api;
 }
