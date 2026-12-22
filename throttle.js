@@ -6,14 +6,10 @@ const vOf = y => MAX - (y - SLOT_T) / (SLOT_B - SLOT_T) * (MAX - MIN);
 
 export function createThrottle(controls, togglePower) {
   const st = document.createElement('style');
-  st.textContent = `@media (max-width:1440px){#instruments{transform:translateX(-50%) scale(.85);transform-origin:50% 100%;left:calc(50% - 11px)}}
-  @media (max-width:1290px){#instruments{transform:translateX(-50%) scale(.72)}}
-  @media (max-width:1180px){#instruments{transform:translateX(-50%) scale(.58)}}
-  @media (max-width:1000px){#instruments{transform:translateX(-50%) scale(.47)}}   /* fit between the compass (left) and the chart (right) */
-  #thr{position:relative;width:78px;height:${H}px;border-radius:10px;background:linear-gradient(#1b1f24,#0e1114);border:1px solid #2c333b;
-    box-shadow:0 6px 18px rgba(0,0,0,.35);font:600 9px/1 system-ui,sans-serif;color:#8a96a3;user-select:none;touch-action:none}
-  #thr .pw{position:absolute;left:8px;top:7px;width:62px;height:20px;border-radius:5px;border:1px solid #39424c;background:#151a1f;color:#8a96a3;font:inherit;cursor:pointer;padding:0}
-  #thr .pw.on{color:#9f9;border-color:#3b7a4a}#thr .pw.crank{color:#fd6;border-color:#8a6d2a}
+  st.textContent = `#thr{pointer-events:auto;position:relative;width:78px;height:${H}px;border-radius:var(--r);background:var(--metal);border:1px solid var(--line);
+    font:600 9px/1 system-ui,sans-serif;color:var(--dim);user-select:none;touch-action:none}
+  #thr .pw{position:absolute;left:8px;top:7px;width:62px;height:20px;border-radius:5px;border:1px solid #39424c;background:#151a1f;color:var(--dim);font:inherit;cursor:pointer;padding:0}
+  #thr .pw.on{color:var(--acc);border-color:var(--acc)}#thr .pw.crank{color:#fd6;border-color:#8a6d2a}
   #thr .slot{position:absolute;left:31px;top:${SLOT_T}px;width:6px;height:${SLOT_B - SLOT_T}px;border-radius:3px;background:#05070a;box-shadow:inset 0 1px 2px #000}
   #thr .tick{position:absolute;left:41px;font-size:9px}#thr .n{color:#cfd6dd}
   #thr .h{position:absolute;left:16px;width:36px;height:14px;margin-top:-7px;border-radius:7px;background:linear-gradient(#e8ecef,#9aa3ab);border:1px solid #555;cursor:grab;box-shadow:0 2px 4px rgba(0,0,0,.6)}
@@ -56,10 +52,10 @@ export function createThrottle(controls, togglePower) {
 // createSailPanel(controls, key) -> { update(T) }; key(code) fires the same action as the keyboard shortcut.
 export function createSailPanel(controls, key) {
   const st = document.createElement('style');
-  st.textContent = `#sailp{width:132px;height:${H}px;border-radius:10px;background:linear-gradient(#1b1f24,#0e1114);border:1px solid #2c333b;box-shadow:0 6px 18px rgba(0,0,0,.35);
+  st.textContent = `#sailp{pointer-events:auto;width:132px;height:${H}px;border-radius:var(--r);background:var(--metal);border:1px solid var(--line);
     display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:7px;box-sizing:border-box;user-select:none}
-  #sailp button{border-radius:6px;border:1px solid #39424c;background:#151a1f;color:#8a96a3;font:600 9px/1.25 system-ui,sans-serif;cursor:pointer;padding:2px}
-  #sailp button b{display:block;font-size:11px;color:#cfd6dd}#sailp button.on{border-color:#3b7a4a}#sailp button.on b{color:#9f9}#sailp button.mid b{color:#fd6}`;
+  #sailp button{border-radius:6px;border:1px solid #39424c;background:#151a1f;color:var(--dim);font:600 9px/1.25 system-ui,sans-serif;cursor:pointer;padding:2px}
+  #sailp button b{display:block;font-size:11px;color:#cfd6dd}#sailp button.on{border-color:var(--acc)}#sailp button.on b{color:var(--acc)}#sailp button.mid b{color:#fd6}`;
   document.head.appendChild(st);
   const el = document.createElement('div'); el.id = 'sailp';
   const mk = (title, tip, fn) => { const b = document.createElement('button'); b.title = tip; b.append(title, document.createElement('b'));
@@ -89,18 +85,18 @@ export function createSailPanel(controls, key) {
 // Nav lights on/off + horn (sounds while held), right of the throttle. createAuxPanel(getLights, setLights, horn) -> { update() }
 export function createAuxPanel(getLights, setLights, horn) {
   const el = document.createElement('div'); el.id = 'auxp';
-  el.style.cssText = 'width:66px;height:122px;border-radius:10px;background:linear-gradient(#1b1f24,#0e1114);border:1px solid #2c333b;box-shadow:0 6px 18px rgba(0,0,0,.35);display:grid;grid-template-rows:1fr 1fr;gap:5px;padding:7px;box-sizing:border-box;user-select:none;touch-action:none';
+  el.style.cssText = 'pointer-events:auto;width:66px;height:122px;border-radius:var(--r);background:var(--metal);border:1px solid var(--line);display:grid;grid-template-rows:1fr 1fr;gap:5px;padding:7px;box-sizing:border-box;user-select:none;touch-action:none';
   const mk = (title, tip) => { const b = document.createElement('button'); b.title = tip; b.append(title, document.createElement('b'));
-    b.style.cssText = 'border-radius:6px;border:1px solid #39424c;background:#151a1f;color:#8a96a3;font:600 9px/1.25 system-ui,sans-serif;cursor:pointer;padding:2px';
+    b.style.cssText = 'border-radius:6px;border:1px solid #39424c;background:#151a1f;color:var(--dim);font:600 9px/1.25 system-ui,sans-serif;cursor:pointer;padding:2px';
     b.lastChild.style.cssText = 'display:block;font-size:11px;color:#cfd6dd'; b.addEventListener('pointerdown', e => e.stopPropagation()); el.appendChild(b); return b; };
   const lights = mk('LIGHTS', 'Navigation lights on / off');
   lights.addEventListener('click', () => { setLights(!getLights()); lights.blur(); });
-  const hornB = mk('HORN', 'Hold to sound the horn (key H)'); hornB.lastChild.textContent = '\u{1F4EF}';
+  const hornB = mk('HORN', 'Hold to sound the horn (key H)'); hornB.lastChild.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-horn"/></svg>';
   const hOn = e => { e.preventDefault(); hornB.setPointerCapture?.(e.pointerId); horn(true); hornB.style.borderColor = '#8a6d2a'; };
   const hOff = () => { horn(false); hornB.style.borderColor = '#39424c'; };
   hornB.addEventListener('pointerdown', hOn); ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => hornB.addEventListener(ev, hOff));
   (document.getElementById('instruments') || document.body).appendChild(el);
   let last = null;
   return { update() { const on = getLights(); if (on === last) return; last = on;
-    lights.lastChild.textContent = on ? 'ON' : 'OFF'; lights.style.borderColor = on ? '#3b7a4a' : '#39424c'; lights.lastChild.style.color = on ? '#9f9' : '#cfd6dd'; } };
+    lights.lastChild.textContent = on ? 'ON' : 'OFF'; lights.style.borderColor = on ? 'var(--acc)' : '#39424c'; lights.lastChild.style.color = on ? 'var(--acc)' : '#cfd6dd'; } };
 }

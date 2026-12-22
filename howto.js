@@ -3,15 +3,14 @@
 const CSS = `
 #howto{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(5,10,18,.45);font-family:inherit;color:var(--fg)}
 #howto.open{display:flex}
-#howto .card{position:relative;background:rgba(14,24,38,.85);border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);
-  box-shadow:0 8px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.12);width:min(620px,92vw);max-height:84vh;overflow:auto;padding:18px 22px;font-size:13px;line-height:1.55}
-#howto h2{margin:0 0 6px;font-size:18px;letter-spacing:.08em}
+#howto .card{position:relative;background:rgba(9,15,23,.94);border:1px solid var(--line);border-radius:var(--r);
+  width:min(620px,92vw);max-height:84vh;overflow:auto;padding:18px 22px;font-size:13px;line-height:1.55}
+#howto h2{margin:0 0 6px;font-size:22px;font-weight:200;letter-spacing:.2em}
 #howto h3{margin:14px 0 3px;font-size:12px;letter-spacing:.12em;color:var(--acc)}
 #howto p,#howto ul{margin:0;color:var(--dim)} #howto ul{padding-left:18px} #howto b{color:var(--fg);font-weight:600}
 #howto kbd{color:var(--fg);background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:4px;padding:0 5px;font:inherit}
-#howto .x{position:absolute;top:8px;right:12px;font-size:22px;line-height:1;background:none;border:0;color:var(--fg);cursor:pointer;padding:2px 6px}
-#hint{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;background:rgba(14,24,38,.8);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:12px;color:var(--fg);
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:opacity .6s;max-width:90vw}
+#howto .x{position:absolute;top:8px;right:12px;font-size:22px;line-height:1;background:none;border:0;color:var(--fg);cursor:pointer;width:44px;height:44px;padding:0}
+#hint{flex:none;pointer-events:auto;box-sizing:border-box;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);padding:8px 14px;font-size:12px;color:var(--fg);text-align:center;transition:opacity .6s;max-width:100%}
 #hint button{font:inherit;color:var(--acc);background:none;border:0;cursor:pointer;text-decoration:underline;padding:0}`;
 const BODY = `<button class="x" title="Close (Esc)">&times;</button><h2>HOW TO RACE</h2>
 <h3>CALL / JOIN</h3><p>Press <kbd>B</kbd> or <b>CALL RACE</b> to call a race. Everyone online races together: the course, countdown and start are shared. While a race is running <kbd>B</kbd> does nothing - just sail to the line. Offline, the race is yours alone.

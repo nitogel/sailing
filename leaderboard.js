@@ -15,7 +15,10 @@ export function createLeaderboard(root) { // root: container element (#rBoard)
       const html = !snap ? '' : `<div class="bh">LEADERBOARD <span>called by ${esc(snap.by)}</span></div>` + (rows.length ? rows.map((e, k) =>
         `<div class="br${e.i === meId ? ' me' : ''}"><b>${k + 1}</b><i>${esc(e.n)}</i><span>${e.f ? hms(e.f) : e.x ? 'DNF' : e.l < 1 ? 'start' : 'leg ' + e.l + '/' + legCount}</span><u>${e.o ? 'OCS' : e.p ? '360' : ''}</u></div>`).join('')
         : '<div class="br"><i>Boats appear here once they cross the line</i></div>');
-      if (html !== last) { last = html; root.innerHTML = html; root.style.display = html ? '' : 'none'; }
+      if (html !== last) {
+        last = html; root.innerHTML = html; root.style.display = html ? '' : 'none';
+        const k = rows.findIndex(e => e.i === meId), pos = document.getElementById('rPos'); if (pos) pos.textContent = k < 0 ? '--' : `${k + 1}/${rows.length}`;
+      }
     },
   };
 }

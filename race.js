@@ -329,7 +329,7 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     } else el.mark.style.opacity = 0;
     hudT -= dt; if (hudT > 0) return; hudT = 0.1;
     const bearing = ((Math.atan2(dx, -dz) * 180 / Math.PI) % 360 + 360) % 360;
-    if (state === 'countdown') { setT('st', 'COUNTDOWN ' + mmss(cd)); setT('tm', '-' + mmss(cd)); }
+    if (state === 'countdown') { setT('st', 'COUNTDOWN'); setT('tm', '-' + mmss(cd)); }
     else if (state === 'setup') { setT('st', 'SETUP - press B'); setT('tm', '--'); }
     else { setT('st', ocs ? 'RACING - OCS' : penalty ? 'RACING - PENALTY' : 'RACING'); setT('tm', hms(raceT)); }
     setT('nx', `${legs[legIdx].name}  ${Math.round(dist)} m  ${String(Math.round(bearing) % 360).padStart(3, '0')}°`);
