@@ -1,4 +1,4 @@
-// town.js - the harbour town on Hill A: terraced rows of stucco and stone houses along level streets, church, promenade.
+// town.js - the harbour town of Hvar: terraced rows of stucco and stone houses along level streets, church, promenade.
 // createTown({ group, groundHeight, mobile }) -> { night(k 0..1), lamps: [[x, y, z]...], stone, pave }   (static, deterministic: every player sees the same town)
 //
 // Facades: one mesh of flat cells (a bay x a storey). A cell shows one layer of a texture array (window, shutters, door, shop ...)

@@ -1,9 +1,10 @@
-// lighthouse.js - stone lighthouse on a headland of Hill A, with rotating beams and a flare.
-// API: createLighthouse(scene, groundHeight, islandSpecs) -> { group, update(t, camera), position, site, darkness }
+// lighthouse.js - stone lighthouse on the headland below Hvar town, with rotating beams and a flare.
+// API: createLighthouse(scene, groundHeight) -> { group, update(t, camera), position, darkness }
 //   position = Vector3 of the lantern (world). Add `group` is done here (scene.add).
 //   Characteristic Fl(2) 10s: two opposite beam pairs, the pairs 36 deg apart, one rev per 20 s.
 //   `darkness` (0..1) is derived from scene.fog.color luminance each frame; assign a number to override, null = auto.
 import * as THREE from 'three';
+import { LIGHTHOUSE } from './marina.js';
 
 const TAU = Math.PI * 2;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -14,51 +15,6 @@ export const LH = {
   tower: 22, rBase: 3.4, rTop: 2.2, lanternY: 24.1, period: 20, pairOffset: 36 * Math.PI / 180,
   beamLen: 1500, beamHalfAngle: 3.5 * Math.PI / 180, tilt: 0.02, eyeH: 3,
 };
-
-// ---------------------------------------------------------------- placement
-// Line of sight from (fx,fz) at height eye to the lantern: terrain must stay below the line.
-export function lineOfSight(groundHeight, fx, fz, eye, tx, tz, ty, margin = 1) {
-  const n = 240, d = Math.hypot(tx - fx, tz - fz);
-  for (let i = 1; i < n; i++) {
-    const k = i / n; if (d * (1 - k) < 15) break;     // skip the lighthouse's own foot
-    if (groundHeight(fx + (tx - fx) * k, fz + (tz - fz) * k) > eye + (ty - eye) * k - margin) return false;
-  }
-  return true;
-}
-
-// Best headland point: ground 4..25 m, gentle slope, faces `from` and open sea, visible from `from`.
-export function findLighthouseSite(groundHeight, specs, opts = {}) {
-  const from = opts.from || { x: 0, z: 0 };
-  const list = [specs.find((s) => s.name === opts.island || s.name === 'Hill A'), ...specs].filter(Boolean);
-  for (const I of list) {
-    const cands = [];
-    for (let a = 0; a < 360; a += 1.5) {
-      const th = a * Math.PI / 180, dx = Math.cos(th), dz = Math.sin(th);
-      let seen = false;
-      for (let r = I.cut; r > 0; r -= 2) {                         // march inland from open water
-        const x = I.x + dx * r, z = I.z + dz * r, h = groundHeight(x, z);
-        if (h < 4) { if (h < 0) seen = true; continue; }
-        if (!seen) break;                                           // not coming from the sea
-        if (h > 25) break;
-        let rough = 0;                                              // local slope: height spread on a 5 m ring
-        for (let k = 0; k < 8; k++) rough = Math.max(rough, Math.abs(groundHeight(x + 5 * Math.cos(k * TAU / 8), z + 5 * Math.sin(k * TAU / 8)) - h));
-        if (rough > 2.2) continue;
-        let open = 0, tot = 0;                                      // sea fraction seaward (+-40 deg, 60..300 m)
-        for (let s = -40; s <= 40; s += 20) for (let q = 60; q <= 300; q += 60) {
-          const aa = th + s * Math.PI / 180; tot++;
-          if (groundHeight(x + Math.cos(aa) * q, z + Math.sin(aa) * q) < 0) open++;
-        }
-        const tx = from.x - x, tz = from.z - z, tl = Math.hypot(tx, tz);
-        const face = (dx * tx + dz * tz) / tl;                      // 1 = seaward normal points at `from`
-        cands.push({ x, z, y: h, nx: dx, nz: dz, rough, score: face * 3 + open / tot * 1.5 + h / 25 * 0.6 - rough * 0.15 });
-        break;                                                      // first (coastal) qualifying point per ray
-      }
-    }
-    cands.sort((p, q) => q.score - p.score);
-    for (const c of cands) if (lineOfSight(groundHeight, from.x, from.z, LH.eyeH, c.x, c.z, c.y + LH.lanternY)) return Object.assign(c, { island: I.name });
-  }
-  return null;
-}
 
 // ---------------------------------------------------------------- shaders / textures
 const beamMat = () => new THREE.ShaderMaterial({
@@ -109,10 +65,8 @@ function glowTexture() {
 }
 
 // ---------------------------------------------------------------- build
-export function createLighthouse(scene, groundHeight, islandSpecs) {
-  const site = findLighthouseSite(groundHeight, islandSpecs);
-  if (!site) throw new Error('lighthouse: no site found');
-  const { x: X, z: Z, y: Y0, nx, nz } = site;
+export function createLighthouse(scene, groundHeight) {
+  const [X, Z] = LIGHTHOUSE, Y0 = groundHeight(X, Z), nx = 0, nz = 1;   // n = towards the sea
   const group = new THREE.Group(); group.name = 'lighthouse'; group.position.set(X, Y0, Z);
   const M = (c, r = 0.85, m = 0, extra) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: r, metalness: m }, extra));
   const white = M(0xe9e7df), red = M(0xa8271f, 0.7), dark = M(0x1b1c20, 0.5, 0.5), stone = M(0xffffff, 0.95, 0, { flatShading: true });
@@ -211,7 +165,7 @@ export function createLighthouse(scene, groundHeight, islandSpecs) {
   const position = new THREE.Vector3(X, Y0 + LH.lanternY, Z);
   const cosA = Math.cos(10 * Math.PI / 180), cosB = Math.cos(0.5 * Math.PI / 180), w = TAU / LH.period;
   const api = {
-    group, position, site, darkness: null,
+    group, position, darkness: null,
     update(t, camera) {
       const ph = t * w; rot.rotation.y = ph;                         // world beam dir for local angle a: (cos(ph+a), -sin(ph+a))
       const cp = camera.position, dx = cp.x - position.x, dy = cp.y - position.y, dz = cp.z - position.z;

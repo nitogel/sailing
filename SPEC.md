@@ -22,6 +22,8 @@ World axes: Y up. Compass heading 0 = north = -Z, increasing clockwise (east = +
 | `index.html` | importmap, `<canvas>`-less body (renderer appends), HUD markup, loads `main.js` |
 | `water.js` | `createOcean(scene, renderer)` |
 | `atmo.js` | `createShadows({...})`, `haze`, `HAZE_GLSL`, `SHADOW_GLSL`: haze and the two sun shadow maps, shared by every material |
+| `map.js` | `mapHeight(x, z)`, `PLACES`, `MAP`: real coast at 1:10 from `map.bin`; runs in node. Import it only from `islands.js` (it waits for the file) |
+| `islands.js` | `groundHeight(x, z)`, `createIslands(scene, mobile)`: land tiles in four grid steps around the camera, woods, coastal towns, foam, grounding |
 | `town.js` | `createTown({group, groundHeight, mobile, keepOff})` → `{night(k), lamps, stone, pave, blocks}`: harbour town, facades drawn from a texture array with relief, merged into a few meshes |
 | `post.js` | `createPost(renderer)`: HDR target, bloom, sun shafts, ACES + grade (desktop only) |
 | `clouds.js` | volumetric clouds, accumulated over frames |

@@ -8,7 +8,7 @@ import { Yacht, HULL, _SHIM } from './yacht.js';
 import { createDayNight } from './daynight.js';
 import { createNavLights } from './navlights.js';
 import { createClouds, SLOTS as CLOUD_Q } from './clouds.js';
-import { createIslands } from './islands.js';
+import { createIslands, groundHeight } from './islands.js';
 import { createSpray } from './spray.js';
 import { createBowWave } from './bowwave.js';
 import { createWaterSound } from './watersound.js';
@@ -17,7 +17,6 @@ import { createRace } from './race.js';
 import { createMinimap } from './minimap.js';
 import { createCompass } from './compass.js';
 import { createLighthouse } from './lighthouse.js';
-import { groundHeight } from './islands.js';
 import { createHorn } from './horn.js';
 import { createRadio } from './radio.js';
 import { createVHF } from './vhf.js';
@@ -83,7 +82,7 @@ let baseSpeed = 7, baseDir = Math.PI * 0.25;
 ocean.mesh.material.uniforms.skyHorizon?.value.copy(scene.fog.color);
 const clouds = createClouds(scene, sun);
 ocean.onMirrorCamera = (cam, rt) => clouds.prepare(renderer, cam, 'refl', rt); // half-res clouds for the water reflection
-const islands = createIslands(scene);
+const islands = createIslands(scene, MOBILE);
 const spray = createSpray(scene), _windV = new THREE.Vector3(), _windB = new THREE.Vector3();
 const windAt = (x, z) => wind.sample(x, z, _windB);   // local true wind (m/s, blowing toward) for the chart's barbs
 spray.setSun(sun);
@@ -141,11 +140,11 @@ function callRace() {
 const howto = createHowTo(), board = createLeaderboard($('rBoard'));
 $('rCall').onclick = e => { callRace(); e.currentTarget.blur(); }; $('rHow').onclick = e => { howto.open(); e.currentTarget.blur(); };
 let boardT = 0;
-const minimap = createMinimap(groundHeight), compass = createCompass(), instruments = createInstruments(), radio = createRadio(), vhf = createVHF(); // vhf after radio: it docks under #radio
+const minimap = createMinimap(groundHeight, islands.places), compass = createCompass(), instruments = createInstruments(), radio = createRadio(), vhf = createVHF(); // vhf after radio: it docks under #radio
 const voice = createVoice({ net, camera, getPeerPos: id => remotes.pos(id), vhf }); // shout (3D, open mic) + VHF ch16 PTT
-const _vhfPlaces = islands.islands.map(i => i.name), _vhfRace = { state: '', timeText: '', legText: '', nextType: '', ocs: false };
+const _vhfPlaces = islands.places.filter(p => p.kind !== 'sea').map(p => p.name), _vhfRace = { state: '', timeText: '', legText: '', nextType: '', ocs: false };
 const _vhf = { windDirFrom: 0, windSpeed: 0, bft: 0, bftName: '', heading: 0, speed: 0, vesselName: { endeavour: 'Endeavour', hanse460: 'Hanse 460' }[yacht.id] || 'Sloop', aground: false, race: _vhfRace, places: _vhfPlaces };
-const lighthouse = createLighthouse(scene, groundHeight, islands.islands);
+const lighthouse = createLighthouse(scene, groundHeight);
 const lhMark = { x: lighthouse.position.x, z: lighthouse.position.z, label: 'Fl(2)10s', kind: 'lighthouse', next: false };
 function raceMarks() { // minimap marker list from the live course (positions follow the floating buoys)
   const c = race.course; if (!c) return null; // course is laid at load, so show marks in setup too

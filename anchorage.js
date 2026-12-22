@@ -3,9 +3,9 @@
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// ---------------------------------------------------------------- bay: a bite out of Hill A's NE shore, so the default SW wind blows off the beach
+// ---------------------------------------------------------------- bay: a bite out of the north shore of Hvar, so the default SW wind blows off the beach
 // (x, z) = middle of the bay on the old shoreline, (ax, az) = unit vector out to sea
-export const BAY = { x: 927, z: -677, ax: Math.SQRT1_2, az: -Math.SQRT1_2, R: 140, slope: 0.08, calm: 0.2, feather: 130 };
+export const BAY = { x: 900, z: -833, ax: 0.2588, az: -0.9659, R: 140, slope: 0.08, calm: 0.2, feather: 130 };
 export function bayGround(x, z, h) {
   const dx = x - BAY.x, dz = z - BAY.z;
   if (dx * dx + dz * dz > 400 * 400) return h;

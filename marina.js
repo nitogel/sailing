@@ -1,4 +1,4 @@
-// marina.js - coastal town + marina on the west shore of "Hill A" (about 900 m from the spawn), mooring practice.
+// marina.js - coastal town + marina of Hvar, on its west shore (about 900 m from the spawn), mooring practice.
 // Pure helpers (no scene): CALM / calmAt (wave damping zone, shared with water.js), marinaGround (dredged basin + reclaimed quay land,
 // applied inside islands.groundHeight), inMarinaZone. Scene part: createMarina({ scene, yacht, groundHeight, controls, pressKey, isMuted, camera })
 //   -> { update(dt, t), marks, state, goTo(), ... }.  Everything is static + deterministic, so every player sees the same harbour.
@@ -66,7 +66,7 @@ const BERTHS = [
     cleats: [-444, -436, -428, -420, -412, -404, -398].map(z => [441, z]) },
 ];
 
-const LIGHTHOUSE = [570.7, -354.8];   // lighthouse.js finds this spot: the town keeps clear of it
+export const LIGHTHOUSE = [570.7, -354.8];   // lighthouse.js builds here, the town keeps clear of it
 
 // ---------------------------------------------------------------- scene part
 // motor yacht at the superyacht quay: flared hull, three raked decks with wrap-around glass, radar arch. Bow towards -z.

@@ -74,9 +74,11 @@ const FAR_HALF = 1700, FAR_STEP = 250;   // m: half width of the far map, camera
 export function createShadows({ renderer, scene, sunLight, boat, loa, mobile, statics }) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const solid = (o) => { const m = Array.isArray(o.material) ? o.material[0] : o.material; return o.isMesh && m && !m.transparent && m.colorWrite && !m.isMeshBasicMaterial; };
-  const own = [], land = [];
+  const own = [];
   boat.traverse((o) => { o.castShadow = false; if (solid(o)) { o.castShadow = o.receiveShadow = true; own.push(o); } });
-  for (const r of statics) r.traverse((o) => { o.castShadow = false; if (solid(o)) { o.receiveShadow = true; land.push(o); } });
+  for (const r of statics) r.traverse((o) => { o.castShadow = false; if (solid(o)) o.receiveShadow = true; });
+
+  const cast = (on) => { for (const r of statics) r.traverse((o) => { if (solid(o)) o.castShadow = on; }); };   // asked afresh each time: islands.js adds and drops woods as you sail
 
   // near: a box around the whole rig. Its footprint follows the light, so the long shadow on the sea is inside it too.
   const half = loa * 0.82, D = 200, S = sunLight.shadow, c = S.camera;
@@ -100,12 +102,12 @@ export function createShadows({ renderer, scene, sunLight, boat, loa, mobile, st
       if (farL && (Math.hypot(focus.x - at.x, focus.z - at.z) > FAR_STEP || dir.dot(key) < 0.99997)) {
         at.copy(focus); dir.copy(key);
         farL.target.position.set(focus.x, 0, focus.z); farL.position.copy(farL.target.position).addScaledVector(key, 4000);
-        for (const o of own) o.castShadow = false; for (const o of land) o.castShadow = true;   // this frame the pass draws the land into the far map
+        for (const o of own) o.castShadow = false; cast(true);   // this frame the pass draws the land into the far map
         S.autoUpdate = false; farL.shadow.needsUpdate = true; swap = true;
       }
     },
     after() {   // after the frame is drawn
-      if (swap) { for (const o of own) o.castShadow = true; for (const o of land) o.castShadow = false; S.autoUpdate = true; swap = false; }
+      if (swap) { for (const o of own) o.castShadow = true; cast(false); S.autoUpdate = true; swap = false; }
       const set = (L, t, m, k) => { if (L?.shadow.map) { seaShadow[t].value = L.shadow.map.texture; seaShadow[m].value = L.shadow.matrix; seaShadow.uShOn.value.setComponent(k, 1); } };
       set(sunLight, 'uShNear', 'uShNearM', 0); set(farL, 'uShFar', 'uShFarM', 1);
     },

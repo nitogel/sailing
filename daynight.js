@@ -5,12 +5,12 @@
 //   dn.tod (hours 0..24), dn.dark (0 day .. 1 night, fog-luminance based like lighthouse/marina), dn.sun / dn.moon (unit vectors to the bodies)
 //
 // CLOCK: a full day lasts DAY_MIN real minutes, counted from the epoch, so every player sees the same time without any network.
-// The sun is the real sun over Kyiv (50.45 N, 30.52 E) for the current date, so sunrise/sunset follow the season. Moon = roughly opposite the sun.
-// ?tod=21.5 freezes the clock at that Kyiv hour today (URL override beats the saved mode).
+// The sun is the real sun over Hvar (43.17 N, 16.44 E) for the current date, so sunrise/sunset follow the season. Moon = roughly opposite the sun.
+// ?tod=21.5 freezes the clock at that Croatian hour today (URL override beats the saved mode).
 import * as THREE from 'three';
 import { haze, HAZE_GLSL } from './atmo.js';
 
-const D2R = Math.PI / 180, LAT = 50.45 * D2R, LON = 30.52;
+const D2R = Math.PI / 180, LAT = 43.17 * D2R, LON = 16.44;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -18,9 +18,9 @@ const DAY_MIN = 48;   // real minutes per game day
 export const gameHours = (ms) => (ms / 6e4 % DAY_MIN) / DAY_MIN * 24;
 const MODES = ['auto', 'day', 'night'], FIXED = { day: 12.5, night: 23 };
 
-const kyivFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' });
-export const kyivHours = (ms) => { const [h, m, sec] = kyivFmt.format(ms).split(':').map(Number); return h + m / 60 + (sec + ms % 1000 / 1000) / 3600; };
-// sun azimuth (rad, from north towards east) and elevation (deg) over Kyiv at epoch ms (low-precision almanac, ~0.5 deg)
+const localFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Zagreb', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' });
+export const localHours = (ms) => { const [h, m, sec] = localFmt.format(ms).split(':').map(Number); return h + m / 60 + (sec + ms % 1000 / 1000) / 3600; };
+// sun azimuth (rad, from north towards east) and elevation (deg) over Hvar at epoch ms (low-precision almanac, ~0.5 deg)
 export function sunAt(ms) {
   const d = ms / 864e5 - 10957.5, g = (357.529 + 0.98560028 * d) * D2R, q = 280.459 + 0.98564736 * d;
   const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * D2R, ob = (23.439 - 3.6e-7 * d) * D2R;
@@ -127,8 +127,8 @@ export function createDayNight(o) {
   const dayRGB = (e, out) => { const t1 = ss(-1, 10, e), t2 = ss(10, 40, e); return out.setRGB(1, lerp(lerp(0.3, 0.7, t1), 0.93, t2), lerp(lerp(0.08, 0.42, t1), 0.8, t2)); };
 
   api.update = (dt, focus, camera) => {
-    const now = Date.now(), ft = hourNow(now), kh = kyivHours(now);
-    const ms = now + ((((ft - kh) % 24) + 36) % 24 - 12) * 36e5;   // the sun of that Kyiv hour today
+    const now = Date.now(), ft = hourNow(now), kh = localHours(now);
+    const ms = now + ((((ft - kh) % 24) + 36) % 24 - 12) * 36e5;   // the sun of that Croatian hour today
     const tod = api.tod = ((ft % 24) + 24) % 24, S = sunAt(ms), e = S.el;
     bodyDir(S.az, e * D2R, sun);
     bodyDir(S.az + 205 * D2R, -e * D2R * 0.95, moon);   // roughly opposite the sun, set/rise with it

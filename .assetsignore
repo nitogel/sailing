@@ -14,6 +14,8 @@ voice.test.mjs
 leaderboard.test.mjs
 CLAUDE.md
 minimap.test.mjs
+map.test.mjs
+tools
 anchorage.test.mjs
 .gitignore
 LICENSE

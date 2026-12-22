@@ -1,5 +1,5 @@
 // minimap.js - Navionics-style chart minimap (bottom-right).
-// API: createMinimap(groundHeight) -> { update(dt, {x,z,heading,speed,windDir,windSpeed,windAt(x,z)->{x,z} m/s toward,marks,trail,peers[{x,z,heading,name,sog,lost}],
+// API: createMinimap(groundHeight, places [{x,z,name,kind town|land|sea}]) -> { update(dt, {x,z,heading,speed,windDir,windSpeed,windAt(x,z)->{x,z} m/s toward,marks,trail,peers[{x,z,heading,name,sog,lost}],
 //   cogVel{x,z},aws,awa,tws,twd(from),nextMark{x,z,type},optTwaUp,optTwaDown}), toggle(), toggleVectors(), setZoom(rangeMeters), toggleSize() }
 // Conventions: world x = east, -z = north; heading h -> direction (sin h, -cos h) in (x,z); windDir = direction wind comes FROM.
 // Modes: 0 hidden, 1 north-up, 2 heading-up (default). toggle() cycles 0 -> 1 -> 2 -> 0.
@@ -54,7 +54,8 @@ export function barb(ctx, kn) {
   ctx.stroke(); ctx.fill();                                         // the fill only finds the pennants (the rest has no area)
 }
 
-export function createMinimap(groundHeight) {
+export function createMinimap(groundHeight, places = []) {
+  const rank = ['land', 'sea', 'town'], names = [...places].sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind));
   // ---------------------------------------------------------------- DOM
   const panel = document.createElement('div'); panel.id = 'minimap';
   panel.style.cssText = 'position:fixed;right:16px;bottom:16px;border-radius:14px;overflow:hidden;' +
@@ -182,6 +183,21 @@ export function createMinimap(groundHeight) {
     for (let gz = Math.ceil((bz - R) / g) * g; gz <= bz + R; gz += g) { ctx.moveTo(-R * k, (gz - bz) * k); ctx.lineTo(R * k, (gz - bz) * k); }
     ctx.stroke();
 
+    // names, upright whatever way the chart is turned. Coarse view: islands and channels; close view: towns too
+    if (range >= 500) {
+      const c = Math.cos(rot), q = Math.sin(rot), put = [];
+      for (const p of names) {   // islands first, then channels, then towns; a name that would touch one already there is left out
+        const X = (p.x - bx) * k, Y = (p.z - bz) * k, sx = X * c + Y * q, sy = Y * c - X * q;
+        if (Math.max(Math.abs(sx), Math.abs(sy)) > half) continue;
+        ctx.font = (p.kind === 'sea' ? 'italic ' : '') + (p.kind === 'town' ? 8.5 : 10) * fs + 'px ' + MONO;
+        const w = ctx.measureText(p.name).width / 2 + 3; if (put.some((o) => Math.abs(o[0] - sx) < o[2] + w && Math.abs(o[1] - sy) < 11 * fs)) continue;
+        put.push([sx, sy, w]);
+        ctx.save(); ctx.translate(X, Y); ctx.rotate(rot); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.strokeText(p.name, 0, 0);
+        ctx.fillStyle = p.kind === 'sea' ? '#3f7fae' : p.kind === 'town' ? '#5b4a1c' : '#3a2f10'; ctx.fillText(p.name, 0, 0); ctx.restore();
+      }
+    }
+
     // trail (4 chunks, older = fainter)
     if (s.trail !== false && tCount > 1) {
       ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
@@ -202,7 +218,7 @@ export function createMinimap(groundHeight) {
     }
 
     // soundings (upright text), only at the closer zooms
-    if ((big || range <= 1500) && soundings.length) {
+    if (range <= 1500 && soundings.length) {
       ctx.font = fSnd; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#5f7686';
       const lim = rs * 1.45;
@@ -424,6 +440,7 @@ export function createMinimap(groundHeight) {
     text(fmt(len), wpx / 2, -9, '#111');
     ctx.restore();
 
+    if (big) text('© OpenStreetMap contributors, EMODnet, Mapzen', S / 2, S - 4 * fs, '#555');
     if (!baked) text('charting ' + Math.round(100 * rowC / N) + '%', S / 2, S - 12, '#555');
   }
 
