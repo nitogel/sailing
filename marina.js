@@ -154,7 +154,7 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
   // street lamps along the promenade (heads are instanced below)
   const LAMPS = []; for (let z = -496; z <= -356; z += 14) LAMPS.push(z);
   for (const z of LAMPS) { for (const [r0, r1, h, y] of [[0.16, 0.2, 0.45, 1.56], [0.09, 0.15, 0.35, 2.01], [0.05, 0.07, 2.85, 2.3], [0.16, 0.07, 0.12, 5.1], [0.04, 0.27, 0.2, 5.52]]) cyl(r0, r1, h, 0x22282b, 446.7, y, z, 10); }
-  cyl(0.06, 0.08, 10, 0xe8e6e0, 453.6, 1.56, -396.6, 6); box(453.65, 9.9, -396.64, 455.8, 11.4, -396.56, 0xc0392b);   // flagpole by the harbour office
+  cyl(0.06, 0.08, 10, 0xe8e6e0, 453.6, 1.56, -396.6, 6);   // flagpole by the harbour office (its flag: harbour.js)
   const stat = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }));
   stat.name = 'marinaStatic'; group.add(stat);
 
@@ -162,15 +162,15 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
   town.blocks(masonry, town.stone, 2.9); town.blocks(kerb, town.pave, 4);
   { const t = teakTexture(true); if (t) t.rotation = Math.PI / 2; town.blocks(planks, new THREE.MeshStandardMaterial({ map: t, color: 0xb9aa94, roughness: 0.9 }), 1.9); }
 
-  // ---- moored boats (static, instanced hull + mast) filling most finger berths
-  const boats = [], obsBoats = [];
+  // ---- moored boats (instanced hull + mast; harbour.js rocks them) filling most finger berths
+  const boats = [], obsBoats = [], fleet = { boats: [], yacht: null };
   { const r = mulberry(2024), HC = [0xf5f5f1, 0xf5f5f1, 0xf5f5f1, 0x1d3557, 0xb3212a, 0xe9e2c8, 0x2f6f4f, 0x8aa6c1, 0xffffff, 0x222b36];
     for (const s of SPINES) for (const [on, d] of [[s.east, 1], [s.west, -1]]) if (on) for (let k = 0; k < 8; k++) {
       if ((s.x === 405 && d === -1 && k === 7) || (s.x === 365 && k === 7)) continue;          // visitor berths stay free
       if (r() < 0.22) continue;
       const loa = 7.6 + r() * 2.9, beam = Math.min(3.1, 0.29 * loa + 0.4), zc = Z0 + k * PITCH + PITCH / 2 + (r() - 0.5) * 0.3, edge = s.x + d * SP;
       const bowIn = r() < 0.22, cx = edge + d * (0.45 + loa / 2), th = (d > 0) !== bowIn ? -Math.PI / 2 : Math.PI / 2;
-      boats.push({ x: cx, z: zc, th, loa, beam, col: HC[(r() * HC.length) | 0], mast: loa * 1.25 });
+      boats.push({ x: cx, z: zc, th, loa, beam, col: HC[(r() * HC.length) | 0], mast: loa * 1.25, edge, d });
       obsBoats.push({ x0: cx - loa * 0.46, z0: zc - beam / 2, x1: cx + loa * 0.46, z1: zc + beam / 2, boat: true });
     }
     boats.push({ x: 436.5, z: -481, th: 0, loa: 22, beam: 5.6, col: 0xf5f5f1, mast: 0, big: true });
@@ -182,8 +182,9 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
       const cover = new THREE.MeshStandardMaterial({ color: [0x22405f, 0x7d2a2a, 0x3d4a50, 0xcfc4ab][sets.size * 7 + key.length & 3], roughness: 0.9 });
       for (const [g, mat] of [[T.hull, hullMats], [T.trim, T.trimMat], [T.dark, T.darkMat], [T.mast, T.alu], [T.canvas, T.canvasMat], [T.stowed, cover]]) {
         const im = new THREE.InstancedMesh(g, mat, list.length); im.name = 'moored';
-        list.forEach((b, i) => { const s = b.loa / T.D.loa; M.compose(P.set(b.x, 0, b.z), Q.setFromAxisAngle(UP, b.th), S.set(s, s, s)); im.setMatrixAt(i, M); }); im.computeBoundingSphere(); group.add(im); } }
-    const b = boats.find((q) => q.big), y = motorYacht(b.loa, b.beam); y.position.set(b.x, 0, b.z); group.add(y); }
+        list.forEach((b, i) => { const s = b.loa / T.D.loa; M.compose(P.set(b.x, 0, b.z), Q.setFromAxisAngle(UP, b.th), S.set(s, s, s)); im.setMatrixAt(i, M); (b.parts ||= []).push([im, i]); b.D = T.D; }); im.computeBoundingSphere(); group.add(im); }
+      fleet.boats.push(...list); }
+    const b = boats.find((q) => q.big), y = motorYacht(b.loa, b.beam); y.position.set(b.x, 0, b.z); group.add(y); fleet.yacht = y; }
   obst.push(...obsBoats);
 
   // ---- lights: lamp heads (instanced glow), harbour towers (flashing) + sprites
@@ -449,5 +450,5 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
     { x: 444.5, z: -349, label: 'Fl G 4s', kind: 'light', color: '#1fae46', next: false },
     { x: 395, z: -427, label: 'Marina', kind: 'light', color: '#4a7fd0', next: false },
   ];
-  return { update, marks, state, goTo, setFenders, cycle, throwLines, berths, group };
+  return { update, marks, state, goTo, setFenders, cycle, throwLines, berths, group, fleet, seats: town.seats };
 }

@@ -169,7 +169,7 @@ const IRON = lin(0x1c1d1f), PALE = lin(0xddd2bc), WOOD = lin(0x5b412c);
 
 export function createTown({ group, groundHeight, mobile = false, keepOff = [1e9, 1e9] }) {
   const r = mulberry(20260), F = { pos: [], nor: [], cuv: [], met: [], cell: [], tint: [], accent: [], idx: [] };
-  const buf = () => ({ pos: [], nor: [], uv: [], col: [] }), roof = buf(), trim = buf(), stone = buf(), pave = buf(), lamps = [];
+  const buf = () => ({ pos: [], nor: [], uv: [], col: [] }), roof = buf(), trim = buf(), stone = buf(), pave = buf(), lamps = [], seats = [];   // seats: [x, seat top, z, heading] for harbour.js's people
   const pick = (a) => a[(r() * a.length) | 0];
 
   // ---- emitters
@@ -332,8 +332,8 @@ export function createTown({ group, groundHeight, mobile = false, keepOff = [1e9
   for (const [z0, z1] of [[-500, -468], [-394, -352]]) for (let z = z0 + 3; z < z1; z += 5.4 + r() * 2) { if (r() < 0.2) continue; const x = 450.6 + r() * 0.8, c = lin(pick([0xf1ead9, 0xe9dcc0, 0xb9503c, 0x35618a]));
     tube(x, 1.575, z, 0.05, 0.05, 2.5, WOOD, 6); for (let i = 0; i < 8; i++) { const p = (k, R, y) => [x + Math.cos(k / 4 * Math.PI) * R, y, z + Math.sin(k / 4 * Math.PI) * R], a = p(i, 1.5, 3.62), b = p(i + 1, 1.5, 3.62), t = [x, 4.12, z]; poly(trim, [b, a, t], null, c); poly(trim, [a, b, t], null, c.map((v) => v * 0.55)); }
     for (const [ox, oz] of [[0, -0.95], [0, 0.95]]) { const tx = x + ox, tz = z + oz; tube(tx, 1.575, tz, 0.03, 0.03, 0.72, IRON, 5); tube(tx, 2.29, tz, 0.36, 0.36, 0.035, lin(0xe5dfd2), 12);
-      for (const s of [-1, 1]) { const f = { ...W0, x: tx + s * 0.62, z: tz, n: [-s, 0], T: [0, s] }; obox(trim, f, 0, 2.0, 0, 0.42, 0.045, 0.42, WOOD); obox(trim, f, 0, 2.05, -0.2, 0.42, 0.44, 0.035, WOOD); for (const a of [-0.18, 0.18]) for (const b of [-0.18, 0.18]) obox(trim, f, a, 1.575, b, 0.03, 0.43, 0.03, IRON); } } }
-  for (let z = -489; z < -352; z += 14) { const f = { ...W0, x: 444.6, z }; obox(trim, f, 0, 1.99, 0, 1.8, 0.06, 0.45, WOOD); obox(trim, f, 0, 2.1, -0.24, 1.8, 0.4, 0.05, WOOD); for (const u of [-0.75, 0.75]) obox(trim, f, u, 1.575, 0, 0.08, 0.42, 0.42, IRON); }
+      for (const s of [-1, 1]) { const f = { ...W0, x: tx + s * 0.62, z: tz, n: [-s, 0], T: [0, s] }; seats.push([f.x, 2.045, tz, -s * Math.PI / 2]); obox(trim, f, 0, 2.0, 0, 0.42, 0.045, 0.42, WOOD); obox(trim, f, 0, 2.05, -0.2, 0.42, 0.44, 0.035, WOOD); for (const a of [-0.18, 0.18]) for (const b of [-0.18, 0.18]) obox(trim, f, a, 1.575, b, 0.03, 0.43, 0.03, IRON); } } }
+  for (let z = -489; z < -352; z += 14) { const f = { ...W0, x: 444.6, z }; for (const u of [-0.45, 0.45]) seats.push([444.57, 2.05, z + u, -Math.PI / 2, 1]); obox(trim, f, 0, 1.99, 0, 1.8, 0.06, 0.45, WOOD); obox(trim, f, 0, 2.1, -0.24, 1.8, 0.4, 0.05, WOOD); for (const u of [-0.75, 0.75]) obox(trim, f, u, 1.575, 0, 0.08, 0.42, 0.42, IRON); }
   for (let z = -492; z < -350; z += 14) { tube(446.4, 1.575, z + 3.5, 1.0, 1.05, 0.4, lin(0xb9ae98), 14); }
 
   // ---- greenery: palms on the promenade, cypresses / olives / bushes in the gaps and gardens
@@ -364,5 +364,5 @@ export function createTown({ group, groundHeight, mobile = false, keepOff = [1e9
   mesh(roof, std(roofT), 'townRoofs'); mesh(trim, std({ roughness: 0.82 }), 'townTrim'); mesh(stone, stoneMat, 'townWalls'); mesh(pave, paveMat, 'townPaving');
   // boxes [x0, y0, z0, x1, y1, z1] in one of these surfaces, for the quay and the moles
   const blocks = (list, mat, s) => { const B = buf(); for (const [x0, y0, z0, x1, y1, z1, c = 1] of list) obox(B, { x: 0, z: 0, T: [1, 0], n: [0, 1] }, (x0 + x1) / 2, y0, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0, [c, c, c], s); return mesh(B, mat, 'blocks'); };
-  return { blocks, pave: paveMat, night: (k) => { facade.userData.U.uNight.value = k; }, lamps, stone: stoneMat, houses };
+  return { blocks, pave: paveMat, night: (k) => { facade.userData.U.uNight.value = k; }, lamps, stone: stoneMat, houses, seats };
 }
