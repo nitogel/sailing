@@ -78,7 +78,7 @@ if (phone) {
   mb.onclick = () => {
     const on = document.body.classList.toggle('more');
     mb.innerHTML = icon(on ? 'close' : 'menu'); mb.setAttribute('aria-expanded', on);
-    if (on) drawer.insertBefore(race, $('side')); else $('tc').prepend(race);   // call / how-to / leaderboard live in the drawer
+    if (on) drawer.insertBefore(race, $('side')); else $('warn').after(race);   // call / how-to / leaderboard live in the drawer
   };
 
   // first-visit hint: touch wording (keep its HOW TO RACE button + listener)
