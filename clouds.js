@@ -77,6 +77,7 @@ float weather(vec2 p) {
   return smoothstep(0.82 - uCov * 0.72, 1.1 - uCov * 0.62, w + 0.12);
 }
 float squall(vec2 p) {   // the dark heads over the squall cells (their place is in world space, they don't drift with the map)
+  if (uCell[0].w + uCell[1].w + uCell[2].w + uCell[3].w <= 0.0) return 0.0;
   float m = 0.0; bool ragged = false;
   for (int i = 0; i < 4; i++) if (uCell[i].w > 0.0 && distance(p, uCell[i].xy) < 3.0 * uCell[i].z) {
     if (!ragged) { ragged = true; vec3 n = texture(uVol, vec3(p / 3100.0, 0.23)).rga, k = texture(uVol, vec3(p.yx / 1100.0, 0.61)).rga; p += (n.xz - 0.55) * 900.0 + (k.xz - 0.55) * 450.0; }   // lumpy outline, not a saucer

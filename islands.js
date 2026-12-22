@@ -70,9 +70,10 @@ vec3 blocks(vec2 p){   // distance to the nearest crack, a random number for the
   for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) { vec2 g = vec2(x,y), r = h22(i+g), o = g+.05+.9*r-f; float d = length(o); if (d<a) { b = a; a = d; at = o; id = fract(r.x*7.+r.y); } else b = min(b,d); }
   return vec3(b-a, id, dot(at, vec2(cos(id*6.283), sin(id*6.283))));
 }
-vec2 lime(vec3 p, vec3 v){   // p world, v view position -> brightness, relief (m)
-  float px = length(fwidth(v)), far = smoothstep(.1,.5,px); if (far >= 1.) return vec2(.72,0.);
-  vec3 g = abs((vec4(normalize(cross(dFdx(v),dFdy(v))),0.)*viewMatrix).xyz);
+// p world -> brightness, relief (m). px = length(fwidth(view position)), g = abs world face normal: the caller takes the
+// derivatives (they are undefined inside a branch), so the call itself may sit in one
+vec2 lime(vec3 p, float px, vec3 g){
+  float far = smoothstep(.1,.5,px); if (far >= 1.) return vec2(.72,0.);
   vec2 q = g.y > .5 ? p.xz : g.x > g.z ? p.zy : p.xy;
   float big = grain(q*.23), mid = grain(q*.71+19.), rough = grain(q*7.)*.65 + grain(q*19.)*.35;
   vec2 w = q + vec2(grain(q*.55), grain(q*.55+37.))*2.4 + vec2(grain(q*2.3), grain(q*2.3+17.))*.45;
@@ -87,6 +88,7 @@ vec2 lime(vec3 p, vec3 v){   // p world, v view position -> brightness, relief (
   k = mix(k, .4+.2*rough, pool); r = mix(r, .05, pool);
   return mix(vec2(k,r), vec2(.72,0.), far);
 }
+vec3 faceAxis(vec3 v){ return abs((vec4(normalize(cross(dFdx(v),dFdy(v))),0.)*viewMatrix).xyz); }
 vec3 limeColor(float k, vec3 p, float n){   // pale grey with warm ochre patches; a ragged black lichen band the splash reaches, ochre weed at the water's edge
   float h = p.y, a = grain(p.xz*.21+3.), b = grain(p.xz*.83+29.);
   vec3 face = mix(vec3(.37,.35,.31), vec3(.52,.505,.46), n);
@@ -175,7 +177,9 @@ float bare, relief; vec2 limeK;
   // limestone: outcrops on the slopes, strata and fissures on the steep faces
   float o = slope*1.7 + (texture2D(uNoise, q/89.).r-.5)*1.7 + (m3.r-.5)*1.1 + grit*.25 + smoothstep(110.,230.,alt)*.45;
   float rk = smoothstep(.6,.72,o) * smoothstep(.03,.1,slope) * (1.-ter*.8);
-  limeK = lime(vWP, vViewPosition);
+  float shore = smoothstep(4.1,3.1, h+(m3.r-.5)*9.);
+  float lpx = length(fwidth(vViewPosition)); vec3 lg = faceAxis(vViewPosition);
+  limeK = vec2(.72,0.); if (rk + shore > 0.) limeK = lime(vWP, lpx, lg);   // only where it shows
   float wx = smoothstep(.3,.7, abs(N.x)/(abs(N.x)+abs(N.z)+1e-4));
   float ls = (h + (m2.r-.5)*16. + (m3.r-.5)*3. + p.x*.07 - p.y*.04)/4.3, lf = 1.-smoothstep(.2,.6,fwidth(ls)), ledge = fract(ls);
   float fiss = mix(texture2D(uNoise, vec2(p.x/37., h/131.)+m3.r*.12).a, texture2D(uNoise, vec2(p.y/37., h/131.)+m3.r*.12).a, wx);
@@ -192,8 +196,7 @@ float bare, relief; vec2 limeK;
   c *= 1. - .35*ter*tf*smoothstep(.62,.8,fract(ts))*(1.-wall);   // the wall's foot
   c = mix(c, vec3(.25,.23,.19)*(1.+grit*2.), wall);
   // shore: bare rock as far up as the winter storms wash it, in coves a shingle beach
-  float shore = smoothstep(4.1,3.1, h+(m3.r-.5)*9.);
-  c = mix(c, limeColor(limeK.x, vWP, m3.b*1.6-.3) * (.62+.75*m2.r), shore); bare = max(shore, rk*.55);
+  if (shore > 0.) c = mix(c, limeColor(limeK.x, vWP, m3.b*1.6-.3) * (.62+.75*m2.r), shore); bare = max(shore, rk*.55);
   float beach = smoothstep(.1,.04,slope)*smoothstep(2.4,1.4,h)*smoothstep(.5,.58, texture2D(uNoise, p/149.+.5).r);
   c = mix(c, mix(vec3(.27,.23,.17), vec3(.5,.46,.37), mix(.45,texture2D(uNoise, p/5.9).g,near1)) * (1.+grit) * mix(.45,1.,smoothstep(.1,.55,h+grit*.2)), beach); bare *= 1.-beach*.8;
   c = mix(c, mix(vec3(.2,.21,.16), vec3(.05,.07,.065), smoothstep(-2.,-6.,h)), smoothstep(-.3,-1.5,h));   // seabed: pale stones, then weed
@@ -210,7 +213,7 @@ function makeRockMaterial() {
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\n' + NOISE_GLSL + LIME_GLSL)
-      .replace('#include <color_fragment>', '#include <color_fragment>\nvec2 limeK = lime(vWP, vViewPosition); diffuseColor.rgb *= limeColor(limeK.x, vWP, vn(vWP.xz*.9));')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nvec2 limeK = lime(vWP, length(fwidth(vViewPosition)), faceAxis(vViewPosition)); diffuseColor.rgb *= limeColor(limeK.x, vWP, vn(vWP.xz*.9));')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = limeBump(normal, -vViewPosition, limeK.y, .6);');
   };
   return m;
@@ -384,12 +387,13 @@ function rockGeometry(seed, detail = 2) {
 }
 
 // ---------------------------------------------------------------- build
-const TILE = 480, LODS = [5, 10, 20, 40], TREE_FAR = 1500, CLOSE = 260;   // m: tile size, grid step near .. far, where trees stop, where leaves and boulders start
+const TILE = 480, LODS = [5, 10, 20, 40], TREE_FAR = 1500, CLOSE = 260, ROCK_NEAR = 120;   // m: tile size, grid step near .. far, where trees stop, where leaves and boulders start, and where boulders get their full shape
 export function createIslands(scene, mobile = false) {
   const group = new THREE.Group(); group.name = 'islands';
   const terrainMat = makeTerrainMaterial(), foamMat = makeFoamMaterial(), empty = new THREE.BufferGeometry();
   const treeMat = leafMaterial(), leaves = treeMat.map, houseMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  const ROCKS = [...[21, 22, 23].map((s) => rockGeometry(s)), rockGeometry(24, 1)], TREES = [...trees(false), ROCKS[0]], NEAR = [...trees(true), ROCKS[0]], rockMat = makeRockMaterial(), K = mobile ? 0.5 : 1, REACH = [700 * K, 1600 * K, 3400 * K, 1e9];
+  const ROCKS = [...[21, 22, 23].map((s) => rockGeometry(s)), rockGeometry(24, 1)], FAR_ROCKS = [...[21, 22, 23].map((s) => rockGeometry(s, 1)), ROCKS[3]];   // same seeds: the same cuts, so the same outline
+  const TREES = [...trees(false), FAR_ROCKS[0]], NEAR = [...trees(true), ROCKS[0]], rockMat = makeRockMaterial(), K = mobile ? 0.5 : 1, REACH = [700 * K, 1600 * K, 3400 * K, 1e9];
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0), E = new THREE.Euler();
   const steep = (x, z) => Math.hypot(groundHeight(x + 3, z) - groundHeight(x - 3, z), groundHeight(x, z + 3) - groundHeight(x, z - 3)) / 6;
 
@@ -487,9 +491,10 @@ export function createIslands(scene, mobile = false) {
       const heap = vnoise(x * 0.045, z * 0.045, 31) - rnd() * 0.55, h = groundHeight(x, z), loose = heap < 0.08; if (h < (loose ? 0.3 : -1.6) || h > 3.4 || (loose && rnd() > 0.45)) continue;   // stones lie loose on the ledges between the heaps
       const s = loose ? 0.12 + Math.pow(rnd(), 3) * 0.5 : 0.28 + Math.pow(rnd(), 5) * (h < 1.2 ? 2.6 : 1.3) + heap * 0.7, slab = !loose && rnd() < 0.22;
       Q.setFromEuler(E.set(rnd() * 0.5 - 0.25, rnd() * 6.28, rnd() * 0.5 - 0.25)); S.set(s * (0.8 + rnd() * 0.7), s * (slab ? 0.22 : 0.5 + rnd() * 0.4), s); if (slab) S.multiplyScalar(1.5); P.set(x, h + s * (slab ? 0.02 : 0.08), z);
-      const warm = rnd(); kinds[loose ? 3 : rnd() * 3 | 0].push([M.compose(P, Q, S).clone(), C.setRGB(1, 1 - warm * 0.08, 1 - warm * 0.22).multiplyScalar((0.5 + rnd() * 0.65) * (loose ? 0.75 : 1)).clone()]);
+      const warm = rnd(); let k = loose ? 3 : rnd() * 3 | 0; if (S.z < 0.8) k = 3;   // a small stone needs no more than the 80-triangle shape
+      kinds[k].push([M.compose(P, Q, S).clone(), C.setRGB(1, 1 - warm * 0.08, 1 - warm * 0.22).multiplyScalar((0.5 + rnd() * 0.65) * (loose ? 0.75 : 1)).clone()]);
     }
-    t.rocks = kinds.map((list, k) => list.length ? instanced(ROCKS[k], list, 'rocks') : null).filter(Boolean);
+    t.rocks = kinds.map((list, k) => { if (!list.length) return null; const m = instanced(ROCKS[k], list, 'rocks'); m.userData = { k }; return m; }).filter(Boolean);
   }
   const drop = (list) => { for (const m of list) { group.remove(m); m.dispose(); } };
   // bring the tiles up to date for a camera position; all = everything now (loading), else one job at a time, about 3 ms of it a frame
@@ -504,7 +509,8 @@ export function createIslands(scene, mobile = false) {
       const wood = d < TREE_FAR * K && !t.trees, stones = d < CLOSE && !t.rocks;
       if (t.trees && d > TREE_FAR * K * 1.3) { drop(t.trees); t.trees = null; }
       if (t.rocks && d > CLOSE * 2) { drop(t.rocks); t.rocks = null; }
-      if (t.trees) for (const m of t.trees) { m.count = Math.ceil(m.userData.n * clamp(1.25 - d / (TREE_FAR * K), 0.12, 1)); m.geometry = (d < CLOSE * (m.geometry === NEAR[m.userData.k] ? 1.1 : 1) ? NEAR : TREES)[m.userData.k]; }
+      if (t.trees) for (const m of t.trees) { m.count = Math.ceil(m.userData.n * clamp(1.25 - d / (TREE_FAR * K), 0.12, 1)); const k = m.userData.k; m.geometry = (d < (k === 5 ? ROCK_NEAR : CLOSE) * (m.geometry === NEAR[k] ? 1.1 : 1) ? NEAR : TREES)[k]; }
+      if (t.rocks) for (const m of t.rocks) { const k = m.userData.k; m.geometry = (d < ROCK_NEAR * (m.geometry === ROCKS[k] ? 1.1 : 1) ? ROCKS : FAR_ROCKS)[k]; }
       if (lod === t.lod && !wood && !stones) continue;
       if (all) { if (lod !== t.lod) finish(mesh(t, lod)); if (wood) finish(plant(t)); if (stones) finish(strew(t)); }
       else if (!work && d < best) { best = d; job = () => lod !== t.lod ? mesh(t, lod) : wood ? plant(t) : strew(t); }

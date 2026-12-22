@@ -526,7 +526,7 @@ void main() {
   // non-zero (a crest near breaking, accumulated foam, the wake, storm streaks).
   bool foamy = score + 0.3 > thr || acc > 0.1 || wk > ${WAKE_FOAM_FROM.toFixed(2)} || vWake.y > 0.02 || uBft > 6.5;
   float hf = hullFoam(wp2);
-  foamy = foamy || hf > 0.0;
+  foamy = foamy || hf > 0.05;
 #if defined(BOW_PATCH) || !defined(USE_FOAMACC)
   foamy = true;
 #endif

@@ -20,6 +20,7 @@ float mistF(vec3 cam, vec3 d, float dist) {
 }
 vec3 lampGlow(vec3 cam, vec3 d, float dist) {   // light scattered by the fog from each lamp along the ray (closed form for a point source)
   vec3 g = vec3(0.0);
+  if (uMist.x <= 0.0) return g;   // no fog: the lamps' strength is zero too (weather.js)
   for (int i = 0; i < 2; i++) {
     if (uWxLamp[i].w <= 0.0) continue;
     vec3 l = uWxLamp[i].xyz - cam; float t = dot(l, d), h = max(length(l - d * t), 4.0);

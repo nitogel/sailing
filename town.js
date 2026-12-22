@@ -346,7 +346,7 @@ export function createTown({ group, groundHeight, mobile = false, keepOff = [1e9
   const trees = greenery(); plant(palmGeometry(22, 13), palms, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
   // full crowns from close by, the few-card ones from across the bay
   const lod = new THREE.LOD(); lod.position.set(540, 0, -430); group.add(lod);
-  const [full, few] = [[trees.near, 0], [trees.far, 260]].map(([, from]) => { const g = new THREE.Group(), wrap = new THREE.Group(); g.position.copy(lod.position).negate(); wrap.add(g); lod.addLevel(wrap, from, 0.1); return g; });
+  const [full, few] = [[trees.near, 0], [trees.far, 60]].map(([, from]) => { const g = new THREE.Group(), wrap = new THREE.Group(); g.position.copy(lod.position).negate(); wrap.add(g); lod.addLevel(wrap, from, 0.1); return g; });
   [cyp, olive, bush].forEach((list, k) => { const m = plant(trees.near[k], list, trees.material, full), f = new THREE.InstancedMesh(trees.far[k], trees.material, m.instanceMatrix.count);   // same places, turns and colours
     f.instanceMatrix = m.instanceMatrix; f.instanceColor = m.instanceColor; f.count = m.count; f.boundingSphere = m.boundingSphere; f.name = m.name; few.add(f); });
 

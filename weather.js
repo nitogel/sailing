@@ -13,6 +13,7 @@ const MIST = 0.011, MIST_H = 13;   // fog density at the water (1/m) and scale h
 // for the sea shader (water.js), which includes HAZE_GLSL and vnoise first
 export const SEA_WX_GLSL = /* glsl */`
 float catsPaws(vec2 p, vec2 wind, float t) {
+  if (uCell[0].w + uCell[1].w + uCell[2].w + uCell[3].w <= 0.0) return 0.0;
   float m = 0.0;
   for (int i = 0; i < 4; i++) if (uCell[i].w > 0.0) m = max(m, uCell[i].w * smoothstep(1.7, 0.6, distance(p, uCell[i].xy + vec2(${Math.sin(TRACK).toFixed(4)}, ${(-Math.cos(TRACK)).toFixed(4)}) * uCell[i].z * 0.35) / uCell[i].z));
   if (m <= 0.0) return 0.0;
