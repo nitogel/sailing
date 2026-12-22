@@ -149,8 +149,9 @@ float bare, relief; vec2 limeK;
   float bush1 = mix(dens*.3, smoothstep(.1,.3, b1.g - .75*(1.-dens) + grit*.5), near1);
   float bush2 = mix(dens*dens*.35, smoothstep(.1,.25, b2.g - (1.-dens) + grit*.3 + (m3.b-.5)*.3), near2);
   vec3 leaf = mix(vec3(.022,.042,.016), vec3(.085,.098,.05), smoothstep(.35,.65,m3.b)) * (1.+grit*1.2);
-  c = mix(c, leaf*mix(1., .55+.75*b1.g, near1), bush1);
-  c = mix(c, leaf*mix(.8, .4+.8*b2.g, near2), bush2);
+  c = mix(c, leaf*(1.1+.9*grit), dens*dens*.6);                        // low growth between the bushes
+  c = mix(c, leaf*mix(1., .45+1.05*b1.g, near1), bush1);
+  c = mix(c, leaf*mix(.8, .3+1.1*b2.g, near2), bush2*.9);
   c = mix(c, vec3(.022,.046,.02)*(1.+grit), clamp(vValley*1.3,0.,.8));
   relief = bush1*b1.g*near1 + bush2*b2.g*near2*2.5 + m3.r*1.2 + wall*1.2;
   // scree: pale stony runs down the slopes
@@ -177,7 +178,7 @@ float bare, relief; vec2 limeK;
   c = mix(c, vec3(.25,.23,.19)*(1.+grit*2.), wall);
   // shore: bare rock as far up as the winter storms wash it, in coves a shingle beach
   float shore = smoothstep(4.8,2.4, h+(m3.r-.5)*9.+(m4.b-.5)*2.);
-  c = mix(c, limeColor(limeK.x, h, m3.b*1.6-.3), shore); bare = max(shore, rk*.55);
+  c = mix(c, limeColor(limeK.x, h, m3.b*1.6-.3) * (.62+.75*m2.r), shore); bare = max(shore, rk*.55);
   float beach = smoothstep(.1,.04,slope)*smoothstep(2.4,1.4,h)*smoothstep(.5,.58, texture2D(uNoise, p/149.+.5).r);
   if (beach > 0.) { float peb = texture2D(uNoise, p/5.9).g; c = mix(c, mix(vec3(.27,.23,.17), vec3(.5,.46,.37), mix(.45,peb,near1)) * (1.+grit) * mix(.45,1.,smoothstep(.1,.55,h+grit*.2)), beach); bare *= 1.-beach*.8; }
   c = mix(c, mix(vec3(.2,.21,.16), vec3(.05,.07,.065), smoothstep(-2.,-6.,h)), smoothstep(-.3,-1.5,h));   // seabed: pale stones, then weed
