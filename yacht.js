@@ -481,7 +481,7 @@ function addShimmer(m) {
         top += 0.035 * sin(z * 7.3 + sin(z * 2.9) * 2.0) + 0.02 * sin(z * 19.0);
         float run = pow(max(0.0, sin(z * 23.0 + sin(z * 5.7) * 3.0)), 12.0) * 0.16;
         gWet = 1.0 - smoothstep(top - 0.015, top + 0.015 + run, vShL.y);
-        diffuseColor.rgb *= 1.0 - 0.22 * gWet;
+        diffuseColor.rgb *= 1.0 - 0.24 * gWet;
       }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.07, gWet);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoatRoughness = mix(material.clearcoatRoughness, 0.025, gWet);\n#endif')
@@ -1139,8 +1139,8 @@ export class Yacht {
       if (!Number.isFinite(wl)) continue;
       const rise = dt > 0 && last[i] !== undefined ? Math.max(0, wl - last[i]) / dt : 0;
       last[i] = wl;
-      const top = Math.min(wl + 0.05 + v * (bow ? 0.05 : 0.018) + Math.min(rise * 0.2, bow ? 0.45 : 0.2), C.restWL + 1.6);
-      wet[i] = Math.max(top, wet[i] - 0.025 * dt);
+      const top = Math.min(wl + 0.05 + v * (bow ? 0.05 : 0.018) + Math.min(rise * 0.2, bow ? 0.45 : 0.2), C.restWL + 0.65 * (HULL.sheerY(z) - C.restWL));   // green water goes higher, but a dry strake keeps the edge readable
+      wet[i] = Math.max(top, wet[i] - 0.035 * dt);
     }
   }
 
