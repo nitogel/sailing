@@ -5,17 +5,22 @@
 // Modes: 0 hidden, 1 north-up, 2 heading-up (default). toggle() cycles 0 -> 1 -> 2 -> 0.
 // Ranges (half-width of view, m): 60 .. 8000, default 1500. setZoom(+1|-1) steps in/out, setZoom(m) sets meters.
 
-const EXT = 7000, RES = 16, N = (2 * EXT / RES) | 0;           // bake covers +-7 km at 16 m/px
-const BUDGET_MS = 6;                                            // bake time per update() call
+// The chart is drawn in square tiles at the screen's own sharpness, afresh for every zoom step (like a plotter's vector chart);
+// a coarse picture of the whole area lies underneath until they are ready.
+const EXT = 7000, RES = 56, N = (2 * EXT / RES) | 0;
+const TILE = 64, CELL = 2, KEEP = 700;                         // px a side, px between height samples, tiles remembered
+const BUDGET_MS = 4;                                            // drawing time per update() call
+// per range: m between depth contours (every 5th is bold), m between height contours
+const STEP = { 60: [1, 5], 150: [1, 5], 300: [1, 10], 500: [2, 10], 1500: [5, 20], 4000: [10, 50], 8000: [20, 100] };
 const RANGES = [60, 150, 300, 500, 1500, 4000, 8000];
 const TRAIL_N = 300, TRAIL_DT = 2;
 const FRAME_DT = 1 / 30;
 const MAG = '#C0399B';
-const FONT = '10px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+const SANS = '"Helvetica Neue", Arial, sans-serif';
 
-// band 0 land, 1: 0-2 m, 2: 2-5, 3: 5-10, 4: 10-20, 5: >20 m deep
-const WATER = [null, [0x7F, 0xC4, 0xEE], [0x9D, 0xD3, 0xF3], [0xBF, 0xE2, 0xF7], [0xDC, 0xEF, 0xFB], [255, 255, 255]];
-const LAND = [0xF3, 0xE2, 0xA1], LAND_HI = [0xEE, 0xD9, 0x8A], COAST = [0x8A, 0x7A, 0x3A], CONTOUR = [0x6F, 0xA3, 0xC8];
+const LAND = [0xF5, 0xE3, 0xA9], LAND_HI = [0xE6, 0xCD, 0x86], COAST = [0x5E, 0x50, 0x2A], CONTOUR = [0x4F, 0x8F, 0xC0], RELIEF = [0xB9, 0x96, 0x4E];
+// water darkens as it shoals: [depth m, colour from there up]
+const WATER = [[20, [0xE3, 0xF2, 0xFC]], [10, [0xC6, 0xE5, 0xF9]], [5, [0xA0, 0xD3, 0xF4]], [2, [0x76, 0xBD, 0xEC]]];
 // vectors: colours (Navionics-ish on the light chart)
 const COL_COG = '#14246B', COL_TW = '#0B7A85', COL_AW = '#F08A00', COL_PORT = '#D33', COL_STBD = '#1E9E4A';
 const AIS_CPA = 150, AIS_TCPA = 6 * 60, AIS_VEC = 6 * 60;   // AIS: dangerous if CPA < 150 m within 6 min; 6-min COG vector
@@ -38,7 +43,28 @@ export function laylineStatus(bx, bz, mx, mz, twd, opt, up) {
 const deg3 = (a) => { const d = Math.round(((a * 180 / Math.PI) % 360 + 360) % 360) % 360; return (d < 10 ? '00' : d < 100 ? '0' : '') + d; };
 const mmss = (t) => { t = Math.round(t); return (t / 60 | 0) + ':' + (t % 60 < 10 ? '0' : '') + t % 60; };
 
-const band = (h) => h >= 0 ? 0 : h > -2 ? 1 : h > -5 ? 2 : h > -10 ? 3 : h > -20 ? 4 : 5;
+// One pixel of the chart: h = height (m), g = its slope (m per px), hx = slope to the east, out = rgb. Every edge is as soft as one pixel
+// and every line as wide as asked, whatever the zoom: distance to a level in px = (h - level) / slope.
+export function chartPixel(h, g, hx, hz, step, lw, out) {
+  const s = Math.max(g, 1e-4), cover = (l) => Math.min(1, Math.max(0, (h - l) / s + 0.5));
+  let r = 255, gr = 255, b = 255;
+  const mix = (c, a) => { r += (c[0] - r) * a; gr += (c[1] - gr) * a; b += (c[2] - b) * a; };
+  // a line along a level; none on ground so flat that it would become a blot, none where the lines would touch
+  const line = (l, w, c, a) => { if (g > 0.002) mix(c, a * Math.min(1, Math.max(0, w / 2 + 0.5 - Math.abs(h - l) / s))); };
+  const contours = (iv, c, a) => { const n = Math.round(h / iv); if (!n || n * iv <= -60) return;   // the sea floor is modelled down to 60 m
+     const bold = n % 5 === 0, room = iv * (bold ? 5 : 1) / s; if (room > 3 * lw) line(n * iv, lw * (bold ? 1.25 : 0.7), c, a * (bold ? 1 : 0.6) * Math.min(1, room / (3 * lw) - 1)); };
+  if (h < s) { for (const [d, c] of WATER) mix(c, cover(-d)); contours(step[0], CONTOUR, 0.9); }
+  if (h > -s) {
+    const a = cover(0), k = Math.min(1, Math.max(0, h) / 160), sh = Math.max(-0.16, Math.min(0.1, -(hx + hz) / s * Math.min(1, s) * 0.12)), R = r, G = gr, B = b;   // relief lit from the north-west
+    r = (LAND[0] + (LAND_HI[0] - LAND[0]) * k) * (1 + sh); gr = (LAND[1] + (LAND_HI[1] - LAND[1]) * k) * (1 + sh); b = (LAND[2] + (LAND_HI[2] - LAND[2]) * k) * (1 + sh);
+    contours(step[1], RELIEF, 0.7);
+    r = R + (r - R) * a; gr = G + (gr - G) * a; b = B + (b - B) * a;
+  }
+  line(0, 1.5 * lw, COAST, 1);
+  out[0] = r; out[1] = gr; out[2] = b; return out;
+}
+// a sounding the way charts print it: metres, with the decimetres small and low while they matter
+export const sounding = (d) => d < 10 ? [String(Math.floor(d + 1e-6)), String(Math.floor(d * 10 + 1e-6) % 10)] : [String(Math.floor(d)), ''];
 
 // wind barb at the origin, staff toward -y (rotate the frame so -y is where the wind comes from): pennant 50 kn, barb 10,
 // half barb 5, calm = circle. Feathers on the right of the staff (northern hemisphere).
@@ -60,7 +86,8 @@ export function placeLabels(items, taken = []) {
   return items.sort((a, b) => a.p - b.p).filter((a) => !taken.some((b) => Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.y - b.y) < a.h + b.h) && taken.push(a));
 }
 
-export function createMinimap(groundHeight, places = []) {
+// buildings: [x, z, half width, half depth, turn] and solid: [{x0, z0, x1, z1}] (quays, pontoons), both drawn on the close ranges
+export function createMinimap(groundHeight, places = [], { buildings = [], solid = [] } = {}) {
   const rank = ['land', 'sea', 'town'], names = [...places].sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind));
   // ---------------------------------------------------------------- DOM
   const panel = document.createElement('div'); panel.id = 'minimap';
@@ -82,79 +109,86 @@ export function createMinimap(groundHeight, places = []) {
   document.body.appendChild(panel);
   const ctx = cv.getContext('2d');
   const mq = window.matchMedia ? window.matchMedia('(max-width: 700px), (max-height: 500px)') : null;
-  let S = 220, dpr = 1, base = 220, big = false, fs = 1, fMain = FONT, fSnd = '', fBold = '', fData = '';
+  let S = 220, dpr = 1, base = 220, big = false, fs = 1, fMain = '', fSnd = '', fBold = '', fData = '', bootZ = 0;
   const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
   function resize() { // backing store only; the bake canvas is untouched
     base = mq && mq.matches ? 130 : 220;
     S = big ? Math.max(base, Math.round(Math.min(innerHeight * 0.7, innerWidth * 0.7, 720))) : base;
     fs = big ? 1.25 : 1;
-    fMain = 10 * fs + 'px ' + MONO; fSnd = 9 * fs + 'px ' + MONO; fData = fSnd; fBold = 'bold ' + fSnd;
-    dpr = window.devicePixelRatio || 1;
+    fMain = '600 ' + 10 * fs + 'px ' + SANS; fSnd = 9.5 * fs + 'px ' + SANS; fData = 9 * fs + 'px ' + MONO; fBold = 'bold ' + fData;
+    dpr = sharp();
     cv.width = Math.round(S * dpr); cv.height = Math.round(S * dpr);
     panel.style.width = S + 'px'; panel.style.height = S + 'px';
     acc = 1; // force redraw
   }
+  // device pixels per canvas px, the page's own scaling of the panel included, so that nothing is stretched
+  function sharp() { return Math.min(4, (window.devicePixelRatio || 1) * (parseFloat(getComputedStyle(panel).zoom) || 1)); }
   window.addEventListener('resize', resize);
 
-  // ---------------------------------------------------------------- terrain bake (time-sliced)
-  const bake = document.createElement('canvas'); bake.width = N; bake.height = N;
-  const bctx = bake.getContext('2d');
-  const img = bctx.createImageData(N, N);
-  const px = img.data;
-  const H = new Float32Array(N * N);
-  let rowH = 0, rowC = 0, baked = false;
-  const soundings = []; // {x, z, t}
-
-  function colorRow(y) {
-    for (let x = 0; x < N; x++) {
-      const i = y * N + x, h = H[i], b = band(h);
-      let c;
-      if (b === 0) c = h > 120 ? LAND_HI : LAND; else c = WATER[b];
-      // line where a neighbour is in a deeper-numbered band (marks the shallower/land side, 1 px)
-      let line = false;
-      if ((x < N - 1 && band(H[i + 1]) > b) || (x > 0 && band(H[i - 1]) > b) ||
-          (y < N - 1 && band(H[i + N]) > b) || (y > 0 && band(H[i - N]) > b)) line = true;
-      if (line && b < 5) c = b === 0 ? COAST : (b >= 2 ? CONTOUR : c); // band1->2 edge is the 2 m contour
-      if (line && b === 1) c = CONTOUR;
-      const o = i * 4;
-      px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+  // ---------------------------------------------------------------- the coarse picture underneath
+  const bake = document.createElement('canvas'); bake.width = bake.height = N;
+  const bctx = bake.getContext('2d'), rgb = [0, 0, 0], FLAT = [1e9, 1e9];
+  let bakeRow = 0;
+  function bakeSome(t0) {
+    const img = bctx.createImageData(N, 1);
+    while (bakeRow < N && performance.now() - t0 < BUDGET_MS) {
+      const z = -EXT + (bakeRow + 0.5) * RES;
+      for (let x = 0; x < N; x++) { chartPixel(groundHeight(-EXT + (x + 0.5) * RES, z), 0, 0, 0, FLAT, 1, rgb); img.data.set(rgb, x * 4); img.data[x * 4 + 3] = 255; }
+      bctx.putImageData(img, 0, bakeRow++);
     }
   }
 
-  function bakeStep() {
-    const t0 = performance.now();
-    const startC = rowC;
-    while (rowC < N && performance.now() - t0 < BUDGET_MS) {
-      if (rowH < N) { // heights first, one row ahead of colouring
-        const z = -EXT + (rowH + 0.5) * RES, o = rowH * N;
-        for (let x = 0; x < N; x++) H[o + x] = groundHeight(-EXT + (x + 0.5) * RES, z);
-        rowH++;
-        if (rowH - 1 > rowC) { colorRow(rowC); rowC++; }
-        else if (rowH === N) { colorRow(rowC); rowC++; }
-      } else { colorRow(rowC); rowC++; }
+  // ---------------------------------------------------------------- tiles
+  const tiles = new Map(), M = TILE / CELL, H = new Float32Array((M + 3) ** 2), HX = H.slice(), HZ = H.slice();   // heights with a margin of one sample, and their slopes
+  let used = 0;
+  // tile (i, j) of a zoom step: q px per canvas px, m metres per canvas px
+  function drawTile(i, j, m, q, step) {
+    const P = Math.round(TILE * q), side = TILE * m, x0 = i * side, z0 = j * side, W = M + 3, d = CELL * m;
+    for (let b = 0, o = 0; b < W; b++) for (let a = 0; a < W; a++) H[o++] = groundHeight(x0 + (a - 1) * d, z0 + (b - 1) * d);
+    const e = m / q / d / 2;   // slope per device pixel
+    for (let b = 1; b < W - 1; b++) for (let a = 1; a < W - 1; a++) { const l = b * W + a; HX[l] = (H[l + 1] - H[l - 1]) * e; HZ[l] = (H[l + W] - H[l - W]) * e; }
+    const c = document.createElement('canvas'); c.width = c.height = P + 2;   // a pixel more all round: neighbours overlap, no seams
+    const g = c.getContext('2d'), img = g.createImageData(P + 2, P + 2), px = img.data, f = M / P;
+    for (let y = 0, o = 0; y < P + 2; y++) for (let x = 0; x < P + 2; x++, o += 4) {
+      const u = Math.min(M + 0.999, Math.max(1, (x - 0.5) * f + 1)), v = Math.min(M + 0.999, Math.max(1, (y - 0.5) * f + 1)), a = u | 0, b = v | 0, s = u - a, t = v - b, k = b * W + a;
+      const w0 = (1 - s) * (1 - t), w1 = s * (1 - t), w2 = (1 - s) * t, w3 = s * t;
+      const h = H[k] * w0 + H[k + 1] * w1 + H[k + W] * w2 + H[k + W + 1] * w3;
+      const hx = HX[k] * w0 + HX[k + 1] * w1 + HX[k + W] * w2 + HX[k + W + 1] * w3, hz = HZ[k] * w0 + HZ[k + 1] * w1 + HZ[k + W] * w2 + HZ[k + W + 1] * w3;
+      chartPixel(h, Math.hypot(hx, hz), hx, hz, step, q, rgb);
+      px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = 255;
     }
-    if (rowC > startC) bctx.putImageData(img, 0, 0, 0, startC, N, rowC - startC);
-    if (rowC >= N) {
-      baked = true;
-      // soundings: one per 24x24 px cell (~384 m), jittered, shallow water only
-      for (let cy = 0; cy < N; cy += 24) for (let cx = 0; cx < N; cx += 24) {
-        const jx = cx + 4 + ((cx * 7 + cy * 13) % 16), jy = cy + 4 + ((cx * 11 + cy * 5) % 16);
-        if (jx >= N || jy >= N) continue;
-        const d = -H[jy * N + jx];
-        if (d >= 1 && d < 30) soundings.push({ x: -EXT + jx * RES, z: -EXT + jy * RES, t: String(Math.round(d)) });
-      }
-      // ponytail: heights kept in H (3 MB); fine, free it if memory matters
+    g.putImageData(img, 0, 0);
+    if (m < 5) {   // close ranges: buildings, quays, pontoons
+      const k = q / m; g.setTransform(k, 0, 0, k, 1 - x0 * k, 1 - z0 * k); g.lineWidth = 1 / k; g.lineJoin = 'round';
+      const near = (x, z, r) => x + r > x0 && x - r < x0 + side && z + r > z0 && z - r < z0 + side;
+      g.fillStyle = '#d9b98a'; g.strokeStyle = '#8d7140';
+      for (const [x, z, hw, hd, a] of buildings) if (near(x, z, hw + hd)) { g.save(); g.translate(x, z); g.rotate(a); g.beginPath(); g.rect(-hw, -hd, 2 * hw, 2 * hd); g.fill(); if (m < 2.5) g.stroke(); g.restore(); }
+      g.fillStyle = '#c9c1ae'; g.strokeStyle = '#4d4636'; g.beginPath();
+      for (const s of solid) if (near((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, Math.max(s.x1 - s.x0, s.z1 - s.z0))) g.rect(s.x0, s.z0, s.x1 - s.x0, s.z1 - s.z0);
+      g.stroke(); g.fill();
     }
+    // one sounding a tile, off the regular grid; depths written on the bold contours
+    const at = (a, b) => H[(b + 1) * W + a + 1], labels = [], r = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5);
+    const u = ((0.15 + 0.7 * (r % 1)) * M) | 0, v = ((0.15 + 0.7 * (r * 7 % 1)) * M) | 0, dep = -at(u, v);
+    const deep = dep >= 0.5 && dep < 59 ? { x: x0 + u * d, z: z0 + v * d, t: sounding(dep) } : null;
+    const iv = step[0] * 5;
+    if ((i & 1) + (j & 1) === 0) for (let b = 3; b < M - 3 && !labels.length; b += 3) for (let a = 3; a < M - 3; a++) {
+      const h = at(a, b), l = Math.round(h / iv) * iv; if (l >= 0 || l < -55 || (h - l) * (at(a + 1, b) - l) > 0) continue;
+      const hx = at(a + 2, b) - at(a - 2, b), hz = at(a, b + 2) - at(a, b - 2), gr = Math.hypot(hx, hz) / (4 * CELL);
+      if (gr * 40 > iv || gr < 0.002) continue;   // too steep: the lines crowd; flat: no telling where it runs
+      labels.push({ x: x0 + a * d, z: z0 + b * d, a: Math.atan2(hx, -hz), t: String(-l) }); break;
+    }
+    return { c, deep, labels };
   }
 
   // ---------------------------------------------------------------- state
-  let vec = true, mode = 2, range = 1500, acc = 1, T = 0, trailT = 0;
+  let vec = true, mode = 2, range = 1500, acc = 1, T = 0, trailT = 0, busy = false;
   const trail = new Float32Array(TRAIL_N * 2);
   let tHead = 0, tCount = 0;
 
   function text(str, x, y, color, align) {
     ctx.font = fMain; ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.85)';
+    ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.9)';
     ctx.strokeText(str, x, y);
     ctx.fillStyle = color || '#1d2a36'; ctx.fillText(str, x, y);
   }
@@ -184,12 +218,22 @@ export function createMinimap(groundHeight, places = []) {
     // ---- rotated map layer
     ctx.save();
     ctx.translate(half, half); ctx.rotate(-rot);
-    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bake, (-EXT - bx) * k, (-EXT - bz) * k, N * RES * k, N * RES * k);
+    const m = 1 / k, side = TILE * m, q = dpr, span = half * (rot ? Math.abs(cr) + Math.abs(sr) : 1) * m, seen = [], step = STEP[range] || STEP[1500];
+    used++; busy = false;
+    const t0 = performance.now(), ci = bx / side, cj = bz / side, want = [];
+    for (let j = Math.floor((bz - span) / side); j <= (bz + span) / side; j++) for (let i = Math.floor((bx - span) / side); i <= (bx + span) / side; i++) want.push([i, j, (i + 0.5 - ci) ** 2 + (j + 0.5 - cj) ** 2]);
+    for (const [i, j] of want.sort((a, b) => a[2] - b[2])) {   // from the boat outwards
+      const key = q + '/' + range + '/' + i + '/' + j; let tl = tiles.get(key);
+      if (!tl) { if (performance.now() - t0 > BUDGET_MS) { busy = true; continue; } tiles.set(key, tl = drawTile(i, j, m, q, step)); }
+      tl.used = used; seen.push(tl); ctx.drawImage(tl.c, (i * side - bx) * k - 1 / q, (j * side - bz) * k - 1 / q, tl.c.width / q, tl.c.height / q);
+    }
+    if (tiles.size > KEEP) for (const [key, tl] of tiles) if (tl.used < used - 60 && tiles.size > KEEP / 2) tiles.delete(key);
 
     // grid
     const g = range <= 150 ? 20 : range <= 300 ? 50 : range <= 500 ? 100 : range <= 1500 ? 500 : 1000, R = rs * 1.5;
-    ctx.beginPath(); ctx.strokeStyle = 'rgba(50,80,110,.22)'; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.strokeStyle = 'rgba(50,80,110,.13)'; ctx.lineWidth = 0.7;
     for (let gx = Math.ceil((bx - R) / g) * g; gx <= bx + R; gx += g) { ctx.moveTo((gx - bx) * k, -R * k); ctx.lineTo((gx - bx) * k, R * k); }
     for (let gz = Math.ceil((bz - R) / g) * g; gz <= bz + R; gz += g) { ctx.moveTo(-R * k, (gz - bz) * k); ctx.lineTo(R * k, (gz - bz) * k); }
     ctx.stroke();
@@ -201,7 +245,7 @@ export function createMinimap(groundHeight, places = []) {
         const X = (p.x - bx) * k, Y = (p.z - bz) * k, sx = X * c + Y * q, sy = Y * c - X * q;
         if (Math.max(Math.abs(sx), Math.abs(sy)) > half) continue;
         tag(townNames, 0, [p.name], sx, sy, p.kind === 'sea' ? '#3f7fae' : p.kind === 'town' ? '#5b4a1c' : '#3a2f10',
-          (p.kind === 'sea' ? 'italic ' : '') + (p.kind === 'town' ? 8.5 : 10) * fs + 'px ' + MONO, 2.5);
+          (p.kind === 'sea' ? 'italic ' : '') + (p.kind === 'town' ? '600 ' + 9.5 * fs : '600 ' + 11 * fs) + 'px ' + SANS, 2.5);
       }
     }
 
@@ -224,16 +268,20 @@ export function createMinimap(groundHeight, places = []) {
       ctx.globalAlpha = 1;
     }
 
-    // soundings (upright text), only at the closer zooms
-    if (range <= 1500 && soundings.length) {
-      ctx.font = fSnd; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#5f7686';
-      const lim = rs * 1.45;
-      for (let i = 0; i < soundings.length; i++) {
-        const q = soundings[i], dx = q.x - bx, dz = q.z - bz;
-        if (dx > lim || dx < -lim || dz > lim || dz < -lim) continue;
-        const X = dx * k, Y = dz * k;
-        ctx.save(); ctx.translate(X, Y); ctx.rotate(rot); ctx.fillText(q.t, 0, 0); ctx.restore();
+    // soundings upright, contour depths along their line
+    if (range <= 1500) {
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      const c = Math.cos(rot), sn = Math.sin(rot), small = 7 * fs + 'px ' + SANS, off = 3.2 * fs, edge = half + 10;
+      const on = (o) => { const X = (o.x - bx) * k, Y = (o.z - bz) * k; return Math.abs(X * c + Y * sn) < edge && Math.abs(Y * c - X * sn) < edge; };
+      for (const tl of seen) {
+        ctx.fillStyle = '#33566e';
+        const s = tl.deep; if (s && on(s)) {
+          ctx.save(); ctx.translate((s.x - bx) * k, (s.z - bz) * k); ctx.rotate(rot); ctx.font = fSnd; ctx.fillText(s.t[0], 0, 0);
+          if (s.t[1]) { const w = ctx.measureText(s.t[0]).width / 2; ctx.font = small; ctx.fillText(s.t[1], w + off * 0.7, off); }
+          ctx.restore(); }
+        ctx.fillStyle = '#2f6f9f'; ctx.strokeStyle = 'rgba(235,246,253,.95)'; ctx.lineWidth = 3; ctx.font = small;
+        for (const o of tl.labels) { if (!on(o)) continue;
+          ctx.save(); ctx.translate((o.x - bx) * k, (o.z - bz) * k); const a = wrapPi(o.a - rot); ctx.rotate(rot + (Math.abs(a) > Math.PI / 2 ? a + Math.PI : a)); ctx.strokeText(o.t, 0, 0); ctx.fillText(o.t, 0, 0); ctx.restore(); }
       }
     }
     // wind barbs, one per ~55 px on a grid fixed to the water (they scroll with the chart)
@@ -457,8 +505,9 @@ export function createMinimap(groundHeight, places = []) {
     text(fmt(len), wpx / 2, -9, '#111');
     ctx.restore();
 
-    if (big) text('© OpenStreetMap contributors, EMODnet, Mapzen', S / 2, S - 4 * fs, '#555');
-    if (!baked) text('charting ' + Math.round(100 * rowC / N) + '%', S / 2, S - 12, '#555');
+    if (big) { ctx.font = 8 * fs + 'px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.fillStyle = '#555';
+      const c = '© OpenStreetMap contributors, EMODnet, Mapzen'; ctx.strokeText(c, S / 2, S - 2, S - 8); ctx.fillText(c, S / 2, S - 2, S - 8); }
+
   }
 
   // ---------------------------------------------------------------- public
@@ -466,7 +515,8 @@ export function createMinimap(groundHeight, places = []) {
   const api = {
     update(dt, s) {
       T += dt;
-      if (!baked) bakeStep();
+      if (bakeRow < N && mode) bakeSome(performance.now());
+      if ((bootZ += dt) > 1) { bootZ = 0; if (Math.abs(sharp() - dpr) > 0.01) resize(); }   // moved to another screen, or the page was scaled
       trailT += dt;
       if (trailT >= TRAIL_DT) { // ring buffer, sampled even while hidden
         trailT = 0;
@@ -475,7 +525,7 @@ export function createMinimap(groundHeight, places = []) {
       }
       if (!mode) return;
       acc += dt;
-      if (acc < FRAME_DT) return;
+      if (acc < FRAME_DT && !busy) return;
       acc = 0;
       draw(s);
     },

@@ -448,5 +448,6 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
     { x: 444.5, z: -349, label: 'Fl G 4s', kind: 'light', color: '#1fae46', next: false },
     { x: 395, z: -427, label: 'Marina', kind: 'light', color: '#4a7fd0', next: false },
   ];
-  return { update, marks, state, goTo, setFenders, cycle, throwLines, berths, group, fleet, seats: town.seats };
+  return { update, marks, state, goTo, setFenders, cycle, throwLines, berths, group, fleet, seats: town.seats, solid: obst.slice(0, nStatic),
+    houses: town.houses.map(({ f, w, d }) => [f.x - f.n[0] * d / 2, f.z - f.n[1] * d / 2, w / 2, d / 2, Math.atan2(f.T[1], f.T[0])]) };   // both for the chart
 }

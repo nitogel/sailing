@@ -398,7 +398,7 @@ export function createIslands(scene, mobile = false) {
   const steep = (x, z) => Math.hypot(groundHeight(x + 3, z) - groundHeight(x - 3, z), groundHeight(x, z + 3) - groundHeight(x, z - 3)) / 6;
 
   // towns first: trees keep clear of the houses
-  const taken = new Set(), key = (x, z) => Math.round(x / 9) + ',' + Math.round(z / 9), lamps = [], towers = [], houseGeo = houseGeometry();
+  const taken = new Set(), key = (x, z) => Math.round(x / 9) + ',' + Math.round(z / 9), lamps = [], towers = [], houses = [], houseGeo = houseGeometry();
   PLACES.forEach((p, pi) => {
     if (p.kind !== 'town') return;
     const rnd = mulberry(900 + pi), list = [], tower = { d: 1e9 };
@@ -411,6 +411,7 @@ export function createIslands(scene, mobile = false) {
       const big = p.n > 200 && r > p.r * 0.45 && rnd() < 0.35 ? 2.1 : 1;                                                 // blocks of flats behind the old town
       Q.setFromAxisAngle(UP, Math.atan2(-gx, -gz) + (rnd() - 0.5) * 0.3); S.set(0.85 + rnd() * 0.5, (0.8 + rnd() * 0.45) * big, 0.9 + rnd() * 0.3); P.set(x, h, z);
       list.push([M.compose(P, Q, S).clone(), C.setHSL(0.08 + rnd() * 0.05, 0.12 + rnd() * 0.25, 0.72 + rnd() * 0.25).clone()]);
+      houses.push([x, z, 4.5 * S.x, 3.5 * S.z, -2 * Math.atan2(Q.y, Q.w)]);   // for the chart
       const gl = Math.hypot(gx, gz) || 1; if (rnd() < 0.55) lamps.push(x - gx / gl * 5.2, h + 1.6 + (rnd() < 0.5 ? 2.7 : 0), z - gz / gl * 5.2);   // lit window or porch, on the side towards the sea
     }
     instanced(houseGeo, list, p.name); if (tower.at) towers.push([M.makeTranslation(...tower.at).clone(), C.set(1, 1, 1).clone()]);
@@ -615,5 +616,5 @@ export function createIslands(scene, mobile = false) {
 
   function update(t, camera) { foamUniforms.uTime.value = t; refresh(camera.position); grow(camera.position); }
 
-  return { group, groundHeight, collide, update, places: PLACES, setLight: (x) => { foamUniforms.uLight.value = x; lampMat.opacity = 1 - ss(0.1, 0.45, x); } };
+  return { group, groundHeight, collide, update, places: PLACES, houses, setLight: (x) => { foamUniforms.uLight.value = x; lampMat.opacity = 1 - ss(0.1, 0.45, x); } };
 }

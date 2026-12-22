@@ -109,6 +109,7 @@ boatSel.addEventListener('keydown', e => { e.preventDefault(); boatSel.blur(); }
 // ---- multiplayer (single-player still works when /ws is unreachable) ----
 let myName = ''; try { myName = localStorage.getItem('mp.name') || ''; } catch {}
 if (!myName) { myName = 'Sailor-' + (1000 + Math.floor(Math.random() * 9000)); try { localStorage.setItem('mp.name', myName); } catch {} }
+yacht.setName(myName);   // painted on her stern
 const net = createNet({ name: myName, boat: yacht.id });
 const remotes = createRemotes(scene, ocean, net); // builds hidden template boats now so the warm-up below compiles their shaders
 let wndDirty = false, wndT = 0, stT = 0;
@@ -145,7 +146,8 @@ function callRace() {
 const howto = createHowTo(), board = createLeaderboard($('rBoard'));
 $('rCall').onclick = e => { callRace(); e.currentTarget.blur(); }; $('rHow').onclick = e => { howto.open(); e.currentTarget.blur(); };
 let boardT = 0;
-const minimap = createMinimap(groundHeight, islands.places), compass = createCompass(), instruments = createInstruments(), radio = createRadio(), vhf = createVHF(); // vhf after radio: it docks under #radio
+const chartItems = { buildings: islands.houses, solid: [] };   // the marina adds hers below
+const minimap = createMinimap(groundHeight, islands.places, chartItems), compass = createCompass(), instruments = createInstruments(), radio = createRadio(), vhf = createVHF(); // vhf after radio: it docks under #radio
 const voice = createVoice({ net, camera, getPeerPos: id => remotes.pos(id), vhf }); // shout (3D, open mic) + VHF ch16 PTT
 const _vhfPlaces = islands.places.filter(p => p.kind !== 'sea').map(p => p.name), _vhfRace = { state: '', timeText: '', legText: '', nextType: '', ocs: false };
 const _vhf = { windDirFrom: 0, windSpeed: 0, bft: 0, bftName: '', heading: 0, speed: 0, vesselName: { endeavour: 'Endeavour', hanse460: 'Hanse 460' }[yacht.id] || 'Sloop', aground: false, race: _vhfRace, places: _vhfPlaces };
@@ -216,7 +218,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyH') horn.set(false); });
 addEventListener('blur', () => keys.clear());
 const down = (...c) => c.some(k => keys.has(k));
-const controls = { rudder: 0, sheet: 0.5, mainReef: 0, jibFurl: 0, jibCar: 0, spinnaker: false, engineOn: false, throttle: 0 };
+const controls = { rudder: 0, sheet: 0.5, mainReef: 0, jibFurl: 0, jibCar: 0, vang: 0.5, spinnaker: false, engineOn: false, throttle: 0 };
 // on-screen helm: sail buttons (left of the instruments) and engine lever (right); buttons reuse the keyboard actions
 const pressKey = code => { dispatchEvent(new KeyboardEvent('keydown', { code })); dispatchEvent(new KeyboardEvent('keyup', { code })); };
 const throttleUI = createThrottle(controls, () => pressKey('KeyI')), sailUI = createSailPanel(controls, pressKey);
@@ -241,6 +243,7 @@ for (const [k, name, label] of [['wind', 'wind sound', 'Wind'], ['water', 'water
 }
 
 const marina = createMarina({ scene, yacht, groundHeight, controls, pressKey, isMuted: () => mute.water, camera }); // before the shader warm-up
+chartItems.buildings.push(...marina.houses); chartItems.solid.push(...marina.solid);
 const anchor = createAnchor({ scene, yacht, groundHeight, controls, pressKey, leaveBerth: () => { if (marina.state.moored) marina.throwLines(); } });
 const harbour = createHarbour({ scene, ocean, camera, yacht, marina, wind, groundHeight, now: () => rig.now() });   // moored boats, people, gulls, flags, small craft
 
@@ -375,7 +378,9 @@ function frame(now) {
     ? clamp(controls.rudder + steer * 1.6 * dt, -1, 1)
     : window.tiltSteer != null ? clamp(window.tiltSteer, -1, 1)   // phone tilt (mobile.js) sets the helm directly; keys/buttons override
     : controls.rudder * Math.exp(-2.5 * dt); // spring back
-  controls.sheet = clamp(controls.sheet + ((down('KeyS', 'ArrowUp') ? 1 : 0) - (down('KeyW', 'ArrowDown') ? 1 : 0)) * 0.35 * dt, 0, 1);
+  const haul = (down('KeyW', 'ArrowDown') ? 1 : 0) - (down('KeyS', 'ArrowUp') ? 1 : 0);   // with Shift: the boom vang instead of the sheets
+  if (down('ShiftLeft', 'ShiftRight')) controls.vang = clamp(controls.vang + haul * 0.6 * dt, 0, 1);
+  else controls.sheet = clamp(controls.sheet - haul * 0.35 * dt, 0, 1);
   controls.jibFurl = clamp(controls.jibFurl + ((down('Digit3', 'Numpad3') ? 1 : 0) - (down('Digit2', 'Numpad2') ? 1 : 0)) * 0.25 * dt, 0, 1);
   controls.jibCar = clamp(controls.jibCar + ((down('KeyL') ? 1 : 0) - (down('KeyJ') ? 1 : 0)) * 0.6 * dt, -1, 1);
   controls.throttle = clamp(controls.throttle + ((down('KeyT') ? 1 : 0) - (down('KeyG') ? 1 : 0)) * 0.5 * dt, -0.6, 1);
@@ -500,7 +505,7 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
 // player name (shown above your boat to others)
 { const inp = $('mpName'); inp.value = myName;
   for (const ev of ['keydown', 'keyup']) inp.addEventListener(ev, e => { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') inp.blur(); });
-  inp.addEventListener('change', () => { myName = inp.value.trim().slice(0, 20) || myName; inp.value = myName; try { localStorage.setItem('mp.name', myName); } catch {} net.setName(myName); }); }
+  inp.addEventListener('change', () => { myName = inp.value.trim().slice(0, 20) || myName; inp.value = myName; try { localStorage.setItem('mp.name', myName); } catch {} net.setName(myName); yacht.setName(myName); }); }
 
 // start screen: pick a yacht + name over the live scene. Skipped when the URL already names a boat (in-game switch reloads with ?boat=).
 {
@@ -542,7 +547,7 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
     myName = nameIn.value.trim().slice(0, 20) || myName;
     try { localStorage.setItem('mp.name', myName); } catch {}
     if (pick !== yacht.id) { setBoat(pick); return; }
-    $('mpName').value = myName; net.setName(myName);
+    $('mpName').value = myName; net.setName(myName); yacht.setName(myName);
     open = false; el.classList.add('hide');
     windSound.start(); waterSound.start(); dolphins.start(); rigSound.start(windSound.ctx);   // the click is a user gesture: start the audio now
   };

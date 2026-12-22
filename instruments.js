@@ -186,7 +186,7 @@ const PAGES = [
     const reef = ['Full', 'Reef 1', 'Reef 2', 'Down'][Math.max(0, Math.min(3, Math.round(T.mainReef)))] ?? '—';
     const sp = !ok(T.spin) ? '—' : T.spin < 0.005 ? 'down' : T.spin < 0.995 ? 'hoist' : T.spinCollapsed > 0.5 ? 'collapse' : 'drawing';
     const row = (y, k, v, col = C.fg) => { small(g, k, 8, y, C.dim); small(g, v, W - 8, y, col, 'right', 12); };
-    row(24, 'MAIN', ok(T.mainReef) ? reef : '—'); const jc = T.jibCar, car = !ok(jc) ? '' : Math.abs(jc) < 0.05 ? ' car mid' : ' car ' + (jc < 0 ? 'F' : 'A') + Math.round(Math.abs(jc) * 5);
+    row(24, 'MAIN', ok(T.mainReef) ? reef + (ok(T.vang) ? ' vang ' + Math.round(T.vang * 100) + '%' : '') : '—'); const jc = T.jibCar, car = !ok(jc) ? '' : Math.abs(jc) < 0.05 ? ' car mid' : ' car ' + (jc < 0 ? 'F' : 'A') + Math.round(Math.abs(jc) * 5);
     row(41, 'JIB', ok(T.jibFurl) ? Math.round(T.jibFurl * 100) + '%' + car : '—');
     row(58, 'SPIN', sp, sp === 'collapse' ? C.am : C.fg);
     row(77, 'ENGINE', e.on == null ? '—' : !e.on ? 'OFF' : !e.running ? 'STARTING' : Math.round(e.rpm / 10) * 10 + ' rpm', e.on ? C.gr : C.fg);

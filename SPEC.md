@@ -98,3 +98,8 @@ Physics (rigid body, semi-implicit Euler, substep to dt<=1/120):
 - HUD (top-left, monospace, semi-transparent): boat speed (kn), heading (°), heel (°), TWS/TWA, AWS/AWA, sheet %, rudder. Small compass/wind arrow widget (SVG or canvas) showing true + apparent wind relative to the bow. Controls help bottom-left.
 - Wind telltale: masthead arrow (Windex) on yacht driven by apparent wind is a nice touch, and wind streak particles drifting with true wind near camera.
 - Loop: `dt = min(clock.getDelta(), 0.05)`; wind.update → ocean.setWind(wind.speed, wind.dir) → ocean.update → yacht.update → camera → render.
+
+## Chart, vang, name
+- `minimap.js` draws the chart in 64 px tiles at the screen's own sharpness, afresh for each zoom step: `chartPixel` turns a height and its slope into depth colours, contours and the coast line, so edges stay one pixel wide at any zoom. At most ~4 ms of tiles per frame, over a coarse picture of the whole area. Houses, quays and pontoons come from `islands.houses`, `marina.houses`, `marina.solid`.
+- `controls.vang`: 0 eased .. 1 hard, 0.5 neutral (`Shift` + `W` / `S`, or the VANG button). Eased, the boom lifts and the leech opens; hard, the leech closes. It works once the sheet is out. The boom moves only with the wind and the player's sheet and vang: the crew tends the jib alone.
+- The transom carries the player's name (`nameMaterial` in `yacht.js`, `yacht.setName`), on other players' boats too.

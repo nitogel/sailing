@@ -48,13 +48,13 @@ export function createThrottle(controls, togglePower) {
   };
 }
 
-// Sail buttons next to the throttle: main reef (cycles full / reef 1 / reef 2 / down), jib out/furl, spinnaker, stow all.
+// Sail buttons next to the throttle: main reef (cycles full / reef 1 / reef 2 / down), jib out/furl, boom vang, spinnaker, stow all.
 // createSailPanel(controls, key) -> { update(T) }; key(code) fires the same action as the keyboard shortcut.
 export function createSailPanel(controls, key) {
   const st = document.createElement('style');
   st.textContent = `#sailp{pointer-events:auto;width:132px;height:${H}px;border-radius:var(--r);background:var(--metal);border:1px solid var(--line);
     display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:7px;box-sizing:border-box;user-select:none}
-  #sailp button{border-radius:6px;border:1px solid #39424c;background:#151a1f;color:var(--dim);font:600 9px/1.25 system-ui,sans-serif;cursor:pointer;padding:2px}
+  #sailp button{border-radius:6px;border:1px solid #39424c;background:#151a1f;color:var(--dim);font:600 9px/1.25 system-ui,sans-serif;cursor:pointer;padding:0 2px}#sailp button:last-child{grid-column:1/-1}
   #sailp button b{display:block;font-size:11px;color:#cfd6dd}#sailp button.on{border-color:var(--acc)}#sailp button.on b{color:var(--acc)}#sailp button.mid b{color:#fd6}`;
   document.head.appendChild(st);
   const el = document.createElement('div'); el.id = 'sailp';
@@ -62,6 +62,7 @@ export function createSailPanel(controls, key) {
     b.addEventListener('pointerdown', e => e.stopPropagation()); b.addEventListener('click', () => { fn(); b.blur(); }); el.appendChild(b); return b; };
   const main = mk('MAIN', 'Mainsail: full / reef 1 / reef 2 / down (key 1)', () => key('Digit1'));
   const jib = mk('JIB', 'Jib: unfurl / furl (hold 2 / 3 for partial)', () => { controls.jibFurl = controls.jibFurl < 0.5 ? 1 : 0; });
+  const van = mk('VANG', 'Boom vang: eased / half / hard (Shift + W / S for anything between)', () => { controls.vang = controls.vang < 0.25 ? 0.5 : controls.vang < 0.75 ? 1 : 0; });
   const spi = mk('SPINNAKER', 'Spinnaker: hoist / douse (key P)', () => key('KeyP'));
   const stow = mk('ALL SAILS', 'Stow all sails / set them again (key 0)', () => key('Digit0'));
   el.style.order = '-1';                                  // left end of the instrument row
@@ -72,11 +73,12 @@ export function createSailPanel(controls, key) {
     update(T) {
       const r = Math.round(T.mainReef ?? controls.mainReef), f = T.jibFurl ?? controls.jibFurl, sp = T.spin ?? 0, all = r >= 3 && f > 0.95 && sp < 0.01;
       const mt = ['FULL', 'REEF 1', 'REEF 2', 'DOWN'][r] || '—', jt = f < 0.02 ? 'OUT' : f > 0.98 ? 'FURLED' : Math.round((1 - f) * 100) + '%';
-      const stx = sp > 0.99 ? 'UP' : sp < 0.01 ? 'DOWN' : controls.spinnaker ? 'HOISTING' : 'DOUSING', s = mt + jt + stx + all;
+      const stx = sp > 0.99 ? 'UP' : sp < 0.01 ? 'DOWN' : controls.spinnaker ? 'HOISTING' : 'DOUSING', vt = controls.vang < 0.02 ? 'EASED' : controls.vang > 0.98 ? 'HARD' : Math.round(controls.vang * 100) + '%', s = mt + jt + stx + all + vt;
       if (s === last) return; last = s;
       set(main, mt, r === 0 ? 'on' : r < 3 ? 'mid' : '');
       set(jib, jt, f < 0.02 ? 'on' : f > 0.98 ? '' : 'mid');
       set(spi, stx, sp > 0.99 ? 'on' : sp < 0.01 ? '' : 'mid');
+      set(van, vt, controls.vang > 0.98 ? 'on' : controls.vang < 0.02 ? '' : 'mid');
       set(stow, all ? 'SET SAILS' : 'STOW', '');
     },
   };

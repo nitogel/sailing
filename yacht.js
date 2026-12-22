@@ -214,6 +214,7 @@ export const _C = C;   // debug/tuning handle
 const Y = new THREE.Vector3(0, 1, 0), _sp = new THREE.Vector3();
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const MAIN_TWIST = 0.32;  // main twist with the vang at half
 const JIB_TWIST = 0.4;   // jib twist with the car mid-track
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -573,6 +574,17 @@ function screenTexture() {
 }
 
 // Builds hull, deck, cockpit, coachroof, appendages and deck hardware into G. Returns the rudder pivot group.
+// the yacht's name in paint (gilt on Endeavour) for a plane 8 times as wide as it is high; userData.set(text) repaints it
+export function nameMaterial(gilt, text) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), t = new THREE.CanvasTexture(c); c.width = 1024; c.height = 128; t.anisotropy = 8;
+  const m = new THREE.MeshStandardMaterial({ color: gilt ? 0xd9b45a : 0x1b2c47, alphaMap: t, transparent: true, roughness: 0.4, metalness: gilt ? 0.7 : 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  m.userData.set = (txt) => {
+    const font = (px) => { g.font = `600 ${px}px ${gilt ? 'Georgia, serif' : '"Avenir Next", "Helvetica Neue", sans-serif'}`; if ('letterSpacing' in g) g.letterSpacing = px * 0.12 + 'px'; };
+    g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 128); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    font(92); font(Math.min(92, 92 * 980 / g.measureText(txt).width)); g.fillText(txt, 512, 68); t.needsUpdate = true;   // long names in smaller letters
+  };
+  m.userData.set(text); return m;
+}
 function buildBoat(G, M) {
   const DS = THREE.DoubleSide, V3 = THREE.Vector3, NS = VH.ns, R = VH.R, W = 2 * R + 1;
   const phys = (c, o) => new THREE.MeshPhysicalMaterial({ color: c, ...o });
@@ -868,9 +880,8 @@ function buildBoat(G, M) {
       put(mat, grid(18, 2, (u, v) => { const t = u * 2 - 1, c = (h + g) / ((z1 - z0) / 2), e = Math.sqrt(Math.max(0, 1 - Math.max(0, (Math.abs(t) - 1 + c) / c) ** 2)), z = (z0 + z1) / 2 + t * ((z1 - z0) / 2 + g); return skin(sx, z, vYd(sOfZ(z)) - d + (v * 2 - 1) * (h + g) * e, off); }));
     if (!END) for (const sx of [-1, 1]) tube(M.ss, Array.from({ length: 41 }, (_, i) => { const z = vz(0.02 + 0.975 * i / 40); return skin(sx, z, vYd(sOfZ(z)) - 0.035, 0.004); }), 0.014 * k, 6);
     // name on the transom, outlets
-    if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 92px ${END ? 'Georgia, serif' : '"Avenir Next", "Helvetica Neue", sans-serif'}`; if ('letterSpacing' in g) g.letterSpacing = '14px'; g.fillText(C.look.name, 512, 68);
-      const t = new THREE.CanvasTexture(c); t.anisotropy = 8; M.name = new THREE.MeshStandardMaterial({ color: END ? 0xd9b45a : 0x1b2c47, alphaMap: t, transparent: true, roughness: 0.4, metalness: END ? 0.7 : 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-      const yb = vYb(1), yd = vYd(1), y = yd - (END ? 0.5 : 0.2 * k), w = Math.min(1.75 * K ** 0.6, vB(1) * 1.5); put(M.name, new THREE.PlaneGeometry(w, w / 8), T(0, y, hz(1, y, yb, yd) + 0.02, -Math.atan(VH.tr / (yd - yb)))); }
+    if (typeof document !== 'undefined') { M.name = nameMaterial(END, C.look.name);
+      const yb = vYb(1), yd = vYd(1), y = END ? (yb + yd) / 2 : yd - 0.2 * k, w = Math.min(1.75 * K ** 0.6, vB(1) * 1.5, (yd - yb) * 8); put(M.name, new THREE.PlaneGeometry(w, w / 8), T(0, y, hz(1, y, yb, yd) + 0.02, -Math.atan(VH.tr / (yd - yb)))); }
     cy(M.ss, 0.045 * k, 0.045 * k, 0.05, vB(1) * 0.55, C.engine.exh[0] + 0.02, vz(1) + VH.tr * 0.7 + 0.01, Math.PI / 2, 0, 0, 14); cy(M.blk, 0.033 * k, 0.033 * k, 0.055, vB(1) * 0.55, C.engine.exh[0] + 0.02, vz(1) + VH.tr * 0.7 + 0.012, Math.PI / 2, 0, 0, 14);
 
     // cockpit: cushions on the benches, back pads, table
@@ -1106,7 +1117,7 @@ export class Yacht {
       spin: { theta: 0, alpha: 0, flap: 0, trim: 0, side: 1, lim: 0.1, e: 1, vel: 0, snap: true },   // e = drawing effectiveness 0..1
     };
     this.scene = scene;
-    this.reefM = 0; this.jibF = 0; this.spinF = 0; this.jibCar = 0;           // animated main reef level 0..3 and jib furl 0..1
+    this.reefM = 0; this.jibF = 0; this.spinF = 0; this.jibCar = 0; this.vang = 0.5; this.vangOpen = 0;           // animated main reef level 0..3 and jib furl 0..1
     this.mainFrac = 1; this.mainH = 1;       // main area fraction / height fraction
     this.eng = { on: false, start: 0, running: false, thr: 0, rpm: 0, ang: 0 };
     this._thr = 0; this._running = false; this._puffAcc = 0;
@@ -1170,6 +1181,11 @@ export class Yacht {
     // jib sheet car: -1 forward (sheet pulls down -> tight leech, little twist), +1 aft (sheet pulls back -> open, twisted head)
     this.jibCar += clamp(clamp(controls.jibCar || 0, -1, 1) - this.jibCar, -dt * 0.8, dt * 0.8);
     this.jibMesh.twist = JIB_TWIST * (1 + 0.85 * this.jibCar);
+    // boom vang: 0 eased .. 1 hard, 0.5 neutral. It holds the boom down once the sheet is out (sheeted in, the sheet does that):
+    // eased, the boom lifts and the leech twists open (less power aloft); hard, the leech closes (more power, stalls sooner)
+    this.vang += clamp(clamp(controls.vang ?? 0.5, 0, 1) - this.vang, -dt * 0.8, dt * 0.8);
+    this.vangOpen = (1 - 2 * this.vang) * smooth(0.08, 0.4, clamp(controls.sheet ?? 0.5, 0, 1));
+    this.mainMesh.twist = MAIN_TWIST * (1 + 0.8 * this.vangOpen);
     this.spinF += clamp((controls.spinnaker ? 1 : 0) - this.spinF, -dt / C.spin.douse, dt / C.spin.hoist);
     { const a = C.reef.area, i = Math.min(2, Math.floor(this.reefM)); this.mainFrac = a[i] + (a[i + 1] - a[i]) * (this.reefM - i); this.mainH = Math.sqrt(this.mainFrac); }
     // engine: ignition, starter delay, throttle, rpm
@@ -1245,7 +1261,7 @@ export class Yacht {
     const sl = this.sails[key], w = this.w, com = this.com;
     let mx, my, mz;
     // reefed main: head comes down, CE drops; furled jib: clew rolls toward the luff, CE moves forward
-    if (key === 'main') { mx = S.ceBoom * Math.sin(sl.theta); my = C.rig.boomY + (S.ceY - C.rig.boomY) * this.mainH; mz = C.mastZ + S.ceBoom * Math.cos(sl.theta); }
+    if (key === 'main') { mx = S.ceBoom * Math.sin(sl.theta); my = C.rig.boomY + (S.ceY - C.rig.boomY) * this.mainH * (1 - 0.06 * this.vangOpen); mz = C.mastZ + S.ceBoom * Math.cos(sl.theta); }
     else { mx = 0; my = S.ceY * (1 - 0.08 * this.jibCar); mz = C.reef.jibLuffZ + (S.ceZ - C.reef.jibLuffZ) * (1 - this.jibF); }
     const rx = mx - com.x, ry = my - com.y, rz = mz - com.z;
     // apparent wind at CE in body frame (mast axis component ignored)
@@ -1256,16 +1272,14 @@ export class Yacht {
     const sp = Math.sqrt(sp2), fx = wx / sp, fz = wz / sp;
     const phi = Math.atan2(fx, fz);
     // wind load stretches a hard-in sheet and twists the leech open, so the sail spills instead of pinning the boat stalled on her side
-    const give = Math.min(C.sailGiveMax, C.sailGive * 0.5 * C.rhoA * sp2) * (1 - sheet) ** 2
-      + C.slideEase * Math.min(1, sp2 / 200) * smooth(0.25, 0.6, Math.atan2(Math.abs(wl_vL.x), Math.abs(wl_vL.z))) * smooth(0.3, 0.8, Math.abs(wl_vL.x))   // keel stalled, sliding sideways: eased until she gathers way
-      + clamp((Math.abs(this.heel) - C.dumpHeel) * C.dumpGain, 0, 45);   // knocked down: the crew lets the sheets run until she is back up
+    // The main is the player's alone: her boom moves with the wind and the player's sheet, nothing else. The crew only tends the jib.
+    const give = Math.min(C.sailGiveMax, C.sailGive * 0.5 * C.rhoA * sp2) * (1 - sheet) ** 2 + (key === 'main' ? 0
+      : C.slideEase * Math.min(1, sp2 / 200) * smooth(0.25, 0.6, Math.atan2(Math.abs(wl_vL.x), Math.abs(wl_vL.z))) * smooth(0.3, 0.8, Math.abs(wl_vL.x))   // keel stalled, sliding sideways: eased until she gathers way
+      + clamp((Math.abs(this.heel) - C.dumpHeel) * C.dumpGain, 0, 45));   // knocked down: the crew lets the sheet run until she is back up
     let lim = (S.limBase + sheet * S.limRange + give) * Math.PI / 180;
-    // too slow for the rudder and the helm hard over: the crew turns her with the sails. Heading up = main in, jib let fly; bearing away = main let fly, jib stays in
+    // too slow for the rudder and the helm hard over: the crew helps her head up by letting the jib fly
     const slow = 1 - smooth(1, 1.8, -wl_vL.z), assist = slow * smooth(0.2, 0.5, Math.abs(this.rudderAngle));
-    if (assist) {
-      const up = this.rudderAngle * phi < 0, want = key === 'main' ? (up ? Math.min(lim, 0.14) : 1.3) : (up ? 1.1 : lim);
-      lim += (want - lim) * assist;
-    }
+    if (assist && key === 'jib' && this.rudderAngle * phi < 0) lim += (1.1 - lim) * assist;
     if (key === 'main') lim = Math.min(lim, SHR.boom(1 - this.mainFrac));
     sl.lim = lim;
     // boom/sheet kinematics: sail weathervanes to leeward, limited by the sheet
@@ -1286,8 +1300,8 @@ export class Yacht {
     sl.theta += clamp(target - sl.theta, -dmax, dmax);
     const alpha = wrapPi(sl.theta - phi);
     sl.alpha = alpha;
-    // twist changes the mean angle of attack over the height: car aft depowers (and luffs aloft), forward powers up (and stalls sooner)
-    const ae = key === 'jib' ? Math.sign(alpha) * Math.max(0, Math.abs(alpha) - 0.08 * this.jibCar) : alpha;
+    // twist changes the mean angle of attack over the height: car aft or vang eased depowers (and luffs aloft), car forward or vang hard powers up (and stalls sooner)
+    const ae = Math.sign(alpha) * Math.max(0, Math.abs(alpha) - 0.08 * (key === 'jib' ? this.jibCar : this.vangOpen));
     const [cl, cd] = coef(ae, C.sailSlope, C.sailStall, C.sailClPost, C.sailCd0, S.AR, C.sailCdPlate);
     const q = 0.5 * C.rhoA * sp2 * S.area * (key === 'main' ? this.mainFrac : 1 - this.jibF);
     this._addL(q * (-cl * fz + cd * fx), 0, q * (cl * fx + cd * fz), rx, ry, rz);
@@ -1444,7 +1458,7 @@ export class Yacht {
     T.luff = Math.max(this.sails.main.flap, this.sails.jib.flap);
     T.rudder = this.rudderAngle; T.sheet = this.sheet;
     T.spin = this.spinF; T.spinCollapsed = this.spinF > 0.005 ? this.sails.spin.flap : 0;
-    T.mainReef = this.reefM; T.mainFrac = this.mainFrac; T.jibFurl = this.jibF; T.jibCar = this.jibCar;
+    T.mainReef = this.reefM; T.mainFrac = this.mainFrac; T.jibFurl = this.jibF; T.jibCar = this.jibCar; T.vang = this.vang;
     T.engineOn = this.eng.on; T.engineRunning = this.eng.running; T.rpm = this.eng.rpm; T.throttle = this.eng.thr;
   }
 
@@ -1457,7 +1471,7 @@ export class Yacht {
       const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
     };
 
-    this.rudderPivot = buildBoat(G, M); this.wheels = this.rudderPivot.userData.wheels; this.rudderPivots = this.rudderPivot.userData.rudders;
+    this.rudderPivot = buildBoat(G, M); this.setName = (n) => M.name.userData.set(n); this.wheels = this.rudderPivot.userData.wheels; this.rudderPivots = this.rudderPivot.userData.rudders;
     // mast, boom, rigging
     const RG = C.rig, mz = C.mastZ, mTop = RG.mastTop, [sp0, sp1] = RG.spr;
     const oval = (g, a, b) => g.scale(a, 1, b), rk = RG.k, dl = Math.sqrt(C.dims.loa / 10);
@@ -1526,7 +1540,7 @@ export class Yacht {
     this.mainMesh.luff = (v, o) => o.set(0, RG.mainLuff0 + v * RG.mainLuffH * this.mainH, mz);
     this.mainMesh.chord = (v) => { const w = 1 - this.mainH + v * this.mainH; return Lb * (1 - w) + RG.roach * Math.sin(Math.PI * w) * (1 - w * 0.5) * 0.9; };
     this.mainMesh.hm = (v) => (1 - this.mainH + v * this.mainH) * RG.mainLuffH;   // cloth height from the sail's own foot (reef-invariant)
-    this.mainMesh.camber = 0.13; this.mainMesh.twist = 0.32; this.mainMesh.d = { ...SAIL_REST, x: 0.5, vx: 0, slow: 0.5, lift: 0, tw: 1 };
+    this.mainMesh.camber = 0.13; this.mainMesh.twist = MAIN_TWIST; this.mainMesh.d = { ...SAIL_REST, x: 0.5, vx: 0, slow: 0.5, lift: 0, tw: 1 };
     this.jibMesh = mk(12, 20, dacron(Math.hypot(RG.jdy, RG.jdz), 0));
     this.jibMesh.luff = (v, o) => o.set(0, RG.jy0 + v * RG.jdy, RG.jz0 + v * RG.jdz);
     this.jibMesh.chord = (v) => (RG.jfoot * (1 - v) + RG.jroach * Math.sin(Math.PI * v)) * (1 - this.jibF);   // furling shrinks the chord toward the luff
@@ -1729,7 +1743,7 @@ export class Yacht {
     d.flap = flap; d.ph += dt * (5 + 0.8 * aws) / Math.sqrt(k); d.flut = clamp(aws / 9, 0, 1.5) * (1 - flap);
     d.depth = 0.55 + 0.45 * Math.min(1, x) + 0.16 * gust; d.e = 0.76 + 0.2 * x + 0.12 * gust;
     d.tw = 1 + 0.8 * gust + 0.25 * Math.max(0, x - 0.6);
-    d.lift = 0.012 * x + 0.03 * gust + flap * Math.min(1, aws / 8) * 0.012 * Math.sin(d.ph * 0.6);
+    d.lift = 0.05 * this.vangOpen + 0.012 * x + 0.03 * gust + flap * Math.min(1, aws / 8) * 0.012 * Math.sin(d.ph * 0.6);
     const u = sm.mesh.material.userData.sail;
     u.uCr.value.set(clamp((0.2 + 0.8 * hard) * x * (1 + 0.6 * gust), 0, 1.5), clamp((1 - hard) * 0.8 + 0.5 * slack, 0, 1), slack, sm.hm(0));
     u.uFl.value.set(flap, d.ph);

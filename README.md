@@ -19,7 +19,7 @@ A 3D sailing simulator that runs in the browser. Trim the sails, race other peop
 - **Crew:** people aboard steer, trim, cross the boat on a tack and duck under the boom.
 - **Hvar harbour:** people on the promenade, gulls, and small boats that come and go and keep clear of you.
 - **Photo mode:** move the camera freely and save a picture.
-- **Around you:** day and night, a lighthouse, navigation lights, a chart, dolphins and a car radio with Ukrainian stations.
+- **Around you:** day and night, a lighthouse, navigation lights, a detailed sea chart that stays sharp at every zoom, dolphins and a car radio with Ukrainian stations.
 
 ## Controls
 
@@ -27,6 +27,7 @@ A 3D sailing simulator that runs in the browser. Trim the sails, race other peop
 |---|---|
 | `A` / `D` or `←` / `→` | Rudder |
 | `W` / `S` | Sheet in / out |
+| `Shift` + `W` / `S` | Boom vang harder / easier |
 | `1` | Reef the main |
 | hold `2` / `3` | Jib out / furl |
 | `P` | Spinnaker |

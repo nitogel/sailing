@@ -4,7 +4,7 @@
 // Rig numbers below are copied from yacht.js C0 (sloop) / ENDEAVOUR (keep in sync if the boats change); paint colours come from yacht.js LOOKS.
 // Per boat: ~14 draw calls (hull x5 materials, trim, dark, foil, mast+rig, boom, 3 sails, label). Only the sail grids are per-peer.
 import * as THREE from 'three';
-import { sailCloth, sailOff, SAIL_REST, teakTexture, mergeGeos, LOOKS } from './yacht.js';
+import { nameMaterial, sailCloth, sailOff, SAIL_REST, teakTexture, mergeGeos, LOOKS } from './yacht.js';
 import { createNavLights } from './navlights.js';
 import { crewStatic } from './crew.js';
 
@@ -83,7 +83,7 @@ function hullGeometry(D) {
   // transom: duplicated end ring + centre fan
   const tr = pos.length / 3, base = NS * W;
   for (let p = 0; p < W; p++) pos.push(pos[(base + p) * 3], pos[(base + p) * 3 + 1], pos[(base + p) * 3 + 2]);
-  { const [, yd, yb] = prof(1); pos.push(0, (yd + yb) / 2, D.z1); const ci = pos.length / 3 - 1; for (let p = 0; p < W - 1; p++) zones[2].push(ci, tr + p, tr + p + 1); }
+  { const [, yd, yb] = prof(1); pos.push(0, (yd + yb) / 2, D.z1); const ci = pos.length / 3 - 1; for (let p = 0; p < W; p++) zones[2].push(ci, tr + p, tr + (p + 1) % W); }   // the last one closes it along the deck edge
   // deck: 5 columns (-1 -.6 0 .6 1), slight crown; cockpit well cut between u = -.6 .. .6
   const U = [-1, -0.6, 0, 0.6, 1], iA = Math.round((D.cp[0] - D.z0) / dz * NS), iB = Math.round((D.cp[1] - D.z0) / dz * NS), ds = pos.length / 3;
   const top = (i, u) => { const s = i / NS, [B, yd] = prof(s); return [u * B, yd + D.crownK * B * (1 - u * u), D.z0 + s * dz]; };
@@ -269,12 +269,12 @@ function shape(m, nu, nv, luff, chord, hm, theta, alpha, flap, t, phase, P, rise
 }
 
 function labelSprite(text) {
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 40;
+  const cv = document.createElement('canvas'); cv.width = 320; cv.height = 40;   // 20 letters
   const c = cv.getContext('2d'); c.font = '600 22px ui-monospace, Menlo, Consolas, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.lineWidth = 4; c.strokeStyle = 'rgba(8,16,28,.8)'; c.strokeText(text, 128, 21); c.fillStyle = '#fff'; c.fillText(text, 128, 21);
+  c.lineWidth = 4; c.strokeStyle = 'rgba(8,16,28,.8)'; c.strokeText(text, 160, 21); c.fillStyle = '#fff'; c.fillText(text, 160, 21);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, sizeAttenuation: false, depthWrite: false, transparent: true, fog: false }));
-  sp.scale.set(0.03 * 6.4, 0.03, 1); sp.center.set(0.5, 0); sp.renderOrder = 10; return sp;
+  sp.scale.set(0.03 * 8, 0.03, 1); sp.center.set(0.5, 0); sp.renderOrder = 10; return sp;
 }
 
 function buildBoat(id, name) {
@@ -291,7 +291,9 @@ function buildBoat(id, name) {
   const crew = new THREE.Mesh(T.crewGeo ||= T.crew(), crewMat.clone()); crew.userData.thinWater = false; root.add(crew);
   const prof = profile(D), sOf = (z) => clamp((z - D.z0) / (D.z1 - D.z0), 0, 1);   // nav lights (masthead steaming light needs engine state, which isn't in net state: skipped)
   const nav = createNavLights({ id, bowZ: D.z0, sternZ: D.z1, beam: (z) => prof(sOf(z))[0], sheerY: (z) => prof(sOf(z))[1] + D.rail }); root.add(nav.group);
-  root.userData = { T, nav, label, crew, boom: pivot, main, jib, spin, stay, P, name };
+  const [tb, ty] = prof(1), nw = Math.min(1.75 * (D.loa / 10) ** 0.6, tb * 1.5), stern = new THREE.Mesh(new THREE.PlaneGeometry(nw, nw / 8), nameMaterial(id === 'endeavour', name));   // the player's name on the transom
+  stern.position.set(0, ty - (id === 'endeavour' ? 0.35 : 0.2 * D.k), D.z1 + 0.02); stern.layers.set(3); root.add(stern);
+  root.userData = { T, nav, label, stern, crew, boom: pivot, main, jib, spin, stay, P, name };
   return root;
 }
 function poseSails(r, s, t) {
@@ -334,7 +336,8 @@ export function createRemotes(scene, ocean, net) {
     const b = boats.get(id); if (!b) return;
     scene.remove(b.root);
     const u = b.root.userData; u.label.material.map.dispose(); u.label.material.dispose();
-    for (const m of [u.main, u.jib, u.spin, u.stay]) m?.geometry.dispose();
+    u.stern.material.alphaMap.dispose(); u.stern.material.dispose();
+    for (const m of [u.main, u.jib, u.spin, u.stay, u.stern]) m?.geometry.dispose();
     u.nav.dispose(); u.crew.material.dispose();
     boats.delete(id);
   }
@@ -345,8 +348,8 @@ export function createRemotes(scene, ocean, net) {
     for (const id of [...boats.keys()]) if (!net.peers.has(id)) remove(id);
     for (const [id, p] of net.peers) {
       let b = boats.get(id) || add(p);
-      if (p.name !== b.name) { // renamed: rebuild the label only
-        const u = b.root.userData; b.root.remove(u.label); u.label.material.map.dispose(); u.label.material.dispose();
+      if (p.name !== b.name) { // renamed: rebuild the label, repaint the transom
+        const u = b.root.userData; u.stern.material.userData.set(p.name); b.root.remove(u.label); u.label.material.map.dispose(); u.label.material.dispose();
         u.label = labelSprite(p.name); u.label.position.set(0, u.T.D.label, 0); b.root.add(u.label); b.name = p.name;
       }
       if (p.s && p.ts !== b.lastTs) { b.lastTs = p.ts; b.buf.push({ t: p.ts, s: p.s }); if (b.buf.length > 20) b.buf.shift(); }
