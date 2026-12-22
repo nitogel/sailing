@@ -12,13 +12,15 @@ const STATE_KEYS = { x: 1e6, z: 1e6, h: 100, hl: 10, p: 10, v: 100, mt: 10, mf: 
 // ---- shared race (single global race; server is the authority for the lifecycle) ----
 const RACE_T = { countdown: 180, tail: 600, max: 2700, results: 120 };       // s: warning->start, after first finish, after start, results shown
 const RACE_MIN_FINISH = 20000;                                               // ms: no 2-lap course is sailed faster
-const TOP_SPEED = 15, NEAR = 200, LAG_MS = 2000;                               // m/s no boat reaches; m from a mark that still counts as there; clock tolerance
+// m/s no boat reaches; m from a mark / past the line that still counts as there (the game rounds within 60 m, a repeated report comes <= 5 s later); clock tolerance.
+// The allowances of two neighbouring marks must not overlap on the shortest course (s = 0.3, 240 m legs), or a parked boat could claim both: see worker.test.mjs
+const TOP_SPEED = 15, NEAR = 120, NEAR_LINE = 80, LAG_MS = 2000;
 // Could a boat last seen at s have completed leg `done` (0 start, odd = windward mark, even = gate, last = finish) `ms` after the start?
 export function plausible(course, done, ms, s) {
   if (!s || ms < done * (700 * course.s / TOP_SPEED) * 1000) return false;
   const c = layoutCourse(course.bx, course.bz, course.d, course.s, course.rot * Math.PI / 180), line = done === 0 || done === 2 * course.laps;
   const [x, z] = line ? [c.cx, c.cz] : done % 2 ? [c.wind.x, c.wind.z] : [(c.g1.x + c.g2.x) / 2, (c.g1.z + c.g2.z) / 2];
-  return Math.hypot(s.x - x, s.z - z) <= NEAR + (line ? c.half : 0);
+  return Math.hypot(s.x - x, s.z - z) <= (line ? c.half + NEAR_LINE : done % 2 ? NEAR : NEAR + 30 * course.s);   // the gate is two buoys, 30 * s either side
 }
 export function ipKey(ip) { // one household = one IPv4 address or one IPv6 /64
   if (!ip || !ip.includes(':')) return ip || 'local';

@@ -1,6 +1,6 @@
 // Server rules: honest races count, faked ones do not, and idle sockets cannot lock players out.
 import assert from 'node:assert/strict';
-import { Session, ipKey } from './worker.js';
+import { Session, ipKey, plausible } from './worker.js';
 import { layoutCourse } from './course.js';
 let now = 1e12; Date.now = () => now;
 class Sock { constructor() { this.out = []; } send(d) { if (typeof d === 'string') this.out.push(JSON.parse(d)); } serializeAttachment(a) { this.att = structuredClone(a); } deserializeAttachment() { return this.att; } close(c, r) { this.closed = [c, r]; } }
@@ -36,6 +36,12 @@ const fin = (S, w, ms) => say(S, w, { t: 'race', op: 'finish', ms });
 { // teleports round the course faster than any boat
   const { S, w, e } = await start();
   now += 1000; at(S, w, L); leg(S, w, 1); now += 1000; at(S, w, W); leg(S, w, 2); assert.equal(e().l, 1);
+}
+for (const s of [.3, .4, 1]) { // a parked boat can never be at two neighbouring marks; one rounding at 60 m and reporting 5 s late at 9 m/s always counts
+  const k = { ...course, s }, q = layoutCourse(k.bx, k.bz, k.d, s, k.rot * Math.PI / 180), T = 1e7, P = d => ({ x: q.cx + q.ux * d, z: q.cz + q.uz * d });
+  for (let d = -400; d <= 1000; d += 2) { const n = [0, 1, 2].map(i => plausible(k, i, T, P(d))); assert.ok(!(n[1] && (n[0] || n[2])), `s ${s}: both ends from ${d} m`); }
+  for (const [i, m] of [[1, q.wind], [2, q.g1], [2, q.g2]]) for (let a = 0; a < 6.3; a += .3) assert.ok(plausible(k, i, T, { x: m.x + 100 * Math.sin(a), z: m.z + 100 * Math.cos(a) }), `s ${s}: honest at ${i}`);
+  for (const e of [q.pin, q.com]) assert.ok(plausible(k, 0, T, { x: e.x + q.ux * 60, z: e.z + q.uz * 60 }));
 }
 // ---- places ----
 {
