@@ -146,7 +146,7 @@
   body.m.more #drawer { display: flex; }
   body.m #drawer #dock { justify-content: center; max-width: none; flex: none; gap: 4px; }
   body.m #drawer #side { align-items: center; overflow: visible; min-height: auto; flex: none; width: 100%; }
-  body.m #drawer #race { max-width: 340px; }
+  body.m #drawer #race { max-width: 340px; } body.m #drawer #rBoard { order: 1; }   /* buttons above a long board */
   body.m #drawer #side .panel, body.m #drawer #vhf, body.m #drawer #radio { width: min(340px, 100%); }
   body.m #drawer button, body.m #drawer select, body.m #drawer input, body.m #drawer .mh, body.m #drawer .hhead, body.m #hint button { min-height: 44px; }
   body.m #minimap button { width: 44px !important; height: 44px !important; }
@@ -177,9 +177,9 @@
     body.m #tc > * { max-width: 340px; }
     body.m #warn { padding: 3px 12px; font-size: 12px; }
     body.m #race { padding: 4px 10px; }
-    body.m #tc #race .next .lbl { display: none; }
+    body.m #tc #race .next .lbl, body.m #tc #rState { display: none; }   /* OCS / penalty are said in rMsg too */
     body.m #tc #rTime { font-size: 22px; }
-    body.m #tc #rNext { font-size: 13px; }
+    body.m #tc #rNext { font-size: 13px; white-space: normal; }
     body.m #tc #race .meta, body.m #tc #rMsg { margin-top: 2px; padding-top: 2px; min-height: 0; font-size: 11px; line-height: 1.35; }
   }
 
