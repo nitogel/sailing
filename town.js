@@ -5,7 +5,7 @@
 // painted here at load together with its height map: that gives the normals, the reveals' own sun shadows and the glass mask.
 // Roofs, balconies, railings, cornices, awnings, chimneys, walls and stairs are real geometry, merged per material.
 import * as THREE from 'three';
-import { broadGeometry, cypressGeometry, palmGeometry } from './islands.js';
+import { greenery, palmGeometry } from './islands.js';
 
 const CW = 2.9, CH = 3.0, RELIEF = 0.5;    // m: size of a painted cell, height range of its relief map (wall plane = 0.5)
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -337,13 +337,18 @@ export function createTown({ group, groundHeight, mobile = false, keepOff = [1e9
   for (let z = -492; z < -350; z += 14) { tube(446.4, 1.575, z + 3.5, 1.0, 1.05, 0.4, lin(0xb9ae98), 14); }
 
   // ---- greenery: palms on the promenade, cypresses / olives / bushes in the gaps and gardens
-  const plant = (geo, list, mat) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), C = new THREE.Color(); m.count = list.length;
-    list.forEach(([x, y, z, s, sy], i) => { M.compose(new THREE.Vector3(x, y, z), Q.setFromAxisAngle(UP, r() * 6.28), new THREE.Vector3(s, sy ?? s, s)); m.setMatrixAt(i, M); m.setColorAt(i, C.setHSL(0.24 + r() * 0.06, 0.25, 0.85 + r() * 0.3)); }); m.computeBoundingSphere(); m.name = 'townTrees'; group.add(m); };
-  const palms = [], cyp = [], olive = []; for (let z = -492; z < -350; z += 14) palms.push([446.4, 1.7, z + 3.5, 0.95 + r() * 0.3]); for (const z of [-463, -431]) palms.push([459, 1.5, z, 1.3]);
+  const plant = (geo, list, mat, to = group) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), C = new THREE.Color(); m.count = list.length;
+    list.forEach(([x, y, z, s, sy], i) => { M.compose(new THREE.Vector3(x, y, z), Q.setFromAxisAngle(UP, r() * 6.28), new THREE.Vector3(s, sy ?? s, s)); m.setMatrixAt(i, M); m.setColorAt(i, C.setHSL(0.24 + r() * 0.06, 0.25, 0.85 + r() * 0.3)); }); m.computeBoundingSphere(); m.name = 'townTrees'; to.add(m); return m; };
+  const palms = [], cyp = [], olive = [], bush = []; for (let z = -492; z < -350; z += 14) palms.push([446.4, 1.7, z + 3.5, 0.95 + r() * 0.3]); for (const z of [-463, -431]) palms.push([459, 1.5, z, 1.3]);
   const ok = (x, z, m) => !houses.some((h) => { const dx = x - h.f.x, dz = z - h.f.z, u = dx * h.f.T[0] + dz * h.f.T[1], v = -(dx * h.f.n[0] + dz * h.f.n[1]); return Math.abs(u) < h.w / 2 + m && v > -m && v < h.d + m; }) && !rowsAt.some((R) => R.p.some((p) => Math.hypot(p[0] - x, p[1] - z) < 2.6 + m));
   for (const [R, i] of gaps) for (let k = 0; k < 3; k++) { const j = clamp(i + (r() * 5 - 2 | 0), 0, R.p.length - 1), o = -R.W / 2 - 1.5 - r() * 6, x = R.p[j][0] + R.nr[j][0] * o, z = R.p[j][1] + R.nr[j][1] * o; if (ok(x, z, 0.5)) (r() < 0.55 ? cyp : olive).push([x, groundHeight(x, z) - 0.3, z, 0.7 + r() * 0.6]); }
-  for (let k = 0; k < 900; k++) { const x = 462 + r() * 156, z = -528 + r() * 190; const h = groundHeight(x, z); if (h < 2.5 || !ok(x, z, 0.9)) continue; const q = r(); if (q < 0.16) cyp.push([x, h - 0.3, z, 0.6 + r() * 0.7]); else if (q < 0.42) olive.push([x, h - 0.3, z, 0.55 + r() * 0.6]); else if (q < 0.75) olive.push([x, h - 0.9 - r() * 0.4, z, 0.45 + r() * 0.3, 0.45]); }
-  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }); plant(palmGeometry(22, 13), palms, treeMat); plant(cypressGeometry(), cyp, treeMat); plant(broadGeometry(), olive, treeMat);
+  for (let k = 0; k < 900; k++) { const x = 462 + r() * 156, z = -528 + r() * 190; const h = groundHeight(x, z); if (h < 2.5 || !ok(x, z, 0.9)) continue; const q = r(); if (q < 0.16) cyp.push([x, h - 0.3, z, 0.6 + r() * 0.7]); else if (q < 0.42) olive.push([x, h - 0.3, z, 0.55 + r() * 0.6]); else if (q < 0.75) bush.push([x, h - 0.15, z, 0.6 + r() * 0.6]); }
+  const trees = greenery(); plant(palmGeometry(22, 13), palms, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+  // full crowns from close by, the few-card ones from across the bay
+  const lod = new THREE.LOD(); lod.position.set(540, 0, -430); group.add(lod);
+  const [full, few] = [[trees.near, 0], [trees.far, 260]].map(([, from]) => { const g = new THREE.Group(), wrap = new THREE.Group(); g.position.copy(lod.position).negate(); wrap.add(g); lod.addLevel(wrap, from, 0.1); return g; });
+  [cyp, olive, bush].forEach((list, k) => { const m = plant(trees.near[k], list, trees.material, full), f = new THREE.InstancedMesh(trees.far[k], trees.material, m.instanceMatrix.count);   // same places, turns and colours
+    f.instanceMatrix = m.instanceMatrix; f.instanceColor = m.instanceColor; f.count = m.count; f.boundingSphere = m.boundingSphere; f.name = m.name; few.add(f); });
 
   // ---- bougainvillea: mats of leaves and flowers climbing the fronts
   { const pos = [], nor = [], col = [], FL = [[0.55, 0.02, 0.22], [0.66, 0.05, 0.32], [0.42, 0.01, 0.2]], LF = [[0.05, 0.13, 0.03], [0.08, 0.19, 0.045]];
