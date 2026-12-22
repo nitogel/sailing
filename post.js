@@ -28,10 +28,10 @@ void main() {
 }`;
 // light shafts: the bright part of the image smeared away from the sun; sails, clouds and hills cut dark rays into it
 const RAYS = /* glsl */`
-varying vec2 vUv; uniform sampler2D t; uniform vec2 sun; uniform float asp;
+varying vec2 vUv; uniform sampler2D t; uniform vec2 sun; uniform float asp, thr;
 void main() {
   vec2 d = (sun - vUv) / 28.0; float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); vec2 p = vUv + d * j; vec3 c = vec3(0.0); float w = 1.0;
-  for (int i = 0; i < 28; i++) { vec3 s = min(texture2D(t, clamp(p, 0.001, 0.999)).rgb, vec3(12.0)); vec2 q = (p - sun) * vec2(asp, 1.0); c += max(s - 3.5, 0.0) * exp(-dot(q, q) * 14.0) * w; w *= 0.965; p += d; }
+  for (int i = 0; i < 28; i++) { vec3 s = min(texture2D(t, clamp(p, 0.001, 0.999)).rgb, vec3(12.0)); vec2 q = (p - sun) * vec2(asp, 1.0); c += max(s - thr, 0.0) * exp(-dot(q, q) * 14.0) * w; w *= 0.965; p += d; }
   gl_FragColor = vec4(c / 28.0, 1.0);
 }`;
 // ---- water on the lens: a few drops that bend the image behind them, slide down and dry ----
@@ -128,7 +128,7 @@ export function createPost(renderer) {
   const px = () => ({ value: new THREE.Vector2() }), U = (v) => ({ value: v });
   const down = makePassMaterial(DOWN, { t: U(null), px: px(), first: U(0) }), up = makePassMaterial(UP, { t: U(null), px: px() });
   Object.assign(up, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-  const ray = makePassMaterial(RAYS, { t: U(mips[1].texture), sun: px(), asp: U(1) });
+  const ray = makePassMaterial(RAYS, { t: U(mips[1].texture), sun: px(), asp: U(1), thr: U(3.5) });
   const fin = makePassMaterial(FINAL, { tScene: U(main.texture), tBloom: U(mips[0].texture), tRays: U(rays.texture), uBloom: U(BLOOM), uRays: U(0), uTime: U(0), asp: U(1),
     uWet: U(0), uDrop: U(Array.from({ length: DROPS }, () => new THREE.Vector4())), uDrip: U(Array.from({ length: DROPS }, () => new THREE.Vector4())) });
   for (const m of [down, up, ray]) m.toneMapped = false;
@@ -151,7 +151,7 @@ export function createPost(renderer) {
       // shafts: only while the light is ahead and near the frame
       camera.getWorldDirection(fw); v.copy(camera.position).addScaledVector(sunDir, 1000).project(camera);
       const off = Math.max(Math.abs(v.x), Math.abs(v.y)), k = fw.dot(sunDir) > 0.1 ? sunK * Math.min(1, Math.max(0, (1.7 - off) / 0.7)) : 0;
-      if (k > 0.01) { ray.uniforms.sun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5); pass(ray, rays); }
+      if (k > 0.01) { ray.uniforms.sun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5); ray.uniforms.thr.value = 1.8 + 1.7 * THREE.MathUtils.smoothstep(sunDir.y, 0.1, 0.3); pass(ray, rays); }
       for (let i = LEVELS - 1; i > 0; i--) { const s = mips[i]; up.uniforms.t.value = s.texture; up.uniforms.px.value.set(1 / s.width, 1 / s.height); pass(up, mips[i - 1]); }
       fin.uniforms.uRays.value = k * SHAFTS; fin.uniforms.uTime.value = performance.now() / 1000;
       pass(fin, null);

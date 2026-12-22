@@ -40,7 +40,7 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
   let shake = true; try { shake = localStorage.getItem('cam.shake') !== '0'; } catch {}
 
   // ---- views ----
-  let view = 0, cineT = 0, orbYaw = 0, orbPitch = Math.atan2(2, 14), orbDist = Math.hypot(14, 2) * BK, camHeading = 0, init = false, baseY = 0, lift = 0;   // 1.4 x LOA behind, low: water flow past the hull reads as speed
+  let view = 0, cineT = 0, orbYaw = 0, orbPitch = Math.atan2(2, 14), orbDist = Math.hypot(14, 2) * BK ** 0.8, camHeading = 0, init = false, baseY = 0, lift = 0;   // 1.4 x LOA behind (a big yacht rather closer, else her crew are dots), low: water flow past the hull reads as speed
   const off = new THREE.Vector3(), trail = new THREE.Vector3(), _tgt = new THREE.Vector3(), _want = new THREE.Vector3(), _eye = new THREE.Vector3(), _v = new THREE.Vector3();
   const setFov = (want, dt) => { if (Math.abs(camera.fov - want) > 0.05) { camera.fov += (want - camera.fov) * ease(2, dt); camera.updateProjectionMatrix(); } };
 
