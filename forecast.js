@@ -52,7 +52,7 @@ export function squallAt(x, z, ms, dir, amount, out = { gust: 0, shift: 0, rain:
   if (!cell(i, j, ms, dir, _c)) return out;   // scatter + reach < CELL / 2: no other cell gets here
   const u = (x - _c.x) * dx + (z - _c.z) * dz, v = (x - _c.x) * -dz + (z - _c.z) * dx, R = _c.r, s = _c.k * amount;
   out.gust = (1 - ss(0.35, 1, Math.hypot((u - 0.35 * R) / (1.3 * R), v / (1.1 * R)))) * s;
-  out.shift = out.gust * Math.max(-1, Math.min(1, v / R)) * SHIFT_MAX;
+  out.shift = out.gust * Math.max(-1, Math.min(1, 2 * v / R)) * SHIFT_MAX;
   out.rain = (1 - ss(0.55, 1.05, Math.hypot(u, v) / R)) * s;
   return out;
 }

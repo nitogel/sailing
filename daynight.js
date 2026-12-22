@@ -150,7 +150,7 @@ export function createDayNight(o) {
     // fog (sky horizon colour on the water follows it)
     const fog = scene.fog; fog.color.copy(FOG.night).lerp(FOG.dusk, ss(-10, -1, e)).lerp(FOG.day, ss(-1, 16, e));
     const lum = 0.299 * fog.color.r + 0.587 * fog.color.g + 0.114 * fog.color.b;
-    fog.color.lerp(tmpC.setRGB(lum * 0.66, lum * 0.72, lum * 0.8), 0.85 * over).lerp(tmpC.setRGB(lum * 1.1 + 0.002, lum * 1.13 + 0.003, lum * 1.17 + 0.005), 0.8 * mist);
+    fog.color.lerp(tmpC.setRGB(lum * 0.66 + 0.002, lum * 0.72 + 0.003, lum * 0.8 + 0.0045), 0.85 * over).lerp(tmpC.setRGB(lum * 1.1 + 0.002, lum * 1.13 + 0.003, lum * 1.17 + 0.005), 0.8 * mist);
     fog.density = dens0 + 0.0008 * rain + 0.0001 * over + 0.0002 * mist;
     skyK.value = 0.015 + 0.985 * ss(-15, -3, e); grey.value = 0.95 * over;
     // glow of the haze towards the sun (moon: a trace)

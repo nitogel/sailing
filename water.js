@@ -438,6 +438,7 @@ void main() {
 #endif
 
   float lit = seaSun(vWorld, hash21(gl_FragCoord.xy));   // 0 in the shadow of the sails, the hull, the hills
+  lit = mix(lit, 1.0, uMist.z);   // rain: no crisp shadows
   // ---- body colour: albedo x ambient light (env, straight up) so it follows time of day
   float sunVis = step(0.0, L.y) * clamp(L.y * 4.0, 0.0, 1.0);
 #ifdef USE_ENV

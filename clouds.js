@@ -137,7 +137,7 @@ void main() {
       float od = lightOD(P), k = 1.0 - exp(-d * SIGMA * 260.0);
       vec3 S = uSunCol * (0.55 * p0 * exp(-od) + 0.5 * p1 * exp(-od * 0.3) + 0.34 * exp(-od * 0.07)) * mix(0.6, 1.0, k)
              + mix(uAmbBot, uAmbTop, sqrt(hf)) * mix(1.0, 0.72, uCov);
-      S *= 1.0 - 0.75 * squall(P.xz) * (1.0 - 0.6 * hf);
+      S *= 1.0 - (0.75 - 0.3 * uCov) * squall(P.xz) * (1.0 - 0.6 * hf);   // less under an overcast: it read as a hole
       if (uFlash.z > 0.0) { vec2 fl = P.xz - uFlash.xy; S += vec3(1.3, 1.5, 2.2) * uFlash.z * exp(-dot(fl, fl) / 4.0e6); }
       float s = exp(-d * SIGMA * dt);
       col += T * (1.0 - s) * S; td += T * (1.0 - s) * t; T *= s;
