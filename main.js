@@ -30,6 +30,7 @@ import { createHowTo } from './howto.js';
 import { createLeaderboard } from './leaderboard.js';
 import { createThrottle, createSailPanel, createAuxPanel } from './throttle.js';
 import { createMarina, inMarinaZone } from './marina.js';
+import { createWeather } from './weather.js';
 import { createAnchor } from './anchor.js';
 const horn = createHorn();
 
@@ -434,6 +435,7 @@ function frame(now) {
     seaWind.y += (-Math.cos(wind.baseDir) * wind.baseSpeed - seaWind.y) * a;
     ocean.setWind(Math.hypot(seaWind.x, seaWind.y), Math.atan2(seaWind.x, -seaWind.y));
   }
+  weather.update(dt, camera, net.clock.now(), dn.dark);
   dn.update(dt, yacht.group.position, camera);   // sun/moon/sky/fog/env before anything reads them
   ocean.update(t, camera);
   yacht.update(dt, t, wind, controls);
@@ -459,7 +461,7 @@ function frame(now) {
       nextMark: nextMark(), optTwaUp: 43 * Math.PI / 180, optTwaDown: 145 * Math.PI / 180 });
     { const bf = BFT_KN.filter(k => k <= (T.tws ?? wind.speed) * KN).length;
       Object.assign(_vhfRace, { state: race.state, timeText: el.rTime.textContent, legText: el.rLeg.textContent, nextType: race.nextType, ocs: race.ocs });
-      Object.assign(_vhf, { windDirFrom: wind.dir + Math.PI, windSpeed: wind.speed, bft: bf, bftName: BFT_NAME[bf], heading: T.heading || 0, speed: T.speed || 0, aground: !!yacht.aground });
+      Object.assign(_vhf, { windDirFrom: wind.dir + Math.PI, windSpeed: wind.speed, bft: bf, bftName: BFT_NAME[bf], heading: T.heading || 0, speed: T.speed || 0, aground: !!yacht.aground, sky: weather.report });
       vhf.update(dt, _vhf); }
     throttleUI.update(T); sailUI.update(T); auxUI.update();
     instruments.update(dt, {
@@ -496,9 +498,10 @@ function frame(now) {
 }
 const post = MOBILE ? null : createPost(renderer);   // phones draw straight to the screen: the HDR passes cost too much battery
 const shadows = createShadows({ renderer, scene, sunLight, boat: yacht.group, loa: LOA, mobile: MOBILE, statics: [islands.group, marina.group, lighthouse.group] });
-const dn = createDayNight({ renderer, scene, sky, sunLight, hemi, pmrem, ocean, clouds, spray, bowWave, islands, streaks, shim: _SHIM, hudEl: $('tod') });
+const weather = createWeather({ scene, wind, clouds, lamps: [lighthouse.position, { x: 480, y: 7, z: -430 }], isMuted: () => mute.wind, mobile: MOBILE });
+const dn = createDayNight({ weather, renderer, scene, sky, sunLight, hemi, pmrem, ocean, clouds, spray, bowWave, islands, streaks, shim: _SHIM, hudEl: $('tod') });
 dn.update(0, yacht.group.position, camera);   // builds the first env map + night sky objects before the warm-up compiles everything
-window.game = { post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, controls, wind }; // debug/profiling handle
+window.game = { weather, post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, controls, wind }; // debug/profiling handle
 // Shader warm-up: compile every material once at load, incl. parts hidden at start (spinnaker, bow wave, furl roll,
 // exhaust...), for both the screen and the (linear, untonemapped) reflection target. Otherwise the first hoist or
 // first time a part appears freezes the game for up to ~2 s while its shaders compile.

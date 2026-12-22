@@ -8,7 +8,7 @@
 // The sun is the real sun over Hvar (43.17 N, 16.44 E) for the current date, so sunrise/sunset follow the season. Moon = roughly opposite the sun.
 // ?tod=21.5 freezes the clock at that Croatian hour today (URL override beats the saved mode).
 import * as THREE from 'three';
-import { haze, HAZE_GLSL } from './atmo.js';
+import { haze, HAZE_GLSL, wx } from './atmo.js';
 
 const D2R = Math.PI / 180, LAT = 43.17 * D2R, LON = 16.44;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -68,6 +68,7 @@ function moonTexture() {
 
 export function createDayNight(o) {
   const { renderer, scene, sky, sunLight, hemi, pmrem, ocean, clouds, spray, bowWave, islands, streaks, shim, hudEl } = o;
+  const W = o.weather.now, dens0 = scene.fog.density, BOLT = new THREE.Color(0.45, 0.52, 0.7);
   const su = sky.material.uniforms, wu = ocean.mesh.material.uniforms;
   const sun = new THREE.Vector3(0, 1, 0), moon = new THREE.Vector3(0, -1, 0), key = new THREE.Vector3(0, 1, 0), lastEnv = new THREE.Vector3(0, 0, 0);
   const keyCol = new THREE.Color(), tmpC = new THREE.Color();
@@ -86,25 +87,27 @@ export function createDayNight(o) {
   scene.add(dome, stars, moonSp);
   // Sky's sun disc reaches ~1e5..1e6 at high sun: beyond half-float range, so the half-float planar reflection / PMREM targets
   // turn it into inf/NaN speckles after mip-blurring. Clamp it in the Sky shader itself (the screen image saturates anyway).
-  const skyK = { value: 1 };   // Preetham's model never gets dark: fade it out below the horizon, the night dome takes over
+  const skyK = { value: 1 }, grey = { value: 0 };   // Preetham's model never gets dark: fade it out below the horizon, the night dome takes over
   sky.material.customProgramCacheKey = () => 'skyClamp';
   sky.material.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <tonemapping_fragment>', `gl_FragColor.rgb = min(gl_FragColor.rgb * uSkyK, vec3(4.0e4));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeCol(uHazeBase, direction, uHazeSun, uHazeGlow), exp(-max(direction.y, 0.0) * 11.0));   // the sky sinks into the same haze as the sea
+    { vec3 sd = normalize(direction), hc = hazeCol(uHazeBase, sd, uHazeSun, uHazeGlow);   // weather: overcast hides the blue and the sun, fog the low sky
+      gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, hc, uGrey), hc, mistF(cameraPosition, sd, 2.0e4)) + lampGlow(cameraPosition, sd, 2.0e4); }
     #include <tonemapping_fragment>`)
-    .replace('void main() {', `uniform float uSkyK; uniform vec3 uHazeBase, uHazeSun, uHazeGlow;\n${HAZE_GLSL}\nvoid main() {`);
-    sh.uniforms.uSkyK = skyK; sh.uniforms.uHazeBase = { value: scene.fog.color }; sh.uniforms.uHazeSun = { value: haze.sun }; sh.uniforms.uHazeGlow = { value: haze.glow }; };
+    .replace('void main() {', `uniform float uSkyK, uGrey; uniform vec3 uHazeBase, uHazeSun, uHazeGlow;\n${HAZE_GLSL}\nvoid main() {`);
+    Object.assign(sh.uniforms, wx); sh.uniforms.uSkyK = skyK; sh.uniforms.uGrey = grey; sh.uniforms.uHazeBase = { value: scene.fog.color }; sh.uniforms.uHazeSun = { value: haze.sun }; sh.uniforms.uHazeGlow = { value: haze.glow }; };
   const skyScene = new THREE.Scene(); skyScene.add(new THREE.Mesh(sky.geometry, sky.material), new THREE.Mesh(dome.geometry, domeMat));
   skyScene.children[1].scale.copy(dome.scale); skyScene.children[1].renderOrder = -2;
 
   // ---- env map (PMREM of the sky): only when the sun moved > 0.5 deg (and the sky isn't already black), at most once per second ----
-  let envRT = null, sinceEnv = 9;   // first update() builds it
+  let envRT = null, sinceEnv = 9, envWx = 0;   // first update() builds it
   const stats = { regens: 0, lastMs: 0, totalMs: 0, maxMs: 0 };
   function regenEnv() {
     const t0 = performance.now();
     su.sunPosition.value.copy(sun);
     const rt = pmrem.fromScene(skyScene);
     scene.environment = rt.texture; if (envRT) envRT.dispose(); envRT = rt;
-    lastEnv.copy(sun); sinceEnv = 0;
+    lastEnv.copy(sun); sinceEnv = 0; envWx = W.over + W.fog;
     const ms = performance.now() - t0; stats.regens++; stats.lastMs = ms; stats.totalMs += ms; stats.maxMs = Math.max(stats.maxMs, ms);
   }
 
@@ -140,38 +143,45 @@ export function createDayNight(o) {
     if (useSun) { key.copy(sun); dayRGB(e, keyCol); sunLight.intensity = 3.6 * sunK; }
     else { key.copy(moon); keyCol.setRGB(...MOON); sunLight.intensity = 1.1 * moonK; }
     sunLight.color.copy(keyCol);
+    // weather: all of it lands here. over = cloud cover, fog, rain: 0 in fair weather, where every factor below is 1
+    const { over, fog: mist, rain } = W, sunThru = (1 - 0.85 * over) * (1 - 0.5 * mist);
+    sunLight.intensity *= sunThru; sunLight.shadow.intensity = 1 - 0.6 * over;
 
     // fog (sky horizon colour on the water follows it)
     const fog = scene.fog; fog.color.copy(FOG.night).lerp(FOG.dusk, ss(-10, -1, e)).lerp(FOG.day, ss(-1, 16, e));
-    skyK.value = 0.015 + 0.985 * ss(-15, -3, e);
+    const lum = 0.299 * fog.color.r + 0.587 * fog.color.g + 0.114 * fog.color.b;
+    fog.color.lerp(tmpC.setRGB(lum * 0.66, lum * 0.72, lum * 0.8), 0.85 * over).lerp(tmpC.setRGB(lum * 1.1 + 0.002, lum * 1.13 + 0.003, lum * 1.17 + 0.005), 0.8 * mist);
+    fog.density = dens0 + 0.0008 * rain + 0.0001 * over + 0.0002 * mist;
+    skyK.value = 0.015 + 0.985 * ss(-15, -3, e); grey.value = 0.95 * over;
     // glow of the haze towards the sun (moon: a trace)
-    const gk = useSun ? 1.1 * ss(-8, 3, e) * lerp(1, 0.55, ss(8, 45, e)) : 0.004 * moonK;
+    const gk = (useSun ? 1.1 * ss(-8, 3, e) * lerp(1, 0.55, ss(8, 45, e)) : 0.004 * moonK) * (1 - over) * (1 - 0.4 * mist);
     haze.sun.set([key.x, key.y, key.z]); haze.glow.set([keyCol.r * gk, keyCol.g * gk, keyCol.b * gk]);
     // hemisphere ambient
     hemi.color.copy(HS.night).lerp(HS.dusk, ss(-10, -2, e)).lerp(HS.day, ss(-2, 14, e)); hemi.groundColor.copy(HG.night).lerp(HG.day, dayK);
-    hemi.intensity = lerp(0.42, 0.3, dayK);
+    hemi.intensity = lerp(0.42, 0.3, dayK) * (1 - 0.15 * over);
     // exposure: bright night readable by moonlight; high sun needs less
-    renderer.toneMappingExposure = lerp(1.5, 0.55 - 0.12 * ss(15, 55, e), dayK);
+    renderer.toneMappingExposure = lerp(1.5, 0.55 - 0.12 * ss(15, 55, e), dayK) * (1 - 0.1 * over);
 
     // sky + env
     su.sunPosition.value.copy(sun);
     domeMat.uniforms.uK.value = nightK; dome.visible = nightK > 0.01;
     sinceEnv += dt;
-    if (sun.dot(lastEnv) < Math.cos(0.5 * D2R) && sinceEnv > 1 && !(e < -9 && lastEnv.y < -0.15)) regenEnv();
+    if (sinceEnv > 1 && (Math.abs(over + mist - envWx) > 0.1 || (sun.dot(lastEnv) < Math.cos(0.5 * D2R) && !(e < -9 && lastEnv.y < -0.15)))) regenEnv();
 
     // stars + moon follow the camera
-    const cp = camera.position; stars.position.copy(cp); stars.material.opacity = nightK; stars.visible = nightK > 0.01;
+    const cp = camera.position; stars.position.copy(cp); const clear = (1 - over) * (1 - 0.8 * mist); stars.material.opacity = nightK * clear; stars.visible = nightK * clear > 0.01;
     stars.material.size = 1.1 * Math.min(renderer.getPixelRatio(), 2);
-    moonSp.position.copy(cp).addScaledVector(moon, MR); const mv = moonK * ss(0, 0.06, moon.y); moonMat.opacity = mv; moonMat.color.setScalar(1.6); moonSp.visible = mv > 0.01;
+    moonSp.position.copy(cp).addScaledVector(moon, MR); const mv = moonK * ss(0, 0.06, moon.y) * clear; moonMat.opacity = mv; moonMat.color.setScalar(1.6); moonSp.visible = mv > 0.01;
 
     // ocean: light direction/colour (the moon at night gives a glint), foam brightness
     wu.sunDir.value.copy(key);
-    if (useSun) wu.sunColor.value.copy(keyCol).multiplyScalar(sunK); else wu.sunColor.value.setRGB(MOON[0], MOON[1], MOON[2]).multiplyScalar(0.07 * moonK);
+    if (useSun) wu.sunColor.value.copy(keyCol).multiplyScalar(sunK * sunThru); else wu.sunColor.value.setRGB(MOON[0], MOON[1], MOON[2]).multiplyScalar(0.07 * moonK * sunThru);
     wu.skyHorizon.value.copy(fog.color); wu.uLight.value = light;
     // clouds stay sun-lit a while after sunset (they're high): pink at dusk, dark blue-grey moonlit at night
     const cUp = e > -7, cK = cUp ? ss(-7, 5, e) : 0.07 * moonK + 0.012;
     if (cUp) { dayRGB(Math.max(e, 0), tmpC); if (e < 3) tmpC.g *= 0.8 + 0.2 * ss(-5, 3, e); } else tmpC.setRGB(0.45, 0.55, 0.9);
-    clouds.setSun(cUp ? sun : moon, tmpC.r * cK, tmpC.g * cK, tmpC.b * cK, 0.035 + 0.965 * dayK);
+    const cS = cK * (1 - 0.75 * over);
+    clouds.over = over; clouds.setSun(cUp ? sun : moon, tmpC.r * cS, tmpC.g * cS, tmpC.b * cS, (0.035 + 0.965 * dayK) * (1 - 0.45 * over));
     // unlit things that would glow at night
     spray.setSun(key); spray.points.material.uniforms.uColor.value.copy(SPRAY).multiplyScalar(light);
     bowWave.setLight(light); islands.setLight(light); streaks.material.color.setScalar(light);
@@ -179,6 +189,9 @@ export function createDayNight(o) {
 
     // darkness for lamps / lighthouse / nav lights (same luminance formula they derive from the fog)
     api.dark = clamp(1 - (0.299 * fog.color.r + 0.587 * fog.color.g + 0.114 * fog.color.b) * 2.2, 0, 1);
+
+    // lightning lights everything for a moment (after `dark`, so the lamps don't blink with it)
+    if (W.flash > 0) { const f = Math.min(1, W.flash); fog.color.lerp(BOLT, 0.22 * f); wu.skyHorizon.value.copy(fog.color); hemi.intensity += 0.9 * f; renderer.toneMappingExposure *= 1 + 0.15 * f; }
 
     // HUD + toast
     const mn = Math.floor(tod * 60), md = api.mode;

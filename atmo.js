@@ -1,20 +1,40 @@
 // atmo.js - one atmosphere for everything: a haze whose colour depends on the view direction (it glows towards the sun) and thins
 // with height, shared by the lit materials, the sea, the sky dome and the clouds, so the horizon has no seam; plus sun shadows.
 //   HAZE_GLSL            hazeCol(base, dir, sunDir, glow) for custom shaders
-//   haze                 { sun, glow }: Float32Array(3) uniforms values, shared BY REFERENCE with every material (daynight.js writes them)
+//   haze                 { sun, glow, mist, lamp, cell }: uniform values shared BY REFERENCE with every material (daynight.js, weather.js write them)
+//   wx                   the three weather uniforms, to spread into a custom shader that includes HAZE_GLSL
 //   createShadows(...)   near map (the boat, every frame) + far map (land, trees, houses: redrawn only when it has to be)
 // Import this before any material is compiled: it patches three's fog and light chunks.
 import * as THREE from 'three';
 
 export const HAZE_GLSL = /* glsl */`
 vec3 hazeCol(vec3 base, vec3 d, vec3 s, vec3 g) { float c = max(dot(d, s), 0.0); return base + g * (0.16 * c * c + 0.34 * pow(c, 8.0) + 0.5 * pow(c, 40.0)); }
+uniform vec4 uMist;      // sea fog density (1/m), its scale height (m), rain 0..1, seconds
+uniform vec4 uLamp[2];   // lights that glow in the fog: xyz, strength
+uniform vec4 uCell[4];   // squall cells: x, z, radius, strength (0 = none)
+// share of a ray taken by the low fog, whose density falls off with height (masts and hilltops stick out of it)
+float mistF(vec3 cam, vec3 d, float dist) {
+  if (uMist.x <= 0.0) return 0.0;
+  float y0 = abs(cam.y) / uMist.y, y1 = max(cam.y + d.y * dist, 0.0) / uMist.y, dy = y1 - y0;
+  return 1.0 - exp(-uMist.x * dist * (abs(dy) < 0.01 ? exp(-y0) : (exp(-y0) - exp(-y1)) / dy));
+}
+vec3 lampGlow(vec3 cam, vec3 d, float dist) {   // light scattered by the fog from each lamp along the ray (closed form for a point source)
+  vec3 g = vec3(0.0);
+  for (int i = 0; i < 2; i++) {
+    if (uLamp[i].w <= 0.0) continue;
+    vec3 l = uLamp[i].xyz - cam; float t = dot(l, d), h = max(length(l - d * t), 4.0);
+    g += vec3(1.0, 0.72, 0.4) * uLamp[i].w * (atan((dist - t) / h) + atan(t / h)) / h * exp(-h * uMist.x);
+  }
+  return g;
+}
 `;
-export const haze = { sun: new Float32Array([0, 1, 0]), glow: new Float32Array(3) };
+export const haze = { sun: new Float32Array([0, 1, 0]), glow: new Float32Array(3), mist: new Float32Array(4), lamp: new Float32Array(8), cell: new Float32Array(16) };
+export const wx = { uMist: { value: haze.mist }, uLamp: { value: haze.lamp }, uCell: { value: haze.cell } };
 const FOG_TOP = 900;   // m, scale height of the haze: hilltops stand out of it
 
 // ---- fog: three clones uniforms per material, but copies a typed array by reference, so all materials see the same two values
 {
-  const C = THREE.ShaderChunk, U = { uHazeSun: { value: haze.sun }, uHazeGlow: { value: haze.glow } };
+  const C = THREE.ShaderChunk, U = { uHazeSun: { value: haze.sun }, uHazeGlow: { value: haze.glow }, ...wx };
   Object.assign(THREE.UniformsLib.fog, U);
   for (const k in THREE.ShaderLib) if (THREE.ShaderLib[k].uniforms.fogColor) Object.assign(THREE.ShaderLib[k].uniforms, U);
   C.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogV;\n#endif';
@@ -28,7 +48,8 @@ const FOG_TOP = 900;   // m, scale height of the haze: hilltops stand out of it
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
     fogFactor *= exp( - fy / ${FOG_TOP.toFixed(1)} );
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, hazeCol( fogColor, normalize( fd ), uHazeSun, uHazeGlow ), fogFactor ); }
+    vec3 fn = normalize( fd ), fc = hazeCol( fogColor, fn, uHazeSun, uHazeGlow );
+    gl_FragColor.rgb = mix( mix( gl_FragColor.rgb, fc, fogFactor ), fc, mistF( cameraPosition, fn, vFogDepth ) ) + lampGlow( cameraPosition, fn, vFogDepth ); }
 #endif`;
 
   // ---- shadows: light 0 is the sun. A second, black directional light only carries the far shadow map; the sun is multiplied by both.

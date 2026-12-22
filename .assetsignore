@@ -17,6 +17,7 @@ minimap.test.mjs
 map.test.mjs
 tools
 anchorage.test.mjs
+forecast.test.mjs
 .gitignore
 LICENSE
 worker.test.mjs
