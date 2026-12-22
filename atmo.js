@@ -29,7 +29,7 @@ vec3 lampGlow(vec3 cam, vec3 d, float dist) {   // light scattered by the fog fr
 }
 `;
 export const haze = { sun: new Float32Array([0, 1, 0]), glow: new Float32Array(3), mist: new Float32Array(4), lamp: new Float32Array(8), cell: new Float32Array(16) };
-export const wx = { uMist: { value: haze.mist }, uLamp: { value: haze.lamp }, uCell: { value: haze.cell } };
+export const wx = { uMist: { value: haze.mist }, uWxLamp: { value: haze.lamp }, uCell: { value: haze.cell } };
 const FOG_TOP = 900;   // m, scale height of the haze: hilltops stand out of it
 
 // ---- fog: three clones uniforms per material, but copies a typed array by reference, so all materials see the same two values
