@@ -54,9 +54,9 @@ const WAKE_BOW = 4.0;        // m ahead of the sample point where the Kelvin rin
 const WAKE_STERN = 4.5;      // m behind the sample point where the turbulent strip starts (default, sloop; see setBoat)
 const WAKE_AMP = 0.26;       // m, ring amplitude at hull speed (3.7 m/s)
 const WAKE_GAIN = 0.4;       // overall ring weight (overlap-normalised)
-const WAKE_FOAM_T = 18.0;    // s, e-folding age of the wake (its freshness: 1 at the transom)
+const WAKE_FOAM_T = 24.0;    // s, e-folding age of the wake (its freshness: 1 at the transom)
 const WAKE_FOAM_FROM = 0.08; // freshness below which the wake has no white foam left, only aerated water
-const WAKE_SPREAD = 0.9;     // 1/s, turbulent spreading of the wake strip in the foam buffer (~5 m wide after 15 s)
+const WAKE_SPREAD = 0.55;    // 1/s, turbulent spreading of the wake strip in the foam buffer (~5 m wide after 15 s)
 const FOAM_AERATE = 0.3;     // how far the body colour of bubbly water (wake, spent whitecap) goes to pale green
 const WAKE_SLICK = 0.6;      // how much of the short-wave slope the wake flattens (the smooth ribbon astern)
 
@@ -566,9 +566,9 @@ void main() {
 #endif
     float boil = wA > 0.0 ? smoothstep(0.28, 0.72, fbm3(wp2 * 0.75 + (vec2(vnoise(wp2 * 0.5 + uTime * 0.5), vnoise(wp2 * 0.5 - uTime * 0.4)) - 0.5) * 2.2)) : 0.0;   // upwellings and eddies
     float wCore = min(1.0, foamCover(wA * wA * (0.25 + 0.9 * boil + 0.6 * h0), rough) * 1.25);
-    float wLace = foamCover(smoothstep(0.0, 0.6, wA) * (0.3 + 0.9 * boil), clamp(patt * 0.75 + grain * 0.4 - 0.1, 0.0, 1.0));
-    float arm = smoothstep(0.006, 0.035, vWake.z) * smoothstep(0.015, 0.2, vWake.y) * (1.0 - wA);
-    float wf = max(wCore + (1.0 - wCore) * wLace * 0.55, foamCover(arm * (0.3 + 0.8 * h0), rough) * 0.8);
+    float wLace = foamCover(smoothstep(0.0, 0.45, wA) * (0.35 + 0.9 * boil), clamp(patt * 0.75 + grain * 0.4 - 0.1, 0.0, 1.0));
+    float arm = smoothstep(0.004, 0.024, vWake.z) * smoothstep(0.01, 0.12, vWake.y) * (1.0 - wA);
+    float wf = max(wCore + (1.0 - wCore) * wLace * 0.55, foamCover(arm * (0.25 + 1.0 * h0), rough) * 0.8);
     col = mix(col, foamCol * (0.95 + 0.15 * boil * wA), clamp(wf, 0.0, 1.0) * 0.92);
     alpha = mix(alpha, 1.0, clamp(wf, 0.0, 1.0) * 0.9);
 #ifdef BOW_PATCH
