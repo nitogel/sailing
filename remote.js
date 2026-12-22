@@ -10,7 +10,7 @@ import { createNavLights } from './navlights.js';
 const SLOOP = {
   loa: 10, z0: -4.75, z1: 4.85, B: 1.62, bowP: 1.9, sB: 0.62, fb: 0.95, shB: 0.24, shS: 0.03, yb0: -0.5,
   hull: 0xf5f5f1, deck: 0xd9c9a3, mastZ: -0.6, mastTop: 14.4, mastR: 0.1, boomY: 1.95, boomLen: 4.2, boomOff: 2.15, boomR: 0.055,
-  mainLuff0: 2.1, mainLuffH: 11.8, mainFoot: 4.15, roach: 0.5, jy0: 1.35, jdy: 10.4, jz0: -4.7, jdz: 3.95, jfoot: 3.85, jroach: 0.3,
+  mainLuff0: 2.1, mainLuffH: 11.8, mainFoot: 4.15, roach: 0.5, jy0: 1.35, jdy: 10.4, jz0: -4.7, jdz: 3.95, jfoot: 3.85, jroach: 0.1,
   tack: [0, 1.2, -5.8], head: [0, 12.6, -0.8], bulge: 1, chord: 7.4, sail: 0xf6f1e6, spin: [[0.85, 0.1, 0.12], [0.96, 0.95, 0.92]], cockpitZ: 3, label: 15,
   // paint / deck / rig / appendage tables
   cv: [0.2, 0.12], rail: 0.09, sole: 0.45, cp: [1.8, 4.3], crownK: 0.04, hk: 1, cable: 0.014, ll: 0.62, spr: [5.5, 9.5], sw: 0.85, stayF: -4.8, stayA: 4.8,
@@ -33,7 +33,7 @@ const ENDEAVOUR = {
 const HANSE = {
   loa: 14, z0: -6.9, z1: 6.85, B: 2.24, bowP: 1.7, sB: 0.58, fb: 1.2, shB: 0.22, shS: 0.04, yb0: -0.55,
   hull: 0xf4f4f0, deck: 0xb9a37a, mastZ: -1.0, mastTop: 21, mastR: 0.13, boomY: 3.0, boomLen: 6.1, boomOff: 3.0, boomR: 0.08,
-  mainLuff0: 3.15, mainLuffH: 17, mainFoot: 5.9, roach: 1.4, jy0: 1.6, jdy: 17, jz0: -6.0, jdz: 4.5, jfoot: 4.9, jroach: 0.9,
+  mainLuff0: 3.15, mainLuffH: 17, mainFoot: 5.9, roach: 1.4, jy0: 1.6, jdy: 17, jz0: -6.0, jdz: 4.5, jfoot: 4.9, jroach: 0.2,
   tack: [0, 1.55, -8.5], head: [0, 19.8, -1.6], bulge: 1.6, chord: 11.4, sail: 0xf2efe6, spin: [[0.1, 0.33, 0.62], [0.95, 0.95, 0.92]], cockpitZ: 4.4, label: 22,
   cv: [0.28, 0.2], rail: 0.1, sole: 0.55, cp: [1.45, 5.85], crownK: 0.04, hk: 1.35, cable: 0.016, ll: 0.68, spr: [7.4, 13.4], sw: 1.15, stayF: -6.1, stayA: null,
   roof: { z0: -4.2, z1: 1.45, H: 0.45, w: 1.35, wedge: 0.55, ports: [[-3.3, -1.95], [-1.75, -0.3], [-0.1, 1.0]] }, winch: false,
@@ -249,7 +249,7 @@ function gridMesh(nu, nv, mat, colors) {
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; return m;
 }
 // fill a sail grid like Yacht._shapeSail: luff(v,out), chord(v), hm(v) = cloth height; theta = sheet angle about +Y, camber from alpha
-function shape(m, nu, nv, luff, chord, hm, theta, alpha, flap, t, phase, P, rise) {
+function shape(m, nu, nv, luff, chord, hm, theta, alpha, flap, t, phase, P, rise, stop = -Infinity) {   // stop: z of the shrouds, the cloth stays aft of them
   const pos = m.geometry.attributes.position, uv = m.geometry.attributes.uv, sl = m.geometry.attributes.sl, s = clamp(alpha / 0.2, -1, 1) * (1 - flap);
   const dx = Math.sin(theta), dz = Math.cos(theta);
   for (let j = 0; j <= nv; j++) {
@@ -258,7 +258,7 @@ function shape(m, nu, nv, luff, chord, hm, theta, alpha, flap, t, phase, P, rise
       const u = i / nu, k = j * (nu + 1) + i, off = -s * 0.13 * len * 4 * u * (1 - u) * (1 - 0.35 * v) +
         flap * len * 0.16 * Math.pow(u, 1.4) * (Math.sin(t * 13 + phase + u * 7 - v * 3) * 0.6 + Math.sin(t * 21 + phase * 1.7 - u * 4 + v * 6) * 0.4);
       uv.setXY(k, len * u, h); sl.setX(k, len);
-      pos.setXYZ(k, P.x + dx * len * u + dz * off, P.y + (rise ? rise(v) * u : 0), P.z + dz * len * u - dx * off);
+      pos.setXYZ(k, P.x + dx * len * u + dz * off, P.y + (rise ? rise(v) * u : 0), i ? Math.max(stop, P.z + dz * len * u - dx * off) : P.z);
     }
   }
   pos.needsUpdate = uv.needsUpdate = sl.needsUpdate = true; m.geometry.computeVertexNormals();
@@ -295,7 +295,7 @@ function poseSails(r, s, t) {
   main.visible = mh > 0.06;
   if (main.visible) shape(main, MAIN_NU, MAIN_NV, (v, o) => o.set(0, D.mainLuff0 + v * D.mainLuffH * mh, D.mastZ),
     (v) => { const w = 1 - mh + v * mh; return D.mainFoot * (1 - w) + D.roach * Math.sin(Math.PI * w) * (1 - w * 0.5) * 0.9; },
-    (v) => (1 - mh + v * mh) * D.mainLuffH, s.mt, s.ma, s.mf, t, 0, P);
+    (v) => (1 - mh + v * mh) * D.mainLuffH, s.mt, s.ma, s.mf, t, 0, P, null, D.mastZ + D.cable * 1.6 + 0.02);
   jib.visible = jF < 0.97;
   if (jib.visible) shape(jib, JIB_NU, JIB_NV, (v, o) => o.set(0, D.jy0 + v * D.jdy, D.jz0 + v * D.jdz),
     (v) => (D.jfoot * (1 - v) + D.jroach * Math.sin(Math.PI * v)) * (1 - jF),

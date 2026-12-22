@@ -92,7 +92,7 @@ const C0 = {
     mastTop: 14.4, mastBase: 1.5, mastR: [0.05, 0.1], spr: [5.5, 9.5], sw: 0.85, sprR: 0.02, cableR: 0.012, stayF: -4.8, stayA: 4.8,
     boomY: 1.95, boomLen: 4.2, boomOff: 2.15, boomR: [0.05, 0.055],
     mainLuff0: 2.1, mainLuffH: 11.8, mainFoot: 4.15, roach: 0.5,
-    jy0: 1.35, jdy: 10.4, jz0: -4.7, jdz: 3.95, jfoot: 3.85, jroach: 0.3,
+    jy0: 1.35, jdy: 10.4, jz0: -4.7, jdz: 3.95, jfoot: 3.85, jroach: 0.1,
     capD: 1, flakeLen: 3.8, flakeK: 1, furlR: [0.02, 0.11], windexK: 1, ttK: 1, puffK: 1,
     k: 1, panel: 1.2, panelS: 1.1, sweep: 0,   // sailcloth detail scale / panel widths (main+jib, spinnaker); shroud sweep aft (m)
   },
@@ -147,7 +147,7 @@ const ENDEAVOUR = {
     mainLuff0: 3.2, mainLuffH: 45.5, mainFoot: 19.5, roach: 1.0,
     jy0: 2.2, jdy: 34.3, jz0: -18.6, jdz: 15.7, jfoot: 8.2, jroach: 0.6, jrise: 4.5,   // yankee: foot rises jrise m from tack to clew
     stay: { y0: 2.4, dy: 25, z0: -13.2, dz: 10.2, foot: 9.6, roach: 0.4 },   // cutter rig: staysail on an inner forestay (cosmetic, trimmed with the jib)
-    flakeLen: 19, flakeK: 4, furlR: [0.08, 0.44], windexK: 3, ttK: 4, puffK: 3, k: 3, panel: 1.7, panelS: 1.7,
+    flakeLen: 18.2, flakeK: 4, furlR: [0.08, 0.44], windexK: 3, ttK: 4, puffK: 3, k: 3, panel: 1.7, panelS: 1.7,
   },
   geo: {
     keel: { y0: -1.0, depth: 3.4, z0: [-11, 6.5], c: [22, -14], t: 0.08, bulb: null },
@@ -193,7 +193,7 @@ const HANSE460 = {
     mastTop: 21, mastBase: 1.7, mastR: [0.07, 0.13], spr: [7.4, 13.4], sw: 1.15, sprR: 0.03, cableR: 0.016, capD: 1.4, stayF: -6.1, stayA: null,   // no backstay: swept shrouds
     boomY: 3.0, boomLen: 6.1, boomOff: 3.0, boomR: [0.07, 0.08],
     mainLuff0: 3.15, mainLuffH: 17, mainFoot: 5.9, roach: 1.4,
-    jy0: 1.6, jdy: 17, jz0: -6.0, jdz: 4.5, jfoot: 4.9, jroach: 0.9,
+    jy0: 1.6, jdy: 17, jz0: -6.0, jdz: 4.5, jfoot: 4.9, jroach: 0.2,
     flakeLen: 5.4, flakeK: 1.35, furlR: [0.03, 0.16], windexK: 1.2, ttK: 1.3, puffK: 1.4, k: 1.35, panel: 1.5, panelS: 1.4, sweep: 1.0,
   },
   geo: {
@@ -283,6 +283,15 @@ function edgePt(sx, s, off, h) {
   const B = vB(s), x = sx * Math.max(0, B - off), y = dk(s, B > 1e-6 ? x / B : 0) + h;
   return [x, y, hz(s, y, vYb(s), vYd(s))];
 }
+// The leeward shrouds, a plane from the mast to the chainplates, stop the boom and hold the mainsail: nothing of the main goes ahead of them.
+// k: how far the plane runs aft per metre outboard, gap: room for the wires and spreaders
+const SHR = (() => {
+  const R = C.rig, cp = edgePt(1, sOfZ(C.mastZ + R.sweep), 0.1, 0.02), k = (R.sweep + 0.05) / cp[0], x = cp[0] * (R.spr[1] - R.boomY) / (R.spr[1] - cp[1]);
+  const bag = C.look.canvas ? R.boomR[1] * 0.8 + 0.1 * Math.sqrt(C.dims.loa / 10) : R.boomR[1] * 0.85;
+  return { k, gap: 2.73 * R.sprR + 0.015,
+    boom: (b) => Math.atan2(1, k) - Math.asin(Math.min(1, (Math.max(bag, 1.3 * (0.04 + 0.22 * b) * R.flakeK) + 2 * R.cableR) / (x * Math.hypot(1, k)))),   // widest boom angle; b = part of the main stowed on it
+    push: (x, z) => Math.max(0, C.mastZ + Math.abs(x) * k + SHR.gap - z) };   // how far aft the shrouds push the cloth at (x, z)
+})();
 
 function teakTexture(pale = false) {
   if (typeof document === 'undefined') return null;
@@ -1152,6 +1161,7 @@ export class Yacht {
       const up = this.rudderAngle * phi < 0, want = key === 'main' ? (up ? Math.min(lim, 0.14) : 1.3) : (up ? 1.1 : lim);
       lim += (want - lim) * assist;
     }
+    if (key === 'main') lim = Math.min(lim, SHR.boom(1 - this.mainFrac));
     sl.lim = lim;
     // boom/sheet kinematics: sail weathervanes to leeward, limited by the sheet
     let target;
@@ -1378,7 +1388,7 @@ export class Yacht {
     else for (const sx of [-1, 1]) cable([0, RG.stayTop, mz], [sx * 2.3, deckAt(2.3, 10.5) + 0.1, 10.5]);   // running backstays
     // stack-pack sail bag along the boom with lazy jacks, vang; mainsheet, vang and jib sheets are re-stretched every frame
     if (C.look.canvas) {
-      const L = RG.mainFoot * 0.97, N = 16; for (const sx of [-1, 1]) { const p = [], ix = []; for (let i = 0; i <= N; i++) { const u = i / N, z = 0.16 + (L - 0.16) * u, t = (0.4 - 0.2 * u) * dl * Math.min(1, 0.4 + u * 6), s = 1 + 0.12 * Math.sin(u * 19 + sx); p.push(sx * RG.boomR[1] * 0.8, 0.02, z, sx * (RG.boomR[1] * 0.8 + 0.09 * dl * s), t * 0.45, z, sx * 0.075 * dl * s, t, z); }
+      const L = RG.mainFoot * 0.97, N = 16; for (const sx of [-1, 1]) { const p = [], ix = []; for (let i = 0; i <= N; i++) { const u = i / N, z = 0.16 + (L - 0.16) * u, t = (0.4 - 0.2 * u) * dl * Math.min(1, 0.4 + u * 6), s = (1 + 0.12 * Math.sin(u * 19 + sx)) * Math.min(1, 0.4 + u * 6); p.push(sx * RG.boomR[1] * 0.8, 0.02, z, sx * (RG.boomR[1] * 0.8 + 0.09 * dl * s), t * 0.45, z, sx * 0.075 * dl * s, t, z); }
           for (let i = 0; i < N; i++) for (let j = 0; j < 2; j++) { const a = i * 3 + j; ix.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); add(g, M.canvas, 0, 0, 0, this.boomPivot);
         for (const u of [0.3, 0.58, 0.86]) cable([sx * 0.04, (sp0 - RG.boomY) * 1.02, 0.12], [sx * 0.085 * dl, (0.4 - 0.2 * u) * dl, u * L], 0.004 * dl, M.r1, this.boomPivot); } }
     { const seg = (rr, mat, off = [0]) => { const gs = off.map((x) => new THREE.CylinderGeometry(rr, rr, 1, 6).translate(x, 0.5, 0)); return add(gs.length > 1 ? mergeGeos(gs) : gs[0], mat); }, d = 0.022 * dl;
@@ -1548,6 +1558,7 @@ export class Yacht {
         : isLee ? Math.max(lt, 0) : Math.max(-lt, deep * 0.7, flap * 0.5);
       tt.ag += (target - tt.ag) * Math.min(1, dt * 5);
       const ag = tt.ag, nx = sd * dz, nz = -sd * dx;
+      let sh = tt.key === 'main' ? SHR.push(P.x + dx * len * u + dz * off, P.z + dz * len * u - dx * off) : 0;   // the ribbon moves with cloth lying on the shrouds
       let px = P.x + dx * len * u + dz * off + nx * TT_OFF, py = P.y, pz = P.z + dz * len * u - dx * off + nz * TT_OFF;
       // side telltales only show from their own side of the cloth (the sail hides the other one; also stops them poking through)
       // Test against the true cloth normal at the attachment (chord normal tilted by the camber slope), with a small
@@ -1592,13 +1603,14 @@ export class Yacht {
             const rb = (px - Q.x) * ez - (pz - Q.z) * ex;
             const oc = -s * sm.camber * lk * 4 * uu * (1 - uu) * (1 - 0.35 * vk) +
               flap * lk * 0.16 * Math.pow(uu, 1.4) * (Math.sin(t * 13 + tt.ph + uu * 7 - vk * 3) * 0.6 + Math.sin(t * 21 + tt.ph * 1.7 - uu * 4 + vk * 6) * 0.4);
+            if (tt.key === 'main') sh = SHR.push(Q.x + ex * lk * uu + ez * oc, Q.z + ez * lk * uu - ex * oc);
             const push = sd * (oc - rb) + TT_OFF;             // > 0: ribbon is inside its clearance
             if (push > 0 && k) { px += sd * ez * push; pz -= sd * ex * push; }
-            if (shadow) { const sh = oc - sd * 0.5 * TT_OFF - (px - Q.x) * ez + (pz - Q.z) * ex; ox = px + ez * sh; oz = pz - ex * sh; }
+            if (shadow) { const d = oc - sd * 0.5 * TT_OFF - (px - Q.x) * ez + (pz - Q.z) * ex; ox = px + ez * d; oz = pz - ex * d; }
           }
         }
         const vi = i * vp + k * 2;
-        pos.setXYZ(vi, ox - wx, py - wy, oz - wz); pos.setXYZ(vi + 1, ox + wx, py + wy, oz + wz);
+        pos.setXYZ(vi, ox - wx, py - wy, oz - wz + sh); pos.setXYZ(vi + 1, ox + wx, py + wy, oz + wz + sh);
         px += ddx * seg; py += ddy * seg; pz += ddz * seg;
       }
     });
@@ -1620,7 +1632,8 @@ export class Yacht {
           (Math.sin(t * 13 + phase + u * 7 - v * 3) * 0.6 + Math.sin(t * 21 + phase * 1.7 - u * 4 + v * 6) * 0.4);
         const off = camber + fl;
         uv.setXY(j * (nu + 1) + i, len * u, hm); sl.setX(j * (nu + 1) + i, len);
-        pos.setXYZ(j * (nu + 1) + i, P.x + dx * len * u + dz * off, P.y + (sm.rise ? sm.rise(v) * u : 0), P.z + dz * len * u - dx * off);
+        const x = P.x + dx * len * u + dz * off, z = P.z + dz * len * u - dx * off;
+        pos.setXYZ(j * (nu + 1) + i, x, P.y + (sm.rise ? sm.rise(v) * u : 0), sm === this.mainMesh && i ? z + SHR.push(x, z) : z);
       }
     }
     pos.needsUpdate = uv.needsUpdate = sl.needsUpdate = true; fastNormals(sm.mesh.geometry);
