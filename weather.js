@@ -14,7 +14,7 @@ const MIST = 0.011, MIST_H = 13;   // fog density at the water (1/m) and scale h
 export const SEA_WX_GLSL = /* glsl */`
 float catsPaws(vec2 p, vec2 wind, float t) {
   float m = 0.0;
-  for (int i = 0; i < 4; i++) if (uCell[i].w > 0.0) m = max(m, uCell[i].w * smoothstep(1.7, 0.6, distance(p, uCell[i].xy + wind * uCell[i].z * 0.4) / uCell[i].z));
+  for (int i = 0; i < 4; i++) if (uCell[i].w > 0.0) m = max(m, uCell[i].w * smoothstep(1.7, 0.6, distance(p, uCell[i].xy + vec2(${Math.sin(TRACK).toFixed(4)}, ${(-Math.cos(TRACK)).toFixed(4)}) * uCell[i].z * 0.35) / uCell[i].z));
   if (m <= 0.0) return 0.0;
   vec2 q = vec2(dot(p, wind) - t * 7.0, dot(p, vec2(-wind.y, wind.x)));
   return m * smoothstep(0.15, 0.75, vnoise(q * vec2(0.012, 0.03)) * 0.65 + vnoise(q * vec2(0.05, 0.11)) * 0.35 + 0.35 * m);
@@ -65,13 +65,13 @@ void main() {
 
 const RAIN_VERT = /* glsl */`
 attribute vec3 seed;
-uniform vec3 uOff, uVel, uBox;
+uniform vec3 uOff, uVel, uBox; uniform float uW;
 varying float vA;
 void main() {
   vec3 p = mod(seed * uBox + uOff - cameraPosition, uBox) - 0.5 * uBox + cameraPosition;
   vec3 to = p - cameraPosition; float d = length(to);
   vec3 side = normalize(cross(uVel, to));
-  p += -uVel * 0.028 * position.y + side * position.x * max(0.004, d * 0.0011);   // never thinner than about a pixel
+  p += -uVel * 0.028 * position.y + side * position.x * max(0.004, d * uW);   // never thinner than about a pixel
   vA = smoothstep(0.8, 2.5, d) * (1.0 - smoothstep(0.3, 0.5, d / uBox.x)) * (1.0 - position.y) * step(0.25, p.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
@@ -119,7 +119,7 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
   const rg = new THREE.InstancedBufferGeometry();
   rg.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3)); rg.setIndex([0, 1, 2, 2, 1, 3]);
   rg.setAttribute('seed', new THREE.InstancedBufferAttribute(Float32Array.from({ length: DROPS * 3 }, Math.random), 3));
-  const rainU = { uOff: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3(0, -9, 0) }, uBox: { value: new THREE.Vector3(36, 22, 36) }, fogColor: curU.fogColor, uA: { value: 0 } };
+  const rainU = { uOff: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3(0, -9, 0) }, uBox: { value: mobile ? new THREE.Vector3(17, 13, 17) : new THREE.Vector3(30, 20, 30) }, uW: { value: mobile ? 0.0032 : 0.0013 }, fogColor: curU.fogColor, uA: { value: 0 } };
   const rain = new THREE.Mesh(rg, new THREE.ShaderMaterial({ uniforms: rainU, vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
   rain.frustumCulled = false; rain.visible = false; rain.renderOrder = 4; rain.name = 'rain'; scene.add(rain);
   let drops = 0;
@@ -159,9 +159,9 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = near[n]; if (cell(i0 + i, j0 + j, ms, TRACK, c)) { c.d = Math.hypot(c.x - p.x, c.z - p.z); n++; } }
     near.sort(byD);
     for (let i = 0; i < 4 && near[i].d < 1e12; i++) {
-      const c = near[i];
-      haze.cell.set([c.x, c.z, c.r, c.k * squalls], i * 4);
-      shade = Math.max(shade, c.k * squalls * Math.min(1, Math.max(0, (1.8 - c.d / c.r) / 1.1)));
+      const c = near[i], k = c.k * squalls * Math.min(1, (near[4].d - c.d) / 500);   // gone before the fifth takes its place: no popping
+      haze.cell.set([c.x, c.z, c.r, k], i * 4);
+      shade = Math.max(shade, k * Math.min(1, Math.max(0, (1.8 - c.d / c.r) / 1.1)));
     }
     return shade;
   }
@@ -190,7 +190,7 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
       const off = rainU.uOff.value.addScaledVector(wv, dt), box = rainU.uBox.value;
       off.x %= box.x; off.y %= box.y; off.z %= box.z;
       rainU.uVel.value.copy(wv).sub(vel);
-      drops = Math.round(DROPS * Math.min(1, now.rain * 1.2)); rainU.uA.value = 0.18 + 0.2 * now.rain;
+      drops = Math.round(DROPS * Math.min(1, now.rain * 1.2)); rainU.uA.value = (0.18 + 0.2 * now.rain) * (mobile ? 2.2 : 1.15);
     }
 
     // lightning
