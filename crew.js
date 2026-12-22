@@ -271,7 +271,7 @@ function roster(mobile) {
 export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
   const people = roster(mobile).map((r, i) => person(i, { ...r, z0: r.z, crank: i, wside: 1, T: target(), next: target() }));
   const geos = people.map((p, i) => {
-    const g = sailorGeometry(lookFor(i, END), mobile ? 0.5 : 1), si = g.attributes.skinIndex;
+    const g = sailorGeometry(lookFor(i, END), mobile || END ? 0.5 : 1), si = g.attributes.skinIndex;
     for (let k = 0; k < si.array.length; k++) si.array[k] += i * NB;
     return g;
   });
@@ -282,6 +282,7 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
   const bones = [], inverses = [];
   for (const p of people) { p.J = REST.map((r) => { const b = new THREE.Bone(); mesh.add(b); bones.push(b); inverses.push(new THREE.Matrix4().makeTranslation(-r.x, -r.y, -r.z)); return b; }); }
   mesh.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4());
+  if (END) mesh.layers.set(3);   // nine of them over a tall topside: out of the water reflection (main.js layer 3)
   yacht.group.add(mesh);
 
   const c = { dt: 0, wheel: 0, fast: false };
