@@ -32,6 +32,11 @@ export function handOnWheel(h, wheel, lo, hi, canMove, dt, dur = 0.24) {
   return h;
 }
 
+// The boom swings from angle `from` to `to`: the angle in that sweep nearest to a person standing at angle `at` (all about the mast).
+export function boomSweep(at, from, to) {
+  return Math.min(Math.max(from, to), Math.max(Math.min(from, to), at));
+}
+
 // A planted foot: stays put until it is more than `far` from where it should be and the other foot is down, then steps there.
 // f = { x, y, z, k (1 = planted), from: {x,y,z}, lift }
 export function stepFoot(f, x, y, z, canStep, dt, dur = 0.28, far = 0.16) {
@@ -39,10 +44,13 @@ export function stepFoot(f, x, y, z, canStep, dt, dur = 0.28, far = 0.16) {
     f.lift = 0;
     if (!canStep || Math.hypot(x - f.x, y - f.y, z - f.z) < far) return f;
     f.from.x = f.x; f.from.y = f.y; f.from.z = f.z; f.k = 0;
+    const t = f.to ||= {}; t.x = x; t.y = y; t.z = z;
   }
   f.k = Math.min(1, f.k + dt / dur);
-  const e = ease(f.k);   // the landing spot follows the body while the foot is in the air
-  f.x = f.from.x + (x - f.from.x) * e; f.y = f.from.y + (y - f.from.y) * e; f.z = f.from.z + (z - f.from.z) * e;
+  // the landing spot follows the body while the foot is in the air, but only so fast: a station that jumps must not yank the foot
+  const e = ease(f.k), t = f.to, dx = x - t.x, dy = y - t.y, dz = z - t.z, m = Math.min(1, 1.5 * dt / (Math.hypot(dx, dy, dz) || 1));
+  t.x += dx * m; t.y += dy * m; t.z += dz * m;
+  f.x = f.from.x + (t.x - f.from.x) * e; f.y = f.from.y + (t.y - f.from.y) * e; f.z = f.from.z + (t.z - f.from.z) * e;
   f.lift = Math.sin(Math.PI * f.k);
   return f;
 }

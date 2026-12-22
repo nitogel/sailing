@@ -95,7 +95,7 @@ export function sailorGeometry(look, detail = 1) {
   const shell = (k, color, line, wide = 0) => loft(HEAD.map(([y, rx, rz, z]) => [y + (k - 1) * 0.1 * (y > 1.66 ? 1 : 0), Math.max(rx * k, wide && y < 1.68 ? wide : 0), Math.max(rz * k, wide && y < 1.68 ? wide : 0), color, 4, 4, 0, 0, z + (wide && y < 1.68 ? 0.012 : 0)]), N, line && ((y, sn) => Math.max(y, line(sn))));
   shell(1, skin);
   const front = (sn) => Math.max(0, -sn), back = (sn) => Math.max(0, sn);
-  if (look.style !== 'bald') shell(1.07, look.hair, look.style === 'bob' ? (sn) => 1.575 + 0.165 * front(sn) ** 0.5 : (sn) => 1.66 + 0.075 * front(sn) - 0.065 * back(sn), look.style === 'bob' ? 0.082 : 0);
+  if (look.style !== 'bald') shell(look.hat != null && look.style !== 'bob' ? 1.04 : 1.07, look.hair, look.style === 'bob' ? (sn) => 1.575 + 0.165 * front(sn) ** 0.5 : (sn) => 1.678 + 0.06 * front(sn) - 0.08 * back(sn), look.style === 'bob' ? 0.082 : 0);   // short hair stops above the ears
   if (look.style === 'tail') loft([[1.5, 0.012, 0.012, look.hair, 4, 4, 0, 0, 0.135], [1.57, 0.03, 0.024, look.hair, 4, 4, 0, 0, 0.13], [1.65, 0.034, 0.03, look.hair, 4, 4, 0, 0, 0.11], [1.69, 0.016, 0.016, look.hair, 4, 4, 0, 0, 0.085]], 8);
   if (look.hat != null) {
     shell(1.14, look.hat, (sn) => 1.705 + 0.022 * front(sn) - 0.02 * back(sn));
