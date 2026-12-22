@@ -82,4 +82,12 @@ for (const { loa, beam, k, v, angle } of cases) {
   }
 }
 assert(wags <= 8, `${wags} encounters with more than 4 reversals of the bow`);
+// a boat lying at her stop stays put when you sail at her: with no way on she could only slide sideways
+for (const r of routes) {
+  let t0 = 0; for (; t0 < r.total; t0++) { r.at(t0, o); r.at(t0 + 60, p); if (o.v === 0 && p.v === 0) break; }
+  if (t0 === r.total || inMarinaZone(o.x, o.z)) continue;
+  const at = { ...o }, s = giveWayState(); let moved = 0;
+  for (let t = 0; t < 60; t += dt) { giveWay(s, r, t0 + t, dt, { x: at.x + 4 * (t - 30), z: at.z, h: Math.PI / 2, loa: 14, beam: 4.5 }, 3, ground, inMarinaZone); moved = Math.max(moved, Math.hypot(s.x - at.x, s.z - at.z)); }
+  assert(moved < 0.1, `a resting boat slides ${moved.toFixed(1)} m`);
+}
 console.log('harbour ok');

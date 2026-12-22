@@ -349,7 +349,7 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
       const back = c.L * 0.45, k0 = Math.min(1, Math.max(0, o.v - 0.6) / 2.5);
       for (let k = 0; k < NW; k++) {
         const kk = k * WS, w = k ? c.route.at(T - g.lag - kk * 0.45 - back / (o.v + 1), c.w) : o, fade = 1 - k / (NW - 1);
-        const wx = k ? w.x + g.ox * fade : x - fx * back, wz = k ? w.z + g.oz * fade : z - fz * back, half = c.B * 0.22 + kk * 0.1 * Math.min(1.4, w.v / 3);
+        const wx = k ? w.x + g.ox : x - fx * back, wz = k ? w.z + g.oz : z - fz * back, half = c.B * 0.22 + kk * 0.1 * Math.min(1.4, w.v / 3);
         const h = ocean.getHeight(wx, wz, t) + 0.07, rx = Math.cos(w.h) * half, rz = Math.sin(w.h) * half, a = k0 * fade ** 1.4 * Math.min(1, w.v / 2) * Math.min(1, kk * 0.5 + 0.4);
         const i = (n * NW + k) * 3;
         for (let j = 0; j < 3; j++) {

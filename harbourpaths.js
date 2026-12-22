@@ -75,6 +75,7 @@ export function giveWay(s, route, time, dt, me, width, ground, inHarbour) {
     const d = gap(here.x, here.z); route.at(time - s.lag + 4, q);
     if (s.lag < 40 && gap(q.x, q.z) < room && gap(q.x, q.z) < d) want = 0;
     s.side = 0; s.plan = null;
+  } else if (here.v < 0.05) { tx = s.ox; tz = s.oz; s.side = 0; s.plan = null;   // lying at her stop: she has no way on to steer with, so she stays put and you go round
   } else if (Math.hypot(here.x - me.x, here.z - me.z) < R + HORIZON * 10) {
     s.think -= dt;
     if (s.think <= 0) { s.think = THINK; decide(); }
