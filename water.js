@@ -49,13 +49,14 @@ const SNAP = MESH_HALF * CENTER_W * (2 / SEGMENTS); // centre grid step (~1.56 m
 
 // ---- wake tuning knobs ----
 const NT = 64;               // trail samples (uniform array size)
-const WAKE_DT = 0.3;         // s between samples -> trail covers NT*WAKE_DT ~ 19 s (~70 m at hull speed)
+const WAKE_DT = 0.4;         // s between samples -> trail covers NT*WAKE_DT ~ 26 s (~95 m at hull speed)
 const WAKE_BOW = 4.0;        // m ahead of the sample point where the Kelvin rings are emitted (default, sloop; see setBoat)
 const WAKE_STERN = 4.5;      // m behind the sample point where the turbulent strip starts (default, sloop; see setBoat)
-const WAKE_AMP = 0.2;        // m, ring amplitude at hull speed (3.7 m/s)
+const WAKE_AMP = 0.26;       // m, ring amplitude at hull speed (3.7 m/s)
 const WAKE_GAIN = 0.4;       // overall ring weight (overlap-normalised)
-const WAKE_FOAM_T = 9.0;     // s, e-folding age of the wake (its freshness: 1 at the transom)
-const WAKE_FOAM_FROM = 0.4;  // freshness below which the wake has no white foam left (0.4 ~ 8 s old), only aerated water
+const WAKE_FOAM_T = 24.0;    // s, e-folding age of the wake (its freshness: 1 at the transom)
+const WAKE_FOAM_FROM = 0.08; // freshness below which the wake has no white foam left, only aerated water
+const WAKE_SPREAD = 0.55;    // 1/s, turbulent spreading of the wake strip in the foam buffer (~5 m wide after 15 s)
 const FOAM_AERATE = 0.3;     // how far the body colour of bubbly water (wake, spent whitecap) goes to pale green
 const WAKE_SLICK = 0.6;      // how much of the short-wave slope the wake flattens (the smooth ribbon astern)
 
@@ -105,7 +106,7 @@ uniform float uWakeT[NT]; // sample time
 uniform vec3 uWakeLen;    // boat: bow emitter ahead (m), stern strip behind (m), wake width scale
 uniform vec3 uWakeB;      // xz centre and radius of the circle the trail can reach
 uniform float uTime;
-varying vec2 vWake;       // x: stern strip foam, y: bow-wave foam
+varying vec3 vWake;       // x: stern strip foam, y: bow-wave foam, z: wake wave height (m)
 varying vec3 vWorld;
 varying vec3 vNrm;
 varying float vDet;
@@ -189,13 +190,13 @@ void main() {
     float ph = k * (r - R);
     wh += A * sin(ph);
     wg += (dd / r) * A * (k * cos(ph) - 2.0 * qq / sig * sin(ph));
-    bowF += wgt * smoothstep(1.2, 3.5, U) * exp(-a / 3.0);
+    bowF += wgt * smoothstep(1.2, 3.5, U) * exp(-a / 7.0);
   }
   float flt = 1.0 - 0.6 * strip;
   d *= flt;
   d.y += wh;
   nxz = nxz * flt - wg;
-  vWake = vec2(strip, clamp(bowF * 1.5, 0.0, 1.0));
+  vWake = vec3(strip, clamp(bowF * 1.5, 0.0, 1.0), wh);
   wp.xyz += d;
   vWorld = wp.xyz;
   vNrm = vec3(nxz.x, ny, nxz.y);
@@ -208,7 +209,7 @@ void main() {
 // plus the same FFT detail as the ocean, shaded by the ocean FRAG with BOW_PATCH -> it IS the sea, raised into a bow wave.
 const PATCH_VERT = /* glsl */`
 attribute vec3 aBow;
-varying vec2 vWake;
+varying vec3 vWake;
 varying vec3 vWorld;
 varying vec3 vNrm;
 varying float vDet;
@@ -231,7 +232,7 @@ void main() {
   vec4 f = cascD(uD0, uCasc[0], wp.xz) + cascD(uD1, uCasc[1], wp.xz) + cascD(uD2, uCasc[2], wp.xz);
   wp.y += f.y * cK; comp = f.w * cK;
 #endif
-  vWake = vec2(0.0); vWorld = wp; vNrm = normal.y < 0.0 ? -normal : normal; vDet = 1.0 - comp; vH = wp.y; vBow = aBow;
+  vWake = vec3(0.0); vWorld = wp; vNrm = normal.y < 0.0 ? -normal : normal; vDet = 1.0 - comp; vH = wp.y; vBow = aBow;
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`;
 
@@ -256,7 +257,7 @@ uniform float uFarRough;  // unresolved far-field slope variance (Cox-Munk) -> g
 uniform float uEnvInt;
 uniform vec2 uWindDir;    // xz unit vector the wind blows toward
 uniform sampler2D uFoamPat;
-varying vec2 vWake;
+varying vec3 vWake;
 varying vec3 vWorld;
 varying vec3 vNrm;
 varying float vDet;
@@ -298,16 +299,18 @@ uniform vec2 uNF;            // camera near, far
 uniform float uDepthOn;
 #endif
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+// value noise read from a 256x256 random texture: one fetch instead of four hashes (this shader calls it dozens of times per
+// pixel), and no banding at large coordinates. Repeats every 256 cells.
+uniform sampler2D uNoise;
+float hash21(vec2 p) {   // shadow-sample dither only
+  vec3 q = fract(p.xyx * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
 }
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-             mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+  return textureLod(uNoise, (i + f + 0.5) / 256.0, 0.0).r;
 }
 float fbm3(vec2 p) {
   return vnoise(p) * 0.5 + vnoise(p * 2.03 + 7.1) * 0.3 + vnoise(p * 4.1 + 3.7) * 0.2;
@@ -317,6 +320,7 @@ float fbm3(vec2 p) {
 const mat2 LACE_ROT = mat2(0.8, 0.6, -0.6, 0.8);
 float foamPattern(vec2 p, vec2 gx, vec2 gy) {   // gx, gy: screen derivatives of p, taken by the caller (this runs inside a branch)
   p += (vec2(vnoise(p * 0.55), vnoise(p * 0.55 + 31.7)) - 0.5) * 1.6;   // first, so the clumps do not follow the noise grid
+  p += (vec2(vnoise(p * 2.7), vnoise(p * 2.7 + 11.3)) - 0.5) * 0.45;    // and the bubble cells are not an even honeycomb
   float n = smoothstep(0.25, 0.75, fbm3(LACE_ROT * p * 0.6 + 5.2));
   float fine = textureGrad(uFoamPat, LACE_ROT * p * 0.35, LACE_ROT * gx * 0.35, LACE_ROT * gy * 0.35).r;   // ~13 cm bubbles
   float coarse = textureGrad(uFoamPat, p * 0.43 + vec2(0.37, 0.11), gx * 0.43, gy * 0.43).g;                // ~33 cm cells over them: froth of mixed sizes, not a honeycomb
@@ -327,6 +331,9 @@ float foamCover(float amt, float patt) {
   float t = 1.0 - 0.86 * clamp(amt, 0.0, 1.0);
   return smoothstep(0.0, 0.25, amt) * smoothstep(t - 0.3, t + 0.12, patt) * (0.5 + 0.5 * smoothstep(0.2, 0.75, patt));
 }
+
+// height (0..1) of the churning lumps in thick foam, q in metres
+float foamH(vec2 q) { return vnoise(q * 1.8) * 0.62 + vnoise(q * 5.1 + 13.1) * 0.38; }
 
 vec3 skyColor(vec3 r) { // analytic fallback (no env map)
   float h = clamp(r.y, 0.0, 1.0);
@@ -486,7 +493,7 @@ void main() {
   float thr = uFoamThr;
   // Most of the sea has none, and the noise below is half of this shader's cost: run it only where one of the terms can be
   // non-zero (a crest near breaking, accumulated foam, the wake, storm streaks).
-  bool foamy = score + 0.2 > thr || acc > 0.14 || wk > ${WAKE_FOAM_FROM.toFixed(2)} || vWake.y > 0.0 || uBft > 6.5;
+  bool foamy = score + 0.3 > thr || acc > 0.1 || wk > ${WAKE_FOAM_FROM.toFixed(2)} || vWake.y > 0.02 || uBft > 6.5;
 #if defined(BOW_PATCH) || !defined(USE_FOAMACC)
   foamy = true;
 #endif
@@ -495,31 +502,74 @@ void main() {
     float patt = foamPattern(wp2, fgx, fgy);
     float detail = vnoise(wp2 * 7.0 + uTime * 0.3) * 0.6 + vnoise(wp2 * 17.0 - uTime * 0.2) * 0.4;
     float nFast = fbm3(wp2 * 0.9 + vec2(uTime * 0.35, -uTime * 0.22));          // patches that form/break quickly
-    float fresh = smoothstep(thr, thr + 0.12, score + (nFast - 0.5) * 0.4);
+    // wind frame (x downwind): breaking water runs down the front face and leaves streaks along it
+    vec2 wc = vec2(dot(wp2, uWindDir), dot(wp2, vec2(-uWindDir.y, uWindDir.x)));
+    vec2 wgx = vec2(dot(fgx, uWindDir), dot(fgx, vec2(-uWindDir.y, uWindDir.x))), wgy = vec2(dot(fgy, uWindDir), dot(fgy, vec2(-uWindDir.y, uWindDir.x)));
+    float far = smoothstep(60.0, 350.0, dist);                                  // lumps are sub-pixel out there: soft and even
+    // the lumps boil: two warps sliding against each other, carried downwind
+    vec2 cq = wp2 - uWindDir * uTime * 0.9 + (vec2(vnoise(wp2 * 1.1 + uTime * 0.8), vnoise(wp2 * 1.1 - uTime * 0.7 + 17.0)) - 0.5) * 0.45;
+    float h0 = mix(foamH(cq), 0.55, far);
+    vec2 toSun = L.xz / max(length(L.xz), 1e-3);
+    float relief = clamp((h0 - mix(foamH(cq + toSun * 0.16), 0.55, far)) * 3.0, -1.0, 1.0);
+    float run = vnoise(vec2(wc.x * 0.55 - uTime * 1.6, wc.y * 2.6));            // tongues spilling down the front face
+    float front = clamp(dot(vNrm.xz, uWindDir) * 4.0, -1.0, 1.0);
+    float brk = score + (nFast - 0.5) * 0.4 + (vnoise(wc * vec2(0.05, 0.11) + 3.1) - 0.5) * 0.14    // big and small breakers
+              + front * 0.03 + (run - 0.5) * 0.24 * max(front, 0.0) + (h0 - 0.55) * 0.14;          // ragged, spilling edge
+    float fresh = smoothstep(thr, thr + 0.16, brk);
 #ifdef USE_FOAMACC
     float resid = 0.0;                                                          // the accumulation buffer holds the real residue
 #else
     float nSlow = fbm3(wp2 * 0.45 - uWindDir * uTime * 0.12 + 11.3);            // slow residual foam, faked
     float resid = smoothstep(thr * 0.35, thr * 0.9, score) * smoothstep(0.45, 0.75, nSlow) * 0.55;
 #endif
-    float amt = max(max(fresh, resid) * calmK, smoothstep(0.2, 0.9, acc * 1.4));   // old foam leaves no white, only the pale bubbly water above
+    float old = max(resid * calmK, smoothstep(0.08, 0.5, acc));                 // what the crest left behind
     // wind-blown streaks (Bft 7+): noise stretched along the wind
-    vec2 wc = vec2(dot(wp2, uWindDir), dot(wp2, vec2(-uWindDir.y, uWindDir.x)));
     float stk = fbm3(vec2(wc.x * 0.03 - uTime * 0.5, wc.y * 0.9));
     float streak = smoothstep(0.5, 0.78, stk) * smoothstep(6.5, 8.0, uBft) * (0.3 + 0.7 * smoothstep(thr * 0.3, thr * 1.2, score));
     float white = smoothstep(9.5, 11.5, uBft);                                  // Bft 10+: sea largely white
-    amt = max(amt, max(streak * 0.85, white * (0.55 + 0.45 * nFast)));
-    float foam = foamCover(amt * (0.8 + 0.4 * detail), patt);
-    vec3 foamCol = (vec3(1.0) * (0.95 + 0.45 * clamp(L.y * 2.0, 0.0, 1.0)) * (0.7 + 0.5 * detail) * (0.85 + 0.15 * patt) * (0.8 + 0.3 * clamp(dot(N, L), 0.0, 1.0)) * (0.55 + 0.45 * lit) + skyHorizon * 0.1) * max(uLight, 0.11) * mix(vec3(0.55, 0.72, 1.0), vec3(1.0), uLight);   // moonlit whitecaps: faint and cool blue, not dark grey-brown stains
-    col = mix(col, foamCol, foam * 0.95);
-    alpha = mix(alpha, 1.0, foam * 0.95);
+#ifdef USE_FOAMACC
+    float young = smoothstep(0.24, 0.62, acc + (run - 0.5) * 0.25);              // just broken: still a thick, boiling sheet
+#else
+    float young = 0.0;
+#endif
+    float lip = max(max(fresh * calmK, young), white * (0.55 + 0.45 * nFast));
+    // breaking up: ragged streaks drawn out along the wind, with the bubble lace only inside them
+    vec2 dq = wc * vec2(0.55, 2.1) + (vec2(vnoise(wc * 0.9), vnoise(wc * 0.9 + 9.0)) - 0.5) * 1.8;
+    float torn = clamp((fbm3(dq) - 0.5) * 1.7 + 0.5 + (patt - 0.5) * 0.55, 0.0, 1.0);
+    float crest = smoothstep(thr + 0.06, thr + 0.2, brk) * calmK;                // the breaking lip itself: solid, lumpy
+    // thick water at the crest; its edge and holes follow the lumps and the bubble cells, never a smooth outline
+    // clots and bubbles of froth, ~10 cm: the lace cells again but much finer, bent so they make no honeycomb
+    vec2 gq = (wp2 - uWindDir * uTime * 0.9) * 0.83 + (vec2(h0, vnoise(wp2 * 3.7)) - 0.5) * 0.22;
+    float grain = mix(textureGrad(uFoamPat, gq, fgx * 0.83, fgy * 0.83).r, 0.45, smoothstep(20.0, 70.0, dist));
+    float clot = mix(vnoise(gq * 11.0), 0.5, smoothstep(20.0, 70.0, dist));
+    float rough = clamp(patt * 0.4 + h0 * 0.55 + (grain - 0.45) * 0.2 + (clot - 0.5) * 0.3, 0.0, 1.0);
+    float core = min(1.0, foamCover(max(lip * (0.4 + 0.75 * h0), crest * (0.5 + 0.8 * h0)) + 0.15 * detail * lip, rough) * 1.25);
+    float lace = max(foamCover(max(old * 0.85, lip) * (0.75 + 0.5 * detail), torn), foamCover(streak * 0.85, torn));
+    float foam = core + (1.0 - core) * lace * 0.72;
+    foam = mix(foam, smoothstep(0.0, 0.75, foam) * 0.9, far);
 
-    // wake: white water right behind the transom thinning to lace within a few boat lengths, plus the bow-wave sides (vertex trail)
-    float wn = 0.5 + 0.5 * sin(vWorld.x * 3.1 + sin(vWorld.z * 2.3) * 2.0) * sin(vWorld.z * 3.7 + sin(vWorld.x * 1.7) * 2.0);
-    wn = wn * 0.6 + 0.4 * (0.5 + 0.5 * sin(vWorld.x * 9.1 - vWorld.z * 7.3 + uTime * 0.7));
-    float wf = max(foamCover(smoothstep(${WAKE_FOAM_FROM.toFixed(2)}, 0.95, wk) * (0.8 + 0.4 * detail), patt),
-                   vWake.y * smoothstep(0.3, 0.7, wn + vWake.y * 0.4) * 0.7);
-    col = mix(col, foamCol, clamp(wf, 0.0, 1.0) * 0.9);
+    vec3 foamTint = mix(vec3(0.55, 0.72, 1.0), vec3(1.0), uLight);              // moonlit whitecaps: faint and cool blue, not dark grey-brown stains
+    float foamSun = (0.62 + 0.4 * clamp(L.y * 2.0, 0.0, 1.0)) * (0.75 + 0.35 * clamp(dot(N, L), 0.0, 1.0)) * (0.5 + 0.5 * lit);
+    // relief: sunlit lumps, shaded flanks and hollows where the green water shows through; thin foam is greyer
+    float body3 = smoothstep(0.25, 0.8, h0);
+    vec3 foamBase = mix(vec3(0.5, 0.68, 0.72), vec3(1.0), clamp(body3 * 0.8 + core * 0.3, 0.0, 1.0));
+    vec3 foamCol = (foamBase * foamSun * (0.64 + 0.24 * body3 + 0.34 * relief * (1.0 - far) + 0.14 * core + 0.1 * far) * (0.8 + 0.4 * detail) * (0.66 + 0.22 * grain + 0.48 * clot) + skyHorizon * 0.16) * max(uLight, 0.11) * foamTint;
+    col = mix(col, foamCol, foam * 0.94);
+    alpha = mix(alpha, 1.0, foam * 0.94);
+
+    // wake: boiling white water behind the transom, breaking up into streaked lace and pale bubbles; small crests on the diverging waves
+    // the buffer is stamped every frame, so it is smooth along the track (the vertex strip is beaded by its samples)
+#ifdef USE_FOAMACC
+    float wA = smoothstep(${WAKE_FOAM_FROM.toFixed(2)}, 0.85, accW);
+#else
+    float wA = smoothstep(${WAKE_FOAM_FROM.toFixed(2)}, 0.85, wk);
+#endif
+    float boil = wA > 0.0 ? smoothstep(0.28, 0.72, fbm3(wp2 * 0.75 + (vec2(vnoise(wp2 * 0.5 + uTime * 0.5), vnoise(wp2 * 0.5 - uTime * 0.4)) - 0.5) * 2.2)) : 0.0;   // upwellings and eddies
+    float wCore = min(1.0, foamCover(wA * wA * (0.25 + 0.9 * boil + 0.6 * h0), rough) * 1.25);
+    float wLace = foamCover(smoothstep(0.0, 0.45, wA) * (0.35 + 0.9 * boil), clamp(patt * 0.75 + grain * 0.4 - 0.1, 0.0, 1.0));
+    float arm = smoothstep(0.004, 0.024, vWake.z) * smoothstep(0.01, 0.12, vWake.y) * (1.0 - wA);
+    float wf = max(wCore + (1.0 - wCore) * wLace * 0.55, foamCover(arm * (0.25 + 1.0 * h0), rough) * 0.8);
+    col = mix(col, foamCol * (0.95 + 0.15 * boil * wA), clamp(wf, 0.0, 1.0) * 0.92);
     alpha = mix(alpha, 1.0, clamp(wf, 0.0, 1.0) * 0.9);
 #ifdef BOW_PATCH
     col = mix(col, foamCol * (0.9 + 0.2 * bwFine), bwFo * 0.97);
@@ -554,6 +604,7 @@ uniform vec2 uCenter;     // world xz of the (snapped) texture centre this frame
 uniform vec2 uShift;      // integer texel shift: prev lookup = ip + shift (camera snap - wind drift)
 uniform vec2 uDecay;      // per-frame decay of r (whitecap) and g (wake)
 uniform float uReset;
+uniform float uSpread;     // share of the 4-neighbour mean taken this frame (wake only)
 uniform vec4 uWave[NW];
 uniform float uPhase[NW];
 uniform float uAmp;
@@ -572,7 +623,11 @@ void main() {
   ivec2 ip = ivec2(gl_FragCoord.xy);
   ivec2 sp = ip + ivec2(floor(uShift + 0.5));
   vec2 prev = vec2(0.0);
-  if (uReset < 0.5 && sp.x >= 0 && sp.y >= 0 && sp.x < RES && sp.y < RES) prev = texelFetch(uPrev, sp, 0).xy;
+  if (uReset < 0.5 && sp.x >= 0 && sp.y >= 0 && sp.x < RES && sp.y < RES) {
+    prev = texelFetch(uPrev, sp, 0).xy;
+    if (sp.x > 0 && sp.y > 0 && sp.x < RES - 1 && sp.y < RES - 1) prev.y = mix(prev.y, 0.25 * (texelFetch(uPrev, sp + ivec2(1, 0), 0).y
+      + texelFetch(uPrev, sp - ivec2(1, 0), 0).y + texelFetch(uPrev, sp + ivec2(0, 1), 0).y + texelFetch(uPrev, sp - ivec2(0, 1), 0).y), uSpread);
+  }
   vec2 p = uCenter + ((vec2(ip) + 0.5) / RESF - 0.5) * SIZE;
   float yh = 0.0, jxx = 1.0, jzz = 1.0, jxz = 0.0;
   for (int i = 0; i < NW; i++) {
@@ -773,6 +828,8 @@ export function createOcean(scene, renderer) {
   geo.deleteAttribute('uv');
 
   const foamPat = makeFoamTexture();
+  const noiseTex = new THREE.DataTexture(Uint8Array.from({ length: 256 * 256 }, () => Math.random() * 256), 256, 256, THREE.RedFormat);
+  noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping; noiseTex.magFilter = noiseTex.minFilter = THREE.LinearFilter; noiseTex.needsUpdate = true;
   const reflRT = renderer ? new THREE.WebGLRenderTarget(4, 4, {
     type: floatRT ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RGBAFormat,
     minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true,
@@ -811,6 +868,7 @@ export function createOcean(scene, renderer) {
     uReflInv: { value: new THREE.Matrix4() },
     uPlanarOn: { value: 0 },
     uFoamPat: { value: foamPat },
+    uNoise: { value: noiseTex },
     uFoamAcc: { value: null },
     uFoamC: { value: new THREE.Vector3(0, 0, FOAM_SIZE) },
     uDepthTex: { value: null },
@@ -892,7 +950,7 @@ export function createOcean(scene, renderer) {
   let foamPass = null, foamMat = null, foamRT = null, foamI = 0, foamInit = false, foamCx = 0, foamCz = 0, foamAx = 0, foamAz = 0;
   const fu = {
     uPrev: { value: null }, uCenter: { value: new THREE.Vector2() }, uShift: { value: new THREE.Vector2() },
-    uDecay: { value: new THREE.Vector2(1, 1) }, uReset: { value: 1 },
+    uDecay: { value: new THREE.Vector2(1, 1) }, uReset: { value: 1 }, uSpread: { value: 0 },
     uWave: uniforms.uWave, uPhase: uniforms.uPhase, uAmp: uniforms.uAmp, uFoamThr: uniforms.uFoamThr,
     uBoat: { value: new THREE.Vector4(0, 0, 0, 0) }, uWakeLen: uniforms.uWakeLen,
   };
@@ -919,6 +977,7 @@ export function createOcean(scene, renderer) {
     fu.uCenter.value.set(ox, oz);
     fu.uDecay.value.set(Math.exp(-dt / tau), Math.exp(-dt / WAKE_FOAM_T));
     fu.uReset.value = foamInit ? 0 : 1;
+    fu.uSpread.value = Math.min(0.5, WAKE_SPREAD * dt);
     fu.uPrev.value = foamRT[foamI].texture;
     const prevRT = renderer.getRenderTarget(), ac = renderer.autoClear;
     renderer.autoClear = false;

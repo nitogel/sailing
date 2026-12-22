@@ -399,7 +399,9 @@ function worldUV(g) {
 
 // Hull look: (1) reflections pointing below the horizon see dark sea instead of the sky env's bright lower half;
 // (2) waterline shimmer: moving bands of sunlight reflected off the waves onto the topsides (emissive add, fades with height).
-const SHIM = { uTime: { value: 0 }, uWaterY: { value: 0 }, uShimH: { value: 0.9 }, uShim: { value: 0.25 }, uSeaCol: { value: new THREE.Color(0x1d4256) } };
+// (3) wet topsides: uWet = model-space height the paint is wet up to, at bow / midships / stern, port then starboard
+const SHIM = { uTime: { value: 0 }, uWaterY: { value: 0 }, uShimH: { value: 0.9 }, uShim: { value: 0.25 }, uSeaCol: { value: new THREE.Color(0x1d4256) },
+  uWet: { value: [-9, -9, -9, -9, -9, -9] }, uWetZ: { value: new THREE.Vector2(-5, 5) } };
 export const _SHIM = SHIM;   // debug/tuning handle
 
 // ---- sailcloth: procedural seams / patches / tapes / battens + backlit translucency (patched into MeshStandardMaterial) ----
@@ -468,8 +470,21 @@ function addShimmer(m) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, SHIM);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vShW;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvShW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vShW;\nuniform float uTime, uWaterY, uShimH, uShim;\nuniform vec3 uSeaCol;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvShW = (modelMatrix * vec4(transformed, 1.0)).xyz; vShL = transformed;');
+    sh.vertexShader = sh.vertexShader.replace('varying vec3 vShW;', 'varying vec3 vShW, vShL;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vShW, vShL;\nuniform float uTime, uWaterY, uShimH, uShim, uWet[6];\nuniform vec2 uWetZ;\nuniform vec3 uSeaCol;\nfloat gWet;')
+      // wet paint: a touch darker and mirror-smooth, with a ragged edge and runs draining down from it
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float s = clamp((vShL.z - uWetZ.x) / (uWetZ.y - uWetZ.x), 0.0, 1.0) * 2.0, z = vShL.z;
+        float top = mix(mix(mix(uWet[0], uWet[1], min(s, 1.0)), uWet[2], max(s - 1.0, 0.0)), mix(mix(uWet[3], uWet[4], min(s, 1.0)), uWet[5], max(s - 1.0, 0.0)), smoothstep(-0.4, 0.4, vShL.x));
+        top += 0.035 * sin(z * 7.3 + sin(z * 2.9) * 2.0) + 0.02 * sin(z * 19.0);
+        float run = pow(max(0.0, sin(z * 23.0 + sin(z * 5.7) * 3.0)), 12.0) * 0.16;
+        gWet = 1.0 - smoothstep(top - 0.015, top + 0.015 + run, vShL.y);
+        diffuseColor.rgb *= 1.0 - 0.24 * gWet;
+      }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.07, gWet);')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoatRoughness = mix(material.clearcoatRoughness, 0.025, gWet);\n#endif')
       .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
         'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );',
         'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );\n\t\tenvMapColor.rgb = mix( envMapColor.rgb, uSeaCol, smoothstep( 0.03, -0.12, reflectVec.y ) );'))
@@ -504,7 +519,7 @@ function buildBoat(G, M) {
   const phys = (c, o) => new THREE.MeshPhysicalMaterial({ color: c, ...o });
   M.gel = phys(C.look.hull, { roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05 });
   M.gelDS = M.gel.clone(); M.gelDS.side = DS; M.gelDS.color.setHex(C.look.trim);
-  M.anti = new THREE.MeshStandardMaterial({ color: C.look.anti, roughness: 0.8 });
+  M.anti = new THREE.MeshStandardMaterial({ color: C.look.anti, roughness: 0.8 }); addShimmer(M.anti);
   M.boot = phys(C.look.boot, { roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.08 });
   M.cove = phys(C.look.cove, { roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 });
   for (const m of [M.gel, M.boot, M.cove]) addShimmer(m);
@@ -995,7 +1010,7 @@ class HullFX {
     }
   }
 }
-const _one = new THREE.Vector3(1, 1, 1);
+const _one = new THREE.Vector3(1, 1, 1), _wp = new THREE.Vector3();
 
 export class Yacht {
   constructor(scene, ocean) {
@@ -1109,6 +1124,24 @@ export class Yacht {
     this._updateVisuals(t, dt);
     this.simT = t;
     this.hullFX.update(this, t, dt);
+    this._wetHull(t, dt);
+  }
+
+  // the sea wets the topsides as high as it reaches (plus spray, more at the bow and when it is surging up); dries in ~20 s
+  _wetHull(t, dt) {
+    const wet = SHIM.uWet.value, last = this._wl ??= [], M = this.hullFX._M, up = Math.max(0.3, M.elements[5]);
+    const v = Math.min(this.telemetry.speed || 0, 6);
+    SHIM.uWetZ.value.set(HULL.bowWL, HULL.sternZ);
+    for (let i = 0; i < 6; i++) {
+      const bow = i % 3 === 0, z = HULL.bowWL + (HULL.sternZ - HULL.bowWL) * [0.08, 0.5, 0.95][i % 3];
+      _wp.set((i < 3 ? -1 : 1) * HULL.beam(z), C.restWL, z).applyMatrix4(M);
+      const wl = C.restWL + (this.ocean.getHeight(_wp.x, _wp.z, t) - _wp.y) / up;     // model height of the water there
+      if (!Number.isFinite(wl)) continue;
+      const rise = dt > 0 && last[i] !== undefined ? Math.max(0, wl - last[i]) / dt : 0;
+      last[i] = wl;
+      const top = Math.min(wl + 0.05 + v * (bow ? 0.05 : 0.018) + Math.min(rise * 0.2, bow ? 0.45 : 0.2), C.restWL + 0.65 * (HULL.sheerY(z) - C.restWL));   // green water goes higher, but a dry strake keeps the edge readable
+      wet[i] = Math.max(top, wet[i] - 0.035 * dt);
+    }
   }
 
   _finite() {
