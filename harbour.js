@@ -4,7 +4,7 @@
 // follow your own boat and the small boats' side-step round you are local. Paths are in harbourpaths.js.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ROUTES, buildRoute, LANES, laneAt, laneLength } from './harbourpaths.js';
+import { ROUTES, buildRoute, giveWay, giveWayState, LANES, laneAt, laneLength } from './harbourpaths.js';
 import { inMarinaZone } from './marina.js';
 
 const TAU = Math.PI * 2, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -256,10 +256,11 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
   const sailMat = new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.75, side: THREE.DoubleSide }), sailGeo = sailGeometry();
   sailMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', THROUGH); };
   sailMat.customProgramCacheKey = () => 'harbourSail';
-  const craft = ROUTES.slice(0, mobile ? 3 : ROUTES.length).map((def, k) => {
+  const craft = ROUTES.map(   // the same boats on every device: players share one sea
+    (def, k) => {
     const spec = BOATS[def.type](), mesh = new THREE.Mesh(mergeGeometries(spec.g), boatMat); mesh.name = 'harbourBoat'; mesh.receiveShadow = true; mesh.rotation.order = 'YXZ'; group.add(mesh);
     let sail = null; if (def.type === 'sailer') { sail = new THREE.Mesh(sailGeo, sailMat); mesh.add(sail); }
-    return { ...spec, route: buildRoute(def), mesh, sail, s: {}, w: {}, ox: 0, oz: 0, rate: 1, lag: 0, a: {}, ph: k * 2.3 };
+    return { ...spec, route: buildRoute(def), mesh, sail, g: giveWayState(), w: {}, ph: k * 2.3 };
   });
 
   // ---- people: walkers, sitters, talkers, then the boats' crews
@@ -275,7 +276,8 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
       const a0 = rnd() * TAU; for (let i = 0; i < n; i++) { const a = a0 + i / n * TAU; folk.push({ x: x + Math.sin(a) * 0.55, y: z > -430 || x < 457 ? 1.575 : 1.53, z: z - Math.cos(a) * 0.55, h: a + Math.PI, mode: 0, talk: i / n + rnd(), scale: 0.93 + rnd() * 0.12, keep: rnd() < 0.3 }); }
     }
   }
-  for (const c of craft) for (const [x, y, z, h, mode] of c.crew) { const scale = 0.94 + rnd() * 0.08; folk.push({ boat: c, x, y: mode === 2 ? y + 0.08 - 0.92 * scale : y, z, h, mode, scale, keep: true, shade: false }); }
+  // phones: the helmsman only
+  for (const c of craft) for (const [x, y, z, h, mode] of mobile ? c.crew.slice(0, 1) : c.crew) { const scale = 0.94 + rnd() * 0.08; folk.push({ boat: c, x, y: mode === 2 ? y + 0.08 - 0.92 * scale : y, z, h, mode, scale, keep: true, shade: false }); }
   const people = createPeople(folk.length, rnd); small(people.mesh);
   const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
   const blobs = small(instanced(new THREE.CircleGeometry(0.27, 10).rotateX(-Math.PI / 2), blobMat, folk.length, 'harbourBlobs', new THREE.Vector3(CX + 30, 2, CZ), 140));
@@ -315,7 +317,8 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
   const segment = (i, a, b) => { D.subVectors(b, a); const l = D.length() || 1e-3; Q.setFromUnitVectors(UP, D.divideScalar(l)); lines.setMatrixAt(i, M2.compose(a, Q, S.set(1, l, 1))); };
 
   // ---- boat wakes (one strip mesh) and navigation lights (one point cloud)
-  const NW = 22, NB = craft.length, wpos = new Float32Array(NB * NW * 9), wcol = new Float32Array(NB * NW * 12), wuv = new Float32Array(NB * NW * 6), wix = [];
+  const NW = mobile ? 9 : 22, WS = mobile ? 2.6 : 1, NB = craft.length,   // WS: wake step; phones draw the same length in fewer pieces
+     wpos = new Float32Array(NB * NW * 9), wcol = new Float32Array(NB * NW * 12), wuv = new Float32Array(NB * NW * 6), wix = [];
   for (let b = 0; b < NB; b++) for (let k = 0; k < NW - 1; k++) for (let j = 0; j < 2; j++) { const a = (b * NW + k) * 3 + j; wix.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); }
   const wg = new THREE.BufferGeometry(); wg.setIndex(wix);
   for (const [n, a, s] of [['position', wpos, 3], ['color', wcol, 4], ['uv', wuv, 2]]) wg.setAttribute(n, new THREE.BufferAttribute(a, s).setUsage(THREE.DynamicDrawUsage));
@@ -329,46 +332,34 @@ export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groun
 
   const smp = {};
   function moveBoats(dt, t, T, dark) {
-    const yp = yacht.group.position, reach = yacht.dims.loa / 2 + 9, night = dark > 0.3;
+    const yp = yacht.group.position, night = dark > 0.3;
+    const me = { x: yp.x, z: yp.z, h: yacht.telemetry.heading || 0, loa: yacht.dims.loa, beam: yacht.dims.beam };
     for (let n = 0; n < NB; n++) {
-      const c = craft[n];
-      // In the lanes there is no room to go round you, so a boat eases to a stop while you lie across its path and then
-      // hurries to get back on time (local only). Gives up after 40 s and passes through, e.g. if you anchor in the fairway.
-      { const q = c.route.at(T - c.lag + 4, c.a), hd = yacht.telemetry.heading || 0, ux = Math.sin(hd), uz = -Math.cos(hd), half = yacht.dims.loa / 2;
-        const gap = (x, z) => { const k = clamp((x - yp.x) * ux + (z - yp.z) * uz, -half, half); return Math.hypot(x - yp.x - ux * k, z - yp.z - uz * k); };   // to your centreline
-        const room = c.B / 2 + yacht.dims.beam / 2 + 1.5, here = c.route.at(T - c.lag, c.s);
-        const blocked = c.lag < 40 && inMarinaZone(here.x, here.z) && gap(q.x, q.z) < room && gap(q.x, q.z) < gap(here.x, here.z);
-        c.rate += ((blocked ? 0 : c.lag > 0.05 ? 1.35 : 1) - c.rate) * (1 - Math.exp(-1.2 * dt));
-        c.lag = Math.max(0, c.lag + (1 - c.rate) * dt); }
-      const o = c.route.at(T - c.lag, c.s); o.v *= c.rate;
-      // keep out of your way: a side-step in open water (in the harbour there is no room: the boats just pass through)
-      let tx = 0, tz = 0; const dx = o.x - yp.x, dz = o.z - yp.z, d = Math.hypot(dx, dz) || 1;
-      if (d < reach && !inMarinaZone(o.x, o.z)) { tx = dx / d * (reach - d); tz = dz / d * (reach - d); if (groundHeight(o.x + tx, o.z + tz) > -1.5) tx = tz = 0; }
-      const e = 1 - Math.exp(-0.7 * dt); c.ox += (tx - c.ox) * e; c.oz += (tz - c.oz) * e;
-      const x = o.x + c.ox, z = o.z + c.oz, fx = Math.sin(o.h), fz = -Math.cos(o.h), hl = c.L * 0.4;
+      const c = craft[n], g = giveWay(c.g, c.route, T, dt, me, c.B, groundHeight, inMarinaZone), o = g.o;
+      const x = g.x, z = g.z, fx = Math.sin(g.h), fz = -Math.cos(g.h), hl = c.L * 0.4;
       const yb = ocean.getHeight(x + fx * hl, z + fz * hl, t), ys = ocean.getHeight(x - fx * hl, z - fz * hl, t), y = (yb + ys) / 2;
       let roll = 0.035 * Math.sin(t * 2.1 + c.ph) * (1 - Math.min(1, o.v / 5) * 0.6), pitch = Math.atan2(yb - ys, 2 * hl) + Math.min(0.09, o.v * o.v * (c.sail ? 0 : 0.0022));
       if (c.sail) {
-        const rel = Math.atan2(Math.sin(wind.dir - o.h), Math.cos(wind.dir - o.h)), side = rel < 0 ? -1 : 1;   // the side the wind blows to (+ = starboard)
+        const rel = Math.atan2(Math.sin(wind.dir - g.h), Math.cos(wind.dir - g.h)), side = rel < 0 ? -1 : 1;   // the side the wind blows to (+ = starboard)
         roll += -side * Math.min(0.26, wind.speed * 0.022) * Math.abs(Math.sin(rel));
         c.sail.scale.x = side * (0.35 + 0.65 * Math.min(1, (Math.PI - Math.abs(rel)) / 1.2));   // ponytail: no tacking; head to wind it only flattens
       }
-      c.mesh.position.set(x, y - 0.03, z); c.mesh.rotation.set(pitch, -o.h, roll); c.mesh.updateMatrix(); c.mesh.updateMatrixWorld();
+      c.mesh.position.set(x, y - 0.03, z); c.mesh.rotation.set(pitch, -g.h, roll); c.mesh.updateMatrix(); c.mesh.updateMatrixWorld();
       // wake: where the route was a moment ago
       const back = c.L * 0.45, k0 = Math.min(1, Math.max(0, o.v - 0.6) / 2.5);
       for (let k = 0; k < NW; k++) {
-        const w = k ? c.route.at(T - c.lag - k * 0.45 - back / (o.v + 1), c.w) : o, fade = 1 - k / (NW - 1);
-        const wx = k ? w.x + c.ox * fade : x - fx * back, wz = k ? w.z + c.oz * fade : z - fz * back, half = c.B * 0.22 + k * 0.1 * Math.min(1.4, w.v / 3);
-        const h = ocean.getHeight(wx, wz, t) + 0.07, rx = Math.cos(w.h) * half, rz = Math.sin(w.h) * half, a = k0 * fade ** 1.4 * Math.min(1, w.v / 2) * Math.min(1, k * 0.5 + 0.4);
+        const kk = k * WS, w = k ? c.route.at(T - g.lag - kk * 0.45 - back / (o.v + 1), c.w) : o, fade = 1 - k / (NW - 1);
+        const wx = k ? w.x + g.ox * fade : x - fx * back, wz = k ? w.z + g.oz * fade : z - fz * back, half = c.B * 0.22 + kk * 0.1 * Math.min(1.4, w.v / 3);
+        const h = ocean.getHeight(wx, wz, t) + 0.07, rx = Math.cos(w.h) * half, rz = Math.sin(w.h) * half, a = k0 * fade ** 1.4 * Math.min(1, w.v / 2) * Math.min(1, kk * 0.5 + 0.4);
         const i = (n * NW + k) * 3;
         for (let j = 0; j < 3; j++) {
           const px = wx + rx * (j - 1), pz = wz + rz * (j - 1), v = i + j;
           wpos[v * 3] = px; wpos[v * 3 + 1] = h; wpos[v * 3 + 2] = pz; wuv[v * 2] = px / 2.1; wuv[v * 2 + 1] = pz / 2.1;
-          wcol[v * 4] = wcol[v * 4 + 1] = wcol[v * 4 + 2] = 0.9; wcol[v * 4 + 3] = a * (j === 1 ? 1.1 : k < 3 ? 0 : 0.25);
+          wcol[v * 4] = wcol[v * 4 + 1] = wcol[v * 4 + 2] = 0.9; wcol[v * 4 + 3] = a * (j === 1 ? 1.1 : kk < 3 ? 0 : 0.25);
         }
       }
       if (night) {   // sidelights (seen from their own side only) and an all-round white
-        const cx = camera.position.x - x, cz = camera.position.z - z, bearing = Math.atan2(Math.sin(Math.atan2(cx, -cz) - o.h), Math.cos(Math.atan2(cx, -cz) - o.h));
+        const cx = camera.position.x - x, cz = camera.position.z - z, bearing = Math.atan2(Math.sin(Math.atan2(cx, -cz) - g.h), Math.cos(Math.atan2(cx, -cz) - g.h));
         for (let j = 0; j < 3; j++) {
           P.set(j === 2 ? 0 : (j ? 1 : -1) * c.B * 0.42, j === 2 ? (c.sail ? 7.7 : c.L > 8 ? 2.6 : 1.5) : 0.75, j === 2 ? c.L * 0.25 : -c.L * 0.25).applyMatrix4(c.mesh.matrixWorld);
           P.toArray(lpos, (n * 3 + j) * 3);
