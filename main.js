@@ -83,7 +83,7 @@ ocean.mesh.material.uniforms.skyHorizon?.value.copy(scene.fog.color);
 const clouds = createClouds(scene, sun);
 ocean.onMirrorCamera = (cam, rt) => clouds.prepare(renderer, cam, 'refl', rt); // half-res clouds for the water reflection
 const islands = createIslands(scene, MOBILE);
-const spray = createSpray(scene), _windV = new THREE.Vector3(), _windB = new THREE.Vector3();
+const spray = createSpray(scene, MOBILE), _windV = new THREE.Vector3(), _windB = new THREE.Vector3();
 const windAt = (x, z) => wind.sample(x, z, _windB);   // local true wind (m/s, blowing toward) for the chart's barbs
 spray.setSun(sun);
 const yacht = new Yacht(scene, ocean);
