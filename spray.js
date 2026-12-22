@@ -92,7 +92,7 @@ export function createSpray(scene, mobile = false) {
       const l = rnd(0.3, 2.6), u = up * rnd(0.35, 1.25);
       const vx = bv.x * 0.75 + lat.x * l + rnd(-0.8, 0.8), vz = bv.z * 0.75 + lat.z * l + rnd(-0.8, 0.8);
       const x = p.x + rnd(-jit, jit), y = p.y + rnd(0, 0.5 * jit), z = p.z + rnd(-jit, jit);
-      if (sheet) emit(x, y, z, vx, u * 0.8, vz, rnd(0.3, 0.75) * Math.sqrt(K), rnd(0.6, 1.3), rnd(0.75, 1.0), true);
+      if (sheet) emit(x, y, z, vx, u * 0.8, vz, rnd(0.35, 0.9) * Math.sqrt(K), rnd(0.6, 1.3), rnd(0.75, 1.0), true);
       else emit(x, y, z, vx * rnd(0.8, 1.2), u, vz * rnd(0.8, 1.2), (0.022 + 0.05 * Math.random() ** 2) * K ** 0.3, rnd(0.6, 1.8), rnd(0.65, 1.0), false);
     }
   }
@@ -127,10 +127,11 @@ export function createSpray(scene, mobile = false) {
     if (down > thr && cool <= 0) peak = Math.max(peak, down);
     if (peak && down < peak * 0.85) {          // the plunge has bottomed out: one sea thrown up, sized by the impact
       const hit = smooth(thr - 0.1 * sc, thr + 0.4 * sc, peak); peak = 0; cool = rnd(2.5, 4); points.userData.bursts++;
-      const up = (3.6 + 2.6 * hit) * K ** 0.25;
+      const up = (4.4 + 3.4 * hit) * K ** 0.25;
       const much = RATE * Math.sqrt(K) * (0.25 + 0.75 * smooth(7, 15, tws));
-      // most of it off the windward bow, so it flies across the foredeck to leeward; a smaller wing peels off to leeward
-      for (const [side, share, out] of [[-lee, 1, -0.25], [lee, 0.4, 0.8]]) {
+      // most of it off the windward bow, so it flies across the foredeck to leeward; wings thrown outboard on both sides show
+      // past the hull and the sails from astern
+      for (const [side, share, out] of [[-lee, 1, -0.25], [lee, 0.6, 1.4], [-lee, 0.35, 1.2]]) {
         _lat.copy(_rt).multiplyScalar(side * HULL.beam(HULL.bowWL + 1.2 * K));
         _e.copy(_p).add(_lat);
         _lat.copy(_rt).multiplyScalar(side * out);
