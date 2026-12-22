@@ -52,11 +52,11 @@ const NT = 64;               // trail samples (uniform array size)
 const WAKE_DT = 0.4;         // s between samples -> trail covers NT*WAKE_DT ~ 26 s (~95 m at hull speed)
 const WAKE_BOW = 4.0;        // m ahead of the sample point where the Kelvin rings are emitted (default, sloop; see setBoat)
 const WAKE_STERN = 4.5;      // m behind the sample point where the turbulent strip starts (default, sloop; see setBoat)
-const WAKE_AMP = 0.2;        // m, ring amplitude at hull speed (3.7 m/s)
+const WAKE_AMP = 0.26;       // m, ring amplitude at hull speed (3.7 m/s)
 const WAKE_GAIN = 0.4;       // overall ring weight (overlap-normalised)
 const WAKE_FOAM_T = 18.0;    // s, e-folding age of the wake (its freshness: 1 at the transom)
-const WAKE_FOAM_FROM = 0.14; // freshness below which the wake has no white foam left, only aerated water
-const WAKE_SPREAD = 1.6;     // 1/s, turbulent spreading of the wake strip in the foam buffer (~7 m wide after 15 s)
+const WAKE_FOAM_FROM = 0.08; // freshness below which the wake has no white foam left, only aerated water
+const WAKE_SPREAD = 0.9;     // 1/s, turbulent spreading of the wake strip in the foam buffer (~5 m wide after 15 s)
 const FOAM_AERATE = 0.3;     // how far the body colour of bubbly water (wake, spent whitecap) goes to pale green
 const WAKE_SLICK = 0.6;      // how much of the short-wave slope the wake flattens (the smooth ribbon astern)
 
@@ -299,10 +299,10 @@ uniform vec2 uNF;            // camera near, far
 uniform float uDepthOn;
 #endif
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+float hash21(vec2 p) {   // Hoskins: noise coordinates reach tens of thousands (world position x frequency + time), a x123 hash bands there
+  vec3 q = fract(p.xyx * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
 }
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -556,12 +556,18 @@ void main() {
     alpha = mix(alpha, 1.0, foam * 0.94);
 
     // wake: boiling white water behind the transom, breaking up into streaked lace and pale bubbles; small crests on the diverging waves
-    float wA = smoothstep(${WAKE_FOAM_FROM.toFixed(2)}, 0.9, wk);
-    float wCore = foamCover((wA * wA) * (0.35 + 1.0 * h0 + 0.15 * detail), patt);
-    float wLace = foamCover(wA * (0.6 + 0.6 * detail), clamp(patt * 0.7 + h0 * 0.45 - 0.1, 0.0, 1.0));
-    float arm = smoothstep(0.025, 0.085, vWake.z) * smoothstep(0.02, 0.3, vWake.y) * (1.0 - wA);
-    float wf = max(wCore + (1.0 - wCore) * wLace * 0.55, foamCover(arm * (0.35 + 0.7 * h0), torn) * 0.75);
-    col = mix(col, foamCol * (0.88 + 0.12 * wCore), clamp(wf, 0.0, 1.0) * 0.9);
+    // the buffer is stamped every frame, so it is smooth along the track (the vertex strip is beaded by its samples)
+#ifdef USE_FOAMACC
+    float wA = smoothstep(${WAKE_FOAM_FROM.toFixed(2)}, 0.85, accW);
+#else
+    float wA = smoothstep(${WAKE_FOAM_FROM.toFixed(2)}, 0.85, wk);
+#endif
+    float boil = wA > 0.0 ? smoothstep(0.28, 0.72, fbm3(wp2 * 0.75 + (vec2(vnoise(wp2 * 0.5 + uTime * 0.5), vnoise(wp2 * 0.5 - uTime * 0.4)) - 0.5) * 2.2)) : 0.0;   // upwellings and eddies
+    float wCore = min(1.0, foamCover(wA * wA * (0.25 + 0.9 * boil + 0.6 * h0), rough) * 1.25);
+    float wLace = foamCover(smoothstep(0.0, 0.6, wA) * (0.3 + 0.9 * boil), clamp(patt * 0.75 + grain * 0.4 - 0.1, 0.0, 1.0));
+    float arm = smoothstep(0.006, 0.035, vWake.z) * smoothstep(0.015, 0.2, vWake.y) * (1.0 - wA);
+    float wf = max(wCore + (1.0 - wCore) * wLace * 0.55, foamCover(arm * (0.3 + 0.8 * h0), rough) * 0.8);
+    col = mix(col, foamCol * (0.95 + 0.15 * boil * wA), clamp(wf, 0.0, 1.0) * 0.92);
     alpha = mix(alpha, 1.0, clamp(wf, 0.0, 1.0) * 0.9);
 #ifdef BOW_PATCH
     col = mix(col, foamCol * (0.9 + 0.2 * bwFine), bwFo * 0.97);
