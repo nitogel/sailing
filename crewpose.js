@@ -17,17 +17,19 @@ export function solve2(root, target, l1, l2, pole, joint, end) {
 }
 
 const ease = (k) => k * k * (3 - 2 * k);
+const step = (from, to, max) => from + Math.min(max, Math.max(-max, to - from));
 
 // Hand over hand on a wheel. h = { g: grip angle in the wheel's own frame, k: 0..1 while re-gripping (1 = holding), from, to }.
 // wheel = wheel rotation; [lo, hi] = the arc (boat frame) this hand is comfortable in. Sets h.a (angle of the hand) and h.lift (0..1).
-export function handOnWheel(h, wheel, lo, hi, canMove, dt, dur = 0.24) {
+export function handOnWheel(h, wheel, lo, hi, canMove, dt, dur = 0.24, max = Infinity) {   // max: radians the hand may travel this call
+  const was = h.a;
   if (h.k >= 1) {
     const a = h.g + wheel;
     if (canMove && (a > hi + 0.08 || a < lo - 0.08)) { h.from = Math.min(hi + 0.25, Math.max(lo - 0.25, a)); h.to = a > hi ? lo + 0.12 : hi - 0.12; h.k = 0; }
-    else { h.a = Math.min(hi + 0.2, Math.max(lo - 0.2, a)); h.g = h.a - wheel; h.lift = 0; return h; }   // the other hand is busy: the rim runs through
+    else { h.a = step(was, Math.min(hi + 0.2, Math.max(lo - 0.2, a)), max); h.g = h.a - wheel; h.lift = 0; return h; }   // the other hand is busy: the rim runs through
   }
   h.k = Math.min(1, h.k + dt / dur);
-  h.a = h.from + (h.to - h.from) * ease(h.k); h.lift = Math.sin(Math.PI * h.k);
+  h.a = step(was, h.from + (h.to - h.from) * ease(h.k), max); h.lift = Math.sin(Math.PI * h.k);
   if (h.k >= 1) h.g = h.a - wheel;
   return h;
 }

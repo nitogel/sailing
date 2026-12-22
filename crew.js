@@ -197,10 +197,10 @@ const STATION = {
     T.anchor.set(x, floorAt(x, z), z);
     T.P.set(x, T.anchor.y + 0.91 * p.s, z); T.pitch = 0.07; T.twist = END ? s * 0.15 : s * 0.1;
     feetAt(T, T.anchor, 0, 0.19, 0.05);
-    const mid = PI / 2 - s * (END ? 1.1 : HAN ? 0.05 : 0.62), span = END ? 0.75 : 1.0;
+    const mid = PI / 2 - p.sw * (END ? 1.1 : HAN ? 0.05 : 0.62), span = END ? 0.75 : 1.0;
     for (let k = 0; k < 2; k++) {
       const w = p.wheel[k], side = k ? 1 : -1;
-      handOnWheel(w, c.wheel, k ? mid - span : mid - 0.08, k ? mid + 0.08 : mid + span, p.wheel[1 - k].k >= 1, c.dt, c.fast ? 0.17 : 0.26);
+      handOnWheel(w, c.wheel, k ? mid - span : mid - 0.08, k ? mid + 0.08 : mid + span, p.wheel[1 - k].k >= 1, c.dt, c.fast ? 0.17 : 0.26, 5 * c.dt / R);
       const ca = Math.cos(w.a), sa = Math.sin(w.a), lift = 0.055 * w.lift;
       h0.set(wx + ca * (R + lift), DECK.wheelY + sa * (R + lift), DECK.wheelZ + 0.085 + lift);
       const h = T.hands[k];
@@ -338,6 +338,7 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
     for (const p of people) {
       if (p.fresh) { p.side = side; if (p.role === 'mate') p.sideAt = 0; }
       else if (p.side !== side && t >= p.sideAt) p.side = side;
+      p.sw = p.fresh ? p.side : p.sw + clamp(p.side - p.sw, -4 * dt, 4 * dt);   // his arc on the rim slides round with him, over half a second
       // ---- the job
       let kind, z = p.z0;
       if (p.role === 'helm') kind = 'helm';
@@ -473,8 +474,8 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
     for (let n = 0; n < 2; n++) {
       const h = p.hands[n], g = T.hands[n];
       a1.copy(g.pos); if (p.duck > 0.01 && !T.sit && p.role !== 'helm') a1.y -= p.duck * 0.25;
-      // never faster than 4 m/s (the helmsman's hands must keep up with the rim)
-      const m = fresh ? 1 : Math.min(ease(g.rate, dt), p.role === 'helm' ? 1 : 4 * dt / (h.pos.distanceTo(a1) || 1));
+      // never faster than 4 m/s; 6 for the helmsman, whose hands must keep up with the rim
+      const m = fresh ? 1 : Math.min(ease(g.rate, dt), (p.role === 'helm' ? 6 : 4) * dt / (h.pos.distanceTo(a1) || 1));
       h.pos.lerp(a1, m); h.dir.lerp(g.dir, m); h.back.lerp(g.back, m); h.pole.lerp(g.pole, m);
     }
 
