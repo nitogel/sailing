@@ -110,12 +110,17 @@
   #race .btns #rCall { border-color: var(--acc); color: var(--acc); }
   #race.idle #rState { color: var(--dim); }
   #race.idle .clock, #race.idle .meta, #race.idle .res, #race.idle #rMsg:not([style*="color"]) { display: none; }
-  #race.idle #rNext { font-size: 13px; }
+  #race.idle #rNext { font-size: 12px; white-space: normal; }
+  /* desktop, no race on: mobile.js tucks the panel under the status block, out of the view */
+  #tl #race { width: 200px; flex: none; padding: 8px; }
+  #tl #race.idle #rState, #tl #race.idle .next .lbl { display: none; }
+  #tl #race .btns { margin-top: 6px; } #tl #race .btns button { letter-spacing: .04em; font-size: 10px; }
   #rBoard { margin-top: 8px; border-top: 1px solid var(--line); text-align: left; }
   #rBoard .bh { color: var(--dim); letter-spacing: .14em; padding: 6px 0 2px; font-size: 11px; display: flex; justify-content: space-between; gap: 8px; }
   #rBoard .bh span { letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #rBoard .br { display: grid; grid-template-columns: 16px 1fr auto 30px; gap: 6px; padding: 1px 4px; border-radius: 4px; font-variant-numeric: tabular-nums; }
   #rBoard .br i { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #rBoard .br i:only-child { grid-column: 1 / -1; white-space: normal; }
   #rBoard .br u { text-decoration: none; color: var(--warn); font-size: 10px; align-self: center; }
   #rBoard .br.me { background: rgba(92,200,255,.18); color: var(--acc); }
   #warn { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: var(--r); background: var(--warn); color: #170f02; font-size: 14px; font-weight: 700; letter-spacing: .1em; text-align: center; }
@@ -132,6 +137,7 @@
   body.m #tr { grid-area: 1 / 2; flex-direction: row; align-items: flex-start; gap: 6px; }
   body.m #tc > * { max-width: 300px; }
   body.m #hud { width: 184px; padding: 6px 10px; } body.m #sea { font-size: 11px; white-space: nowrap; }
+  body.m #race, body.m #drawer > * { flex: none; }
   body.m #race { padding: 6px 10px; } body.m #rTime { font-size: 30px; } body.m #rNext { font-size: 14px; }
   body.m #tc #race.idle, body.m #tc #rBoard, body.m #tc #race .btns { display: none; }
   body.m #ui #micBtn, body.m #mBtn, body.m #dock button { width: 44px; height: 44px; }
@@ -140,7 +146,7 @@
   body.m.more #drawer { display: flex; }
   body.m #drawer #dock { justify-content: center; max-width: none; flex: none; gap: 4px; }
   body.m #drawer #side { align-items: center; overflow: visible; min-height: auto; flex: none; width: 100%; }
-  body.m #drawer #race { max-width: 340px; }
+  body.m #drawer #race { max-width: 340px; } body.m #drawer #rBoard { order: 1; }   /* buttons above a long board */
   body.m #drawer #side .panel, body.m #drawer #vhf, body.m #drawer #radio { width: min(340px, 100%); }
   body.m #drawer button, body.m #drawer select, body.m #drawer input, body.m #drawer .mh, body.m #drawer .hhead, body.m #hint button { min-height: 44px; }
   body.m #minimap button { width: 44px !important; height: 44px !important; }
@@ -166,6 +172,15 @@
     body.m #bottom > #instruments { grid-area: 2 / 2; --ki: .55; }
     body.m #bottom > #minimap { grid-area: 2 / 3; }
     body.m.ctl #bottom > #instruments { --ki: 1.18; }
+    /* little height: the race panel in as few lines as it can */
+    body.m #tc { gap: 4px; }
+    body.m #tc > * { max-width: 340px; }
+    body.m #warn { padding: 3px 12px; font-size: 12px; }
+    body.m #race { padding: 4px 10px; }
+    body.m #tc #race .next .lbl, body.m #tc #rState { display: none; }   /* OCS / penalty are said in rMsg too */
+    body.m #tc #rTime { font-size: 22px; }
+    body.m #tc #rNext { font-size: 13px; white-space: normal; }
+    body.m #tc #race .meta, body.m #tc #rMsg { margin-top: 2px; padding-top: 2px; min-height: 0; font-size: 11px; line-height: 1.35; }
   }
 
   /* loader */

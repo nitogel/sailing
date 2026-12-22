@@ -54,6 +54,12 @@ export function barb(ctx, kn) {
   ctx.stroke(); ctx.fill();                                         // the fill only finds the pennants (the rest has no area)
 }
 
+// Chart labels that would pile up: most important first (lowest p), one that would touch a placed box is dropped.
+// Boxes are centre x, y and half sizes w, h; `taken` is extended, so a later call avoids the earlier labels too.
+export function placeLabels(items, taken = []) {
+  return items.sort((a, b) => a.p - b.p).filter((a) => !taken.some((b) => Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.y - b.y) < a.h + b.h) && taken.push(a));
+}
+
 export function createMinimap(groundHeight, places = []) {
   const rank = ['land', 'sea', 'town'], names = [...places].sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind));
   // ---------------------------------------------------------------- DOM
@@ -166,6 +172,11 @@ export function createMinimap(groundHeight, places = []) {
     const rs = range * S / base;                      // range actually visible (half-width, m)
     const bx = s.x, bz = s.z, h = s.heading || 0;
     const rot = mode === 2 ? h : 0;
+    const tags = [], townNames = [], symbols = [];   // labels, queued in screen coords from the chart centre
+    function tag(list, p, lines, x, y, color, font = fMain, halo = 3) {
+      ctx.font = font;
+      list.push({ p, lines, x, y, color, font, halo, w: Math.max(...lines.map((t) => ctx.measureText(t).width)) / 2 + 2, h: lines.length * 5 * fs });
+    }
     const cr = Math.cos(-rot), sr = Math.sin(-rot);   // screen = R(-rot) * ((x-bx)k, (z-bz)k)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, S, S);
@@ -185,16 +196,12 @@ export function createMinimap(groundHeight, places = []) {
 
     // names, upright whatever way the chart is turned. Coarse view: islands and channels; close view: towns too
     if (range >= 500) {
-      const c = Math.cos(rot), q = Math.sin(rot), put = [];
-      for (const p of names) {   // islands first, then channels, then towns; a name that would touch one already there is left out
+      const c = Math.cos(rot), q = Math.sin(rot);
+      for (const p of names) {   // islands first, then channels, then towns
         const X = (p.x - bx) * k, Y = (p.z - bz) * k, sx = X * c + Y * q, sy = Y * c - X * q;
         if (Math.max(Math.abs(sx), Math.abs(sy)) > half) continue;
-        ctx.font = (p.kind === 'sea' ? 'italic ' : '') + (p.kind === 'town' ? 8.5 : 10) * fs + 'px ' + MONO;
-        const w = ctx.measureText(p.name).width / 2 + 3; if (put.some((o) => Math.abs(o[0] - sx) < o[2] + w && Math.abs(o[1] - sy) < 11 * fs)) continue;
-        put.push([sx, sy, w]);
-        ctx.save(); ctx.translate(X, Y); ctx.rotate(rot); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.strokeText(p.name, 0, 0);
-        ctx.fillStyle = p.kind === 'sea' ? '#3f7fae' : p.kind === 'town' ? '#5b4a1c' : '#3a2f10'; ctx.fillText(p.name, 0, 0); ctx.restore();
+        tag(townNames, 0, [p.name], sx, sy, p.kind === 'sea' ? '#3f7fae' : p.kind === 'town' ? '#5b4a1c' : '#3a2f10',
+          (p.kind === 'sea' ? 'italic ' : '') + (p.kind === 'town' ? 8.5 : 10) * fs + 'px ' + MONO, 2.5);
       }
     }
 
@@ -287,9 +294,8 @@ export function createMinimap(groundHeight, places = []) {
           ctx.strokeStyle = MAG; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
           if (vec && d > 1) {
             const vm = (cvx * (m.x - bx) + cvz * (m.z - bz)) / d;   // speed made good toward this mark
-            text(deg3(Math.atan2(m.x - bx, -(m.z - bz))) + '\u00B0 ' + fmt(d), ex * 0.5, ey * 0.5 - 14, MAG);
-            text('ETA ' + (vm > 0.3 && d / vm < 5999 ? mmss(d / vm) : '--'), ex * 0.5, ey * 0.5 - 4, MAG);
-          } else text(fmt(d), ex * 0.5 + 0, ey * 0.5 - 8, MAG);
+            tag(tags, 1, [deg3(Math.atan2(m.x - bx, -(m.z - bz))) + '\u00B0 ' + fmt(d), 'ETA ' + (vm > 0.3 && d / vm < 5999 ? mmss(d / vm) : '--')], ex * 0.5, ey * 0.5 - 9, MAG);
+          } else tag(tags, 1, [fmt(d)], ex * 0.5, ey * 0.5 - 8, MAG);
         }
         if (m.kind === 'lighthouse') { // chart symbol: magenta light flare + black star, not clamped to the border
           if (out) continue;
@@ -302,7 +308,8 @@ export function createMinimap(groundHeight, places = []) {
           for (let j = 0; j < 10; j++) { const a = j * Math.PI / 5, r = j % 2 ? 2 : 4.5; ctx.lineTo(Math.sin(a) * r, -Math.cos(a) * r); }
           ctx.closePath(); ctx.fillStyle = '#111'; ctx.fill();
           ctx.restore();
-          if (m.label) text(m.label, X, Y + 12, '#1d2a36');
+          symbols.push({ x: X, y: Y, w: 5, h: 5 });
+          if (m.label) tag(tags, 5, [m.label], X, Y + 12, '#1d2a36');
           continue;
         }
         if (out && m.kind === 'light') continue;
@@ -334,7 +341,8 @@ export function createMinimap(groundHeight, places = []) {
           ctx.fillStyle = m.color || (m.kind === 'pin' ? '#FFE02E' : '#FF8A1F'); ctx.fill(); ctx.stroke();
         }
         ctx.restore();
-        if (m.label) text(m.label, X, Y + 12, '#1d2a36');
+        symbols.push({ x: X, y: Y, w: 5, h: 5 });
+        if (m.label) tag(tags, m.next ? 2 : m.kind === 'light' ? 5 : 3, [m.label], X, Y + 12, '#1d2a36');
       }
     }
 
@@ -372,8 +380,8 @@ export function createMinimap(groundHeight, places = []) {
       ctx.restore();
       if (big || danger) {
         const d = Math.hypot(rx, rz), info = (q.name || 'AIS') + '  ' + ((q.sog || 0) * KN).toFixed(1) + 'kn  ' + (d < 1852 ? Math.round(d) + 'm' : (d / 1852).toFixed(1) + 'nm');
-        text(info, X, Y - 14, danger ? '#b0160f' : '#155f31', 'center');
-        if (danger) text('CPA ' + Math.round(cpa) + 'm  TCPA ' + Math.floor(tc / 60) + ':' + String(Math.round(tc % 60)).padStart(2, '0'), X, Y + 18, '#b0160f', 'center');
+        tag(tags, danger ? 0 : 4, [info], X, Y - 14, danger ? '#b0160f' : '#155f31');
+        if (danger) tag(tags, 0, ['CPA ' + Math.round(cpa) + 'm  TCPA ' + Math.floor(tc / 60) + ':' + String(Math.round(tc % 60)).padStart(2, '0')], X, Y + 18, '#b0160f');
       }
     }
     ctx.save(); ctx.rotate(h - rot);
@@ -386,6 +394,15 @@ export function createMinimap(groundHeight, places = []) {
     ctx.bezierCurveTo(-4.5, 5, -5, -2, 0, -8); ctx.closePath();
     ctx.fillStyle = '#1a1a1a'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
     ctx.restore();
+
+    // labels: targets and marks first, then place names, which also keep off the symbols and own boat
+    const taken = [], shown = placeLabels(tags, taken);
+    taken.push(...symbols, { x: 0, y: 0, w: 5, h: 8 });
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.8)';
+    for (const t of [...placeLabels(townNames, taken), ...shown]) {
+      ctx.font = t.font; ctx.lineWidth = t.halo; ctx.fillStyle = t.color;
+      for (let i = 0; i < t.lines.length; i++) { const y = t.y + (i - (t.lines.length - 1) / 2) * 10 * fs; ctx.strokeText(t.lines[i], t.x, y); ctx.fillText(t.lines[i], t.x, y); }
+    }
     ctx.restore();
 
     // ---- fixed HUD bits (top-left N, top-right wind, bottom-left scale)
