@@ -298,7 +298,6 @@ addEventListener('error', e => loadFail(/webgl/i.test(e.message) ? 'Your browser
 <div id="drawer"></div>
 </div>
 <div id="raceMark"></div>
-<script type="module" src="main.js" onerror="loadFail()"></script>
-<script type="module" src="mobile.js"></script>
+<script type="module" src="mobile.js" onerror="loadFail()"></script><!-- imports main.js. Do not load main.js here too: Safari mishandles a module with top-level await that is loaded from two places -->
 </body>
 </html>
