@@ -115,7 +115,7 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     const g = new THREE.Group(), sh = new THREE.Shape();
     sh.moveTo(-1.4, -4.2); sh.lineTo(1.4, -4.2); sh.lineTo(1.6, 0.5); sh.lineTo(0, 5); sh.lineTo(-1.6, 0.5); sh.closePath();
     const hg = new THREE.ExtrudeGeometry(sh, { depth: 1.0, bevelEnabled: false }); hg.rotateX(-Math.PI / 2); hg.translate(0, -0.4, 0);
-    const add = (geo, mt, x, y, z) => { const o = new THREE.Mesh(geo, mt); o.position.set(x, y, z); g.add(o); return o; };
+    const add = (geo, mt, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mt); o.position.set(x, y, z); g.add(o); return o; };
     add(hg, M.white); add(new THREE.BoxGeometry(2.0, 1.1, 2.2), M.white, 0, 1.15, 0.8); add(new THREE.BoxGeometry(2.05, 0.25, 2.25), M.navy, 0, 0.7, 0.8);
     add(new THREE.CylinderGeometry(0.04, 0.05, 3.5, 6), M.dark, 0, 3.45, 0.8);
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.75).translate(0.55, 0, 0), M.flagO); fl.rotation.y = Math.PI / 2; fl.position.set(0, 4.9, 0.85); g.add(fl);
