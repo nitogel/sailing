@@ -4,7 +4,7 @@
 // Rig numbers below are copied from yacht.js C0 (sloop) / ENDEAVOUR (keep in sync if the boats change); paint colours come from yacht.js LOOKS.
 // Per boat: ~14 draw calls (hull x5 materials, trim, dark, foil, mast+rig, boom, 3 sails, label). Only the sail grids are per-peer.
 import * as THREE from 'three';
-import { sailCloth, teakTexture, mergeGeos, LOOKS } from './yacht.js';
+import { sailCloth, sailOff, SAIL_REST, teakTexture, mergeGeos, LOOKS } from './yacht.js';
 import { createNavLights } from './navlights.js';
 
 const SLOOP = {
@@ -215,7 +215,7 @@ function type(id) {
   const boom = new THREE.CylinderGeometry(D.boomR, D.boomR, D.boomLen, 8); boom.rotateX(Math.PI / 2); boom.translate(0, 0, D.boomOff);
   const foils = [foilPoly(D.keel, D.kt), ...(D.twin ? [-D.twin, D.twin] : [0]).map(x => place(foilPoly(D.rudder, D.rt), x, 0, 0))];
   if (D.bulb) { const [r, k, y, z] = D.bulb, b = new THREE.SphereGeometry(r, 12, 8); b.scale(1, 1, k); b.computeVertexNormals(); foils.push(place(b, 0, y, z)); }
-  const dp = deckParts(D), cloth = (H, panel, o = {}) => sailCloth(std(D.sail, { roughness: 0.62, ...o }), { H, panel, battens: 0, k: D.k });
+  const dp = deckParts(D), cloth = (H, panel) => sailCloth(std(Lk.sail, { roughness: Lk.cloth.rough }), { H, panel, battens: 0, k: D.k, crease: true, ...Lk.cloth });
   const jibH = Math.hypot(D.jdy, D.jdz), spinH = Math.hypot(D.head[0] - D.tack[0], D.head[1] - D.tack[1], D.head[2] - D.tack[2]);
   return TYPES[id] = {
     D, hull: hullGeometry(D), mast: mergeGeos([mastRig(D), ...(D.ll ? [lifelines(D)] : [])]), boom, foil: mergeGeos(foils), trim: dp.trim, dark: dp.dark, canvas: dp.canvas, canvasMat: std(Lk.canvas ?? D.sail, { roughness: 0.92 }),
@@ -228,7 +228,7 @@ function type(id) {
       std(tex ? 0xffffff : 0x9a6a3a, { map: tex, roughness: 0.75 })],
     trimMat: phys(Lk.trim, { roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05 }), darkMat: phys(0x0b121a, { roughness: 0.08, metalness: 0.2, clearcoat: 1 }),
     foilMat: std(Lk.foil, { roughness: 0.55 }), alu: Lk.spar ? std(Lk.spar, { roughness: 0.45 }) : std(0xb8bcc2, { metalness: 0.6, roughness: 0.4 }),
-    main: cloth(D.mainLuffH, D.panel, {}), jib: cloth(jibH, D.panel), stay: D.stay ? cloth(Math.hypot(D.stay.dy, D.stay.dz), D.panel) : null,
+    main: cloth(D.mainLuffH, D.panel), jib: cloth(jibH, D.panel), stay: D.stay ? cloth(Math.hypot(D.stay.dy, D.stay.dz), D.panel) : null,
     spin: sailCloth(std(0xffffff, { vertexColors: true, roughness: 0.62 }), { H: spinH, panel: D.panelS, battens: 0, k: D.k }),
   };
 }
@@ -248,15 +248,15 @@ function gridMesh(nu, nv, mat, colors) {
   }
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; return m;
 }
+const _d = { ...SAIL_REST };
 // fill a sail grid like Yacht._shapeSail: luff(v,out), chord(v), hm(v) = cloth height; theta = sheet angle about +Y, camber from alpha
 function shape(m, nu, nv, luff, chord, hm, theta, alpha, flap, t, phase, P, rise, stop = -Infinity) {   // stop: z of the shrouds, the cloth stays aft of them
   const pos = m.geometry.attributes.position, uv = m.geometry.attributes.uv, sl = m.geometry.attributes.sl, s = clamp(alpha / 0.2, -1, 1) * (1 - flap);
-  const dx = Math.sin(theta), dz = Math.cos(theta);
+  const dx = Math.sin(theta), dz = Math.cos(theta); _d.flap = flap; _d.ph = t * 11;
   for (let j = 0; j <= nv; j++) {
     const v = j / nv; luff(v, P); const len = chord(v), h = hm(v);
     for (let i = 0; i <= nu; i++) {
-      const u = i / nu, k = j * (nu + 1) + i, off = -s * 0.13 * len * 4 * u * (1 - u) * (1 - 0.35 * v) +
-        flap * len * 0.16 * Math.pow(u, 1.4) * (Math.sin(t * 13 + phase + u * 7 - v * 3) * 0.6 + Math.sin(t * 21 + phase * 1.7 - u * 4 + v * 6) * 0.4);
+      const u = i / nu, k = j * (nu + 1) + i, off = sailOff(u, v, len, _d, s, 0.13, phase);
       uv.setXY(k, len * u, h); sl.setX(k, len);
       pos.setXYZ(k, P.x + dx * len * u + dz * off, P.y + (rise ? rise(v) * u : 0), i ? Math.max(stop, P.z + dz * len * u - dx * off) : P.z);
     }
