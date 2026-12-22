@@ -902,6 +902,8 @@ const _cover = new THREE.Color(0x2b4a78), _WL = new THREE.Vector3(), _w = new TH
 //  * contact foam ribbon on the hull at the live waterline + bow-wave cushion
 // ---------------------------------------------------------------------------
 export const HULL = { bowZ: VH.z0, bowWL: VH.z0 + VH.bowOff, sternZ: VH.z1, beam: (z) => vB(sOfZ(z)), sheerY: (z) => vYd(sOfZ(z)), sOfZ,
+  // first station from the stem whose keel reaches down to model height y: where an overhanging bow actually meets the water
+  entry: (y) => { let a = 0, b = VH.sF; if (vYb(0) <= y) return 0; for (let k = 0; k < 14; k++) { const m = (a + b) / 2; if (vYb(m) > y) a = m; else b = m; } return b; },
   // hull skin at station s (0 stem .. 1 transom), model height y (clamped to the side): o = [half-breadth x, z]. Bow wave hugs this.
   skin: (s, y, o) => { const yb = vYb(s), yd = vYd(s); y = clamp(y, yb + 0.02, yd - 0.02); o[0] = vSecX(s, y); o[1] = hz(s, y, yb, yd); return o; } };
 
