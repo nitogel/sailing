@@ -1,5 +1,6 @@
 // harbourpaths.js - pure paths for harbour.js (no three, runs in node): small boats' closed routes and the walkers' lanes.
-// Everything is a function of shared time (seconds), so every player sees the same boats and people in the same place.
+// Everything is a function of shared time (seconds), so every player sees the same boats and people in the same place
+// (except that a small boat gives way to the local player: see giveWay).
 
 // ---------------------------------------------------------------- boats
 // way = [x, z, speed m/s, stop?]; a closed centripetal Catmull-Rom loop. `period` is shared by the boats that use the
@@ -48,6 +49,88 @@ export function buildRoute({ way, period, shift }) {
     return out;
   }
   return { at, travel, rest, total, x, z };
+}
+
+// ---------------------------------------------------------------- giving way
+// A boat leaves its timetable for the local player only: an offset (ox, oz) from the route and a delay (lag).
+// In open water it looks HORIZON seconds ahead, picks one side and keeps it, eases over at no more than LATERAL m/s and slows
+// if that is not enough. In the harbour lanes there is no room to go round: it waits (40 s at most, then passes through).
+const HORIZON = 30, LATERAL = 1.5, RATES = [1, 0.65, 0.35];
+const ease = (k, dt) => 1 - Math.exp(-k * dt);
+export const giveWayState = () => ({ ox: 0, oz: 0, lag: 0, rate: 1, side: 0, bend: 0, px: NaN, pz: 0, pvx: 0, pvz: 0, x: 0, z: 0, h: 0, o: {}, q: {} });
+// s: giveWayState(); me = { x, z, h, loa, beam }; ground(x, z) -> height; inHarbour(x, z). Sets s.x, s.z, s.h and s.o (route point, v = real speed).
+export function giveWay(s, route, time, dt, me, width, ground, inHarbour) {
+  if (dt > 0) {   // your velocity, from where you were (a jump is a reset, not a speed)
+    let vx = (me.x - s.px) / dt, vz = (me.z - s.pz) / dt; if (!(Math.hypot(vx, vz) < 20)) vx = vz = 0;
+    s.pvx += (vx - s.pvx) * ease(2, dt); s.pvz += (vz - s.pvz) * ease(2, dt); s.px = me.x; s.pz = me.z;
+  }
+  const R = me.loa / 2 + 6, here = route.at(time - s.lag, s.o), harbour = inHarbour(here.x, here.z), q = s.q;
+  const safe = (x, z) => ground(x, z) < -1.5, top = s.lag > 0.05 ? 1.35 : 1;
+  let want = top, tx = 0, tz = 0;
+  if (harbour) {   // stop while you lie across the bows
+    const ux = Math.sin(me.h), uz = -Math.cos(me.h), half = me.loa / 2, room = width / 2 + me.beam / 2 + 1.5;
+    const gap = (x, z) => { const k = Math.max(-half, Math.min(half, (x - me.x) * ux + (z - me.z) * uz)); return Math.hypot(x - me.x - ux * k, z - me.z - uz * k); };   // to your centreline
+    const d = gap(here.x, here.z); route.at(time - s.lag + 4, q);
+    if (s.lag < 40 && gap(q.x, q.z) < room && gap(q.x, q.z) < d) want = 0;
+    s.side = 0;
+  } else if (Math.hypot(here.x - me.x, here.z - me.z) < R + HORIZON * 10) {
+    // for a side and a speed: how far off the route must it be, can it get there in time, and is that water
+    const plan = (side, rate, wait = 0) => {   // wait: she holds back that long while easing over
+      const at = (tau) => route.at(time - s.lag + rate * Math.max(0, tau - wait), q);
+      // where the route would bring her too close, and which way is out at the worst of it
+      let need = 0, ok = true, first = Infinity, worst = 0, nx = 0, nz = 0; const R1 = R + 2.5, near = [];
+      for (let tau = 0; tau <= HORIZON + wait; tau++) {
+        at(tau); if (inHarbour(q.x, q.z)) continue;
+        const dx = q.x - me.x - s.pvx * tau, dz = q.z - me.z - s.pvz * tau, rx = Math.cos(q.h), rz = Math.sin(q.h);
+        const along = dx * rz - dz * rx, across = dx * rx + dz * rz;
+        if (Math.abs(along) >= R1) continue;
+        const k = Math.sqrt(R1 * R1 - along * along) - side * across; if (k <= 0) continue;
+        first = Math.min(first, tau); near.push(q.x, q.z, dx, dz);
+        if (k > worst) { worst = k; nx = side * rx; nz = side * rz; }
+      }
+      // one offset in that direction that clears all of it (the route may bend)
+      for (let i = 0; i < near.length; i += 4) {
+        const dx = near[i + 2], dz = near[i + 3], b = dx * nx + dz * nz, disc = b * b - dx * dx - dz * dz + R1 * R1;
+        if (disc > 0) need = Math.max(need, Math.sqrt(disc) - b);
+      }
+      for (let i = 0; ok && i < near.length; i += 4) ok = safe(near[i] + nx * need, near[i + 1] + nz * need) && safe(near[i] + nx * need / 2, near[i + 1] + nz * need / 2);
+      // then sail it through: easing over at LATERAL from where she is, does she ever come too close?
+      let ex = s.ox, ez = s.oz, least = 0;
+      for (let tau = 0; ok && tau <= HORIZON + wait; tau++) {
+        at(tau);
+        const gx = inHarbour(q.x, q.z) ? -ex : nx * need - ex, gz = inHarbour(q.x, q.z) ? -ez : nz * need - ez, f = Math.min(1, LATERAL / (Math.hypot(gx, gz) || 1));
+        if (tau) { ex += gx * f; ez += gz * f; }
+        const d = Math.hypot(q.x + ex - me.x - s.pvx * tau, q.z + ez - me.z - s.pvz * tau);
+        if (!tau) least = Math.min(R, d - 0.5); else if (d < least) ok = false;   // (already inside: no closer)
+      }
+      return { need, ok, first, x: nx * need, z: nz * need, side, rate: wait ? 0 : rate };
+    };
+    const rates = top > 1 ? [top, ...RATES] : RATES;
+    const best = (side) => { for (const w of [0, 15, 30]) for (const r of rates) { const p = plan(side, r, w); if (p.ok) return p; } return null; };
+    // nothing works: slow for where the trouble starts, and back straight away from you if you are too close
+    const stuck = (side) => { const dx = s.x - me.x, dz = s.z - me.z, d = Math.hypot(dx, dz) || 1, k = Math.max(0, R + 2 - d) / d;
+      return { x: s.ox + dx * k, z: s.oz + dz * k, need: 1, side, rate: Math.max(0, Math.min(1, (plan(side, top).first - 4) / 10)) }; };
+    let p = s.side ? best(s.side) || (s.rate < 0.1 && best(-s.side)) || stuck(s.side) : null;   // stopped: may think again
+    if (p && s.side) s.side = p.side;
+    if (!s.side) {
+      const a = plan(1, top), b = plan(-1, top);
+      if (a.need > 0 && b.need > 0) {   // something ahead: the faster way past, then the shorter
+        const l = best(1), r = best(-1); p = !l ? r : !r ? l : l.rate !== r.rate ? (l.rate > r.rate ? l : r) : l.need <= r.need ? l : r;
+        p ||= stuck(a.need <= b.need ? 1 : -1); if (p.need > 0) s.side = p.side;
+      }
+    }
+    if (p) { tx = p.x; tz = p.z; want = p.rate; if (s.side && p.need === 0 && Math.hypot(s.ox, s.oz) < 0.2) s.side = 0; }
+  } else s.side = 0;
+  s.rate += (want - s.rate) * ease(1.2, dt); s.lag = Math.max(0, s.lag + (1 - s.rate) * dt);
+  const o = route.at(time - s.lag, s.o); o.v *= s.rate;
+  // ease the offset over; never onto land (the route itself is safe)
+  let mx = (tx - s.ox) * ease(1, dt), mz = (tz - s.oz) * ease(1, dt); const m = Math.hypot(mx, mz), max = LATERAL * dt;
+  if (m > max) { mx *= max / m; mz *= max / m; }
+  if (!safe(o.x + s.ox + mx, o.z + s.oz + mz)) { const d = Math.hypot(s.ox, s.oz) || 1, k = Math.min(d, max) / d; mx = -s.ox * k; mz = -s.oz * k; }
+  s.ox += mx; s.oz += mz; s.x = o.x + s.ox; s.z = o.z + s.oz;
+  if (dt > 0) s.bend += (Math.atan2((mx * Math.cos(o.h) + mz * Math.sin(o.h)) / dt, Math.max(o.v, 1.5)) - s.bend) * ease(3, dt);
+  s.h = o.h + s.bend;   // the bow points where she is really going
+  return s;
 }
 
 // ---------------------------------------------------------------- walkers
