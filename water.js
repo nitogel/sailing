@@ -299,7 +299,10 @@ uniform vec2 uNF;            // camera near, far
 uniform float uDepthOn;
 #endif
 
-float hash21(vec2 p) {   // Hoskins: noise coordinates reach tens of thousands (world position x frequency + time), a x123 hash bands there
+// value noise read from a 256x256 random texture: one fetch instead of four hashes (this shader calls it dozens of times per
+// pixel), and no banding at large coordinates. Repeats every 256 cells.
+uniform sampler2D uNoise;
+float hash21(vec2 p) {   // shadow-sample dither only
   vec3 q = fract(p.xyx * 0.1031);
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
@@ -307,8 +310,7 @@ float hash21(vec2 p) {   // Hoskins: noise coordinates reach tens of thousands (
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-             mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+  return textureLod(uNoise, (i + f + 0.5) / 256.0, 0.0).r;
 }
 float fbm3(vec2 p) {
   return vnoise(p) * 0.5 + vnoise(p * 2.03 + 7.1) * 0.3 + vnoise(p * 4.1 + 3.7) * 0.2;
@@ -826,6 +828,8 @@ export function createOcean(scene, renderer) {
   geo.deleteAttribute('uv');
 
   const foamPat = makeFoamTexture();
+  const noiseTex = new THREE.DataTexture(Uint8Array.from({ length: 256 * 256 }, () => Math.random() * 256), 256, 256, THREE.RedFormat);
+  noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping; noiseTex.magFilter = noiseTex.minFilter = THREE.LinearFilter; noiseTex.needsUpdate = true;
   const reflRT = renderer ? new THREE.WebGLRenderTarget(4, 4, {
     type: floatRT ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RGBAFormat,
     minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true,
@@ -864,6 +868,7 @@ export function createOcean(scene, renderer) {
     uReflInv: { value: new THREE.Matrix4() },
     uPlanarOn: { value: 0 },
     uFoamPat: { value: foamPat },
+    uNoise: { value: noiseTex },
     uFoamAcc: { value: null },
     uFoamC: { value: new THREE.Vector3(0, 0, FOAM_SIZE) },
     uDepthTex: { value: null },
