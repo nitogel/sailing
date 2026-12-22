@@ -22,14 +22,18 @@ body.photo .view3d { cursor: grab; touch-action: none; }
 #photo[hidden] { display: none; }
 #photo header { display: flex; align-items: center; gap: 8px; letter-spacing: .22em; font-size: 11px; margin-bottom: 8px; }
 #photo header span { flex: 1; }
-#photo label { display: grid; grid-template-columns: 62px 1fr 46px; align-items: center; gap: 8px; margin: 5px 0; }
+#photo label { display: grid; grid-template-columns: 62px 1fr 56px; align-items: center; gap: 8px; margin: 5px 0; }
 #photo label output { text-align: right; font-variant-numeric: tabular-nums; }
 #photo input[type=range] { width: 100%; min-width: 0; accent-color: #8fd0ff; }
 #photo label.chk { display: flex; gap: 8px; }
 #photo button { font: inherit; letter-spacing: .1em; color: inherit; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 8px; }
 #photo button:hover { background: rgba(255,255,255,.18); }
 #photo .save { width: 100%; margin: 8px 0 6px; }
-#photo small { display: block; opacity: .6; font-size: 10.5px; }`;
+#photo small { display: block; opacity: .6; font-size: 10.5px; }
+#photo header span { cursor: pointer; }
+#photo.min label, #photo.min small { display: none; }
+#photo.min .save { margin-bottom: 0; }
+@media (max-width: 700px), (max-height: 500px) { #photo { left: 8px; right: 8px; bottom: 8px; width: auto; max-width: 340px; margin-left: auto; max-height: 60vh; } #photo button { min-height: 40px; min-width: 44px; } #photo header span::after { content: "  \\25BE"; } }`;
 
 export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundHeight, net, race, getDn, getPost, getRain }) {
   const LOA = yacht.dims.loa, BK = LOA / 10, dom = renderer.domElement, still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -110,6 +114,7 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
   dom.classList.add('view3d');
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const ui = document.createElement('div'); ui.id = 'photo'; ui.hidden = true;
+  if (matchMedia('(max-width: 700px), (max-height: 500px)').matches) ui.className = 'min';   // phones: just save and close until PHOTO is tapped
   const range = (id, name, min, max, step) => `<label data-row="${id}">${name}<input type="range" data-id="${id}" min="${min}" max="${max}" step="${step}"><output></output></label>`;
   ui.innerHTML = `<header>${CAM}<span>PHOTO</span><button data-id="exit" title="Back to sailing (Esc)" aria-label="Close photo mode">${X}</button></header>`
     + range('focal', 'Lens', 14, 200, 1) + range('ev', 'Exposure', -2, 2, 0.1) + range('tilt', 'Tilt', -30, 30, 0.5) + range('tod', 'Time', 0, 23.9, 0.1)
@@ -143,6 +148,10 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
     }
   }
 
+  ui.querySelector('header span').addEventListener('click', () => ui.classList.toggle('min'));
+  const open = document.getElementById('photoBtn');   // in the icon dock (index.html)
+  open?.addEventListener('pointerdown', e => e.stopPropagation());
+  open?.addEventListener('click', () => { open.blur(); if (document.body.classList.contains('more')) document.getElementById('mBtn').click(); toggle(true); });
   ui.addEventListener('pointerdown', e => e.stopPropagation());
   ui.addEventListener('input', e => {
     const id = e.target.dataset.id, v = +e.target.value;

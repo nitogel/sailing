@@ -52,13 +52,13 @@ vec4 wet(vec2 uv) {
       o.x -= x / asp * t * 1.4; o.w += 0.05 * t * sign(x);
     }
     d.y *= d.y > 0.0 ? 0.86 : 1.08;   // a little heavier at the bottom
-    float a = atan(d.y, d.x), q = length(d) / (r * (1.0 + 0.11 * sin(2.0 * a + E.y * 6.3) + 0.07 * sin(3.0 * a + E.y * 17.0)));
+    float a = atan(d.y, d.x), q = length(d) / (r * (1.0 + 0.16 * sin(2.0 * a + E.y * 6.3) + 0.11 * sin(3.0 * a + E.y * 17.0)));
     if (q >= 1.0) continue;
     float m = (1.0 - smoothstep(0.68, 1.0, q)) * D.w;
-    o.xy -= d / vec2(asp, 1.0) * (1.25 + 0.9 * q * q) * m;   // a drop is a tiny lens: the picture in it is upside down
+    o.xy -= d / vec2(asp, 1.0) * (0.3 + 0.9 * q * q) * m;   // a drop is a tiny lens: it gathers the picture, most at the rim
     o.z = max(o.z, m);
-    o.w *= 1.0 - 0.3 * smoothstep(0.45, 0.85, q) * m;                                              // dark rim
-    o.w += 0.3 * m * smoothstep(0.5, 0.0, length(d / r - vec2(-0.2, -0.45))) + 0.18 * m * smoothstep(0.3, 0.0, length(d / r - vec2(0.15, 0.5)));   // light gathered low, a glint on top
+    o.w *= 1.0 - 0.2 * smoothstep(0.5, 0.85, q) * m;                                              // dark rim
+    o.w += 0.1 * m * smoothstep(0.5, 0.0, length(d / r - vec2(-0.2, -0.45))) + 0.14 * m * smoothstep(0.3, 0.0, length(d / r - vec2(0.15, 0.5)));   // light gathered low, a glint on top
   }
   return o;
 }
@@ -93,8 +93,8 @@ function createLens(U) {
   function add(small) {
     const p = D.find(d => d.age >= d.life); if (!p) return;
     const r = Math.random();
-    p.x = Math.random(); p.y = 0.12 + 0.86 * Math.random(); p.r = 0.007 + (small ? 0.014 : 0.032) * r * r;
-    p.age = 0; p.life = 3 + 4 * Math.random(); p.v = 0; p.wait = 0.2 + 1.5 * Math.random(); p.top = p.y; p.seed = Math.random();
+    p.x = Math.random(); p.y = 0.12 + 0.86 * Math.random(); p.r = 0.006 + (small ? 0.012 : 0.028) * r * r;
+    p.age = 0.05; p.life = 3 + 4 * Math.random(); p.v = 0; p.wait = 0.2 + 1.5 * Math.random(); p.top = p.y; p.seed = Math.random();
   }
   return {
     splash(n) { for (let i = 0; i < n; i++) add(i > n / 2); },

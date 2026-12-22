@@ -393,7 +393,7 @@ function frame(now) {
     ocean.setWind(Math.hypot(seaWind.x, seaWind.y), Math.atan2(seaWind.x, -seaWind.y));
   }
   weather.update(dt, camera, rig.now(), dn.dark);
-  dn.update(dt, yacht.group.position, camera); renderer.toneMappingExposure *= rig.exposure;   // sun/moon/sky/fog/env before anything reads them
+  dn.update(real, yacht.group.position, camera); renderer.toneMappingExposure *= rig.exposure;   // sun/moon/sky/fog/env before anything reads them
   ocean.update(t, camera);
   yacht.update(dt, t, wind, controls);
   islands.collide(yacht, dt);
