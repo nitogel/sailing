@@ -332,7 +332,7 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     if (state === 'countdown') { setT('st', 'COUNTDOWN'); setT('tm', '-' + mmss(cd)); }
     else if (state === 'setup') { setT('st', 'SETUP - press B'); setT('tm', '--'); }
     else { setT('st', ocs ? 'RACING - OCS' : penalty ? 'RACING - PENALTY' : 'RACING'); setT('tm', hms(raceT)); }
-    setT('nx', `${legs[legIdx].name}  ${Math.round(dist)} m  ${String(Math.round(bearing) % 360).padStart(3, '0')}°`);
+    setT('nx', `${legs[legIdx].name}\n${Math.round(dist)} m  ${String(Math.round(bearing) % 360).padStart(3, '0')}°`);
     setT('leg', legIdx === 0 ? 'Start' : `${legIdx}/${legs.length - 1}`);
   }
 
