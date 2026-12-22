@@ -1,6 +1,7 @@
 // HUD layout, run after main.js has built the UI: moves the panels the modules made into the grid regions of
 // index.html, wires the icon dock, and on phones adds the menu drawer and hold-buttons for rudder and sheet.
 // (Nodes are moved, so their listeners keep working.)
+import './main.js';   // main.js uses top-level await: without this import we would run before the panels exist
 import { BAY } from './anchorage.js';
 
 const $ = id => document.getElementById(id);

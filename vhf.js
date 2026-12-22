@@ -90,7 +90,7 @@ export function createVHF() {
   if (!(vol >= 0 && vol <= 10)) vol = 6; if (!(sql >= 0 && sql <= 9)) sql = 3;
   if (store('ch') == null) sel = I16;
   let live = null, txOn = false, onPtt = null;   // live: name of a real player being received on 16 (or null)
-  let prev = I9, stage = 0, now = 0, S = { places: [] }, dirty = true, uiT = 0;
+  let prev = I9, stage = 0, now = 0, S = { places: [] }, dirty = true;
   const convs = [], T = CH.map(c => (GAP[c[0]] ? rnd(3, GAP[c[0]][1] * 0.6) : 1e9));
   const air = { ph: 0, t: 0, c: null, spDone: false, tok: 0, sig: 0, ch: -1 };   // ph: 0 idle, 1 head, 2 voice, 3 tail
   const ev = { sec: rnd(240, 600), pan: rnd(900, 1800), may: rnd(3000, 5400), groundAt: 0, groundN: 0, ag: false, wx: null };
@@ -252,7 +252,6 @@ export function createVHF() {
   function update(dt, state) {
     if (state) S = state; dt = Math.min(dt, 0.25); now += dt;
     if (!S.places) S.places = [];
-    if ((uiT -= dt) <= 0) { uiT = 1; place_(); }
     // schedule background traffic (heard or not)
     for (let i = 0; i < CH.length; i++) if (T[i] <= now) { const g = GAP[CH[i][0]]; if (g) { T[i] = now + rnd(g[0], g[1]); generate(i); } }
     if (now > ev.sec) { ev.sec = now + rnd(480, 900); const w = 'Securité, securité, securité. All stations, all stations, all stations.';
