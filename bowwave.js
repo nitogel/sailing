@@ -26,6 +26,7 @@ export const TUNE = {
   slamGain: 1.3, slamRate: 1.5, slamDecay: 5, // slam spike: relative bow plunge rate (m/s) -> gain, decay 1/s
   slamHitRate: 0.8, slamCool: 0.18,           // plunge rate (m/s) to emit a slamHit; cooldown (s)
   hMax: 0.08,               // absolute crest cap = hMax * LOA
+  hFree: 0.55,              // ...and never more than this share of the freeboard at the stem
   smooth: 4,                // crest low-pass 1/s
   lump: 0.18,               // crest lumpiness, x crest height
 };
@@ -61,7 +62,8 @@ export function createBowWave(scene, yacht, ocean) {
   const P = TUNE, NU = P.NU, NV = P.NV, NVERT = (NU + 1) * (NV + 1);
   const loa = yacht.dims.loa;
   const lwl = P.lwlK * (HULL.sternZ - HULL.bowWL), len0 = HULL.bowWL;
-  const hBase = P.hK * Math.pow(lwl / P.hRefLwl, P.hExp), hCap = P.hMax * loa;
+  const free = HULL.sheerY(HULL.bowZ) - P.bowY;   // freeboard at the stem
+  const hBase = P.hK * Math.pow(lwl / P.hRefLwl, P.hExp), hCap = Math.min(P.hMax * loa, P.hFree * free);
   const bow = new Float32Array(NVERT * 3), cr = new Float32Array(NVERT), fw = new Float32Array(NVERT), ix = [];
   for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) {
     const k = i * (NV + 1) + j, u = i / NU, v = j / NV;
@@ -124,22 +126,33 @@ export function createBowWave(scene, yacht, ocean) {
     const heel = clamp(Math.abs(Math.asin(clamp(sbY, -1, 1))) / 0.35, 0, 1);
     const span = P.spreadK * hS + P.spreadMin;
     // inner edge follows the real hull skin at the live water level, starting at the stem itself (raked stem -> moves fwd when the bow digs in)
-    const yW = P.bowY + clamp(imm, -0.3, 0.6), sPerM = 1 / (HULL.sternZ - HULL.bowZ);
+    // Where the stem line really crosses the water: walk the model height until the entry point sits on the surface. (A long
+    // overhang puts the stem tip metres ahead of it, in the air.)
+    const sPerM = 1 / (HULL.sternZ - HULL.bowZ);
+    let yW = P.bowY + clamp(imm, -0.3, 0.8 * free), s0 = HULL.entry(yW);
+    for (let n = 0; n < 3; n++) {
+      HULL.skin(s0, yW, sk); rot(q, 0, yW, sk[1]);
+      yW = clamp(yW + 0.7 * (ocean.getHeight(gp.x + r[0], gp.z + r[2], t) - (gp.y + r[1])), P.bowY - 0.3, P.bowY + 0.8 * free); s0 = HULL.entry(yW);
+    }
     for (let s = 0; s < 2; s++) {
       const sd = s ? 1 : -1, low = (s ? sbY < 0 : sbY > 0);
       const k = hS * (1 + (low ? P.lee : -P.wind) * heel), sp = span * (1 + (low ? 0.3 : -0.1) * heel), D = S[s], pos = D.pos;
       if (vis) {
         for (let i = 0; i <= NU; i++) {
           const u = i / NU, sw = sp * (0.25 + 0.75 * Math.sqrt(u));
-          HULL.skin(Math.min(u * len * sPerM, 0.95), yW, sk);
+          const st = Math.min(s0 + u * len * sPerM, 0.95);
+          HULL.skin(st, yW, sk);
           rot(q, sd * (sk[0] - 0.01), yW, sk[1]);                     // a hair inside the skin: watertight against the hull
           const hx = gp.x + r[0], hz = gp.z + r[2];
+          const dz = HULL.bowZ + st / sPerM;                          // the deck edge here: the raised water stays below it
+          rot(q, sd * HULL.beam(dz), HULL.sheerY(dz), dz); const rail = gp.y + r[1] - 0.15;
           for (let j = 0; j <= NV; j++) {
             const lat = sd * (j / NV) * sw, kk = i * (NV + 1) + j;
             const x = hx + rx * lat, z = hz + rz * lat;
             const lump = (vnoise(x * 1.7 + t * 0.9, z * 1.7 - t * 0.6) - 0.5 + 0.5 * (vnoise(x * 4.1 - t * 1.6, z * 4.1 + t) - 0.5)) * P.lump * k * (0.3 + fw[kk]);
             const a = kk * 3;
-            pos[a] = x; pos[a + 1] = ocean.getHeight(x, z, t) + k * cr[kk] + lump; pos[a + 2] = z;
+            const sea = ocean.getHeight(x, z, t);
+            pos[a] = x; pos[a + 1] = Math.min(sea + k * cr[kk] + lump, Math.max(sea, rail)); pos[a + 2] = z;
           }
         }
         D.pa.needsUpdate = true;

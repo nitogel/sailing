@@ -68,7 +68,7 @@ export function createSpray(scene, mobile = false) {
     uniforms: { uPx: { value: 400 }, uSun: { value: new THREE.Vector3(0.4, 0.7, 0.3).normalize() }, uColor: { value: new THREE.Color(0.9, 0.94, 0.98) } },
   });
   const points = new THREE.Mesh(g, mat);
-  points.frustumCulled = false; points.renderOrder = 3; points.name = 'spray';
+  points.frustumCulled = false; points.renderOrder = 3; points.name = 'spray'; points.userData.bursts = 0;
   const _sz = new THREE.Vector2();
   points.onBeforeRender = (r, s, camera) => {
     r.getDrawingBufferSize(_sz); mat.uniforms.uPx.value = _sz.y * 0.5;
@@ -76,8 +76,8 @@ export function createSpray(scene, mobile = false) {
   };
   scene.add(points);
 
-  let cursor = 0, accBow = 0, accSide = 0, accMist = 0, cool = 0, frame = 0, K = 1;   // K = boat length / 10 m: scales emitter spacing and droplet size
-  const _p = new THREE.Vector3(), _bv = new THREE.Vector3(), _r = new THREE.Vector3(), _wv = new THREE.Vector3(), _om = new THREE.Vector3(), _fw = new THREE.Vector3(), _rt = new THREE.Vector3(), _lat = new THREE.Vector3();
+  let cursor = 0, accBow = 0, accSide = 0, accMist = 0, cool = 0, peak = 0, frame = 0, K = 1;   // K = boat length / 10 m: scales emitter spacing and droplet size
+  const _p = new THREE.Vector3(), _bv = new THREE.Vector3(), _r = new THREE.Vector3(), _wv = new THREE.Vector3(), _om = new THREE.Vector3(), _fw = new THREE.Vector3(), _rt = new THREE.Vector3(), _lat = new THREE.Vector3(), _e = new THREE.Vector3();
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   function emit(x, y, z, vx, vy, vz, sz, life, opacity, sheet) {
@@ -115,18 +115,27 @@ export function createSpray(scene, mobile = false) {
     const near = 1 - smooth(0.3, 1.1, -d);                   // only a bow lifted clear throws nothing
     _fw.set(0, 0, -1).applyQuaternion(q); _fw.y = 0; _fw.normalize(); _rt.set(-_fw.z, 0, _fw.x);
     const lee = wx * _rt.x + wz * _rt.z >= 0 ? 1 : -1;        // +1: the wind blows toward starboard
-    const slam = near * smooth(0.6, 2.4, -rel) * smooth(1, 3.5, speed);       // bow driving into the water
+    // how hard the bow is coming down on the water. Measured upwind (stem waterline, m/s): 95th percentile ~0.6 at 8 m/s of
+    // wind, 0.5 at 13, 0.8 at 18, so the threshold is low in a breeze and high in light air. A long overhanging bow moves
+    // faster against the water (J-class about 2.3x the sloop), hence the scale with length.
+    const sc = Math.max(1, K) ** 0.6, thr = (0.75 - 0.33 * smooth(8, 13, tws)) * sc;
+    const down = near * -rel * smooth(1, 3.5, speed) * smooth(5, 7.5, tws);   // nothing in a calm or at anchor
+    const slam = smooth(thr, thr + 0.6 * sc, down);
     const cont = smooth(2.3, 5.5, speed) * smooth(5, 11, tws) * Math.max(near, 0.35);
     _p.y = Math.max(_p.y, wh) + 0.15 * K;
     cool -= dt;
-    if (slam > 0.2 && cool <= 0) {                             // a sea comes over the bow: one burst, mostly to windward so it blows across the foredeck
-      cool = 0.45;
-      const up = (2.2 + 2.8 * slam + 0.2 * speed) * K ** 0.25;
-      const much = RATE * Math.sqrt(K) * (0.25 + 0.75 * smooth(5, 13, tws));   // a light-air slop throws little
-      for (const [side, share] of [[-lee, 1], [lee, 0.5]]) {
-        _lat.copy(_rt).multiplyScalar(side * 0.7);
-        burst(Math.round((5 + 14 * slam) * share * much), _p, _bv, _lat, up, 0.35 * K, true);
-        burst(Math.round((40 + 120 * slam) * share * much), _p, _bv, _lat, up * 1.15, 0.4 * K, false);
+    if (down > thr && cool <= 0) peak = Math.max(peak, down);
+    if (peak && down < peak * 0.85) {          // the plunge has bottomed out: one sea thrown up, sized by the impact
+      const hit = smooth(thr - 0.1 * sc, thr + 0.4 * sc, peak); peak = 0; cool = rnd(2.5, 4); points.userData.bursts++;
+      const up = (3.6 + 2.6 * hit) * K ** 0.25;
+      const much = RATE * Math.sqrt(K) * (0.25 + 0.75 * smooth(7, 15, tws));
+      // most of it off the windward bow, so it flies across the foredeck to leeward; a smaller wing peels off to leeward
+      for (const [side, share, out] of [[-lee, 1, -0.25], [lee, 0.4, 0.8]]) {
+        _lat.copy(_rt).multiplyScalar(side * HULL.beam(HULL.bowWL + 1.2 * K));
+        _e.copy(_p).add(_lat);
+        _lat.copy(_rt).multiplyScalar(side * out);
+        burst(Math.round((18 + 34 * hit) * share * much), _e, _bv, _lat, up, 0.4 * K, true);
+        burst(Math.round((180 + 300 * hit) * share * much), _e, _bv, _lat, up * 1.15, 0.45 * K, false);
       }
     }
     accBow += dt * (60 * slam + 90 * cont) * RATE;
