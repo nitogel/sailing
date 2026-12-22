@@ -242,6 +242,7 @@ export function createClouds(scene, sunDir) {
   function buildVolume(renderer) {
     vol = new THREE.WebGL3DRenderTarget(VOL, VOL, VOL, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     const tx = vol.texture; tx.wrapS = tx.wrapT = tx.wrapR = THREE.RepeatWrapping; tx.generateMipmaps = false;
+    tx.minFilter = tx.magFilter = THREE.LinearFilter;   // three ignores the options above for 3D targets and samples Nearest: square edges and vertical comb slabs in the clouds
     const m = makePassMaterial(VOL_FRAG, { uZ: { value: 0 } }), mesh = new THREE.Mesh(tri, m), sc = new THREE.Scene(); mesh.frustumCulled = false; sc.add(mesh);
     for (let z = 0; z < VOL; z++) { m.uniforms.uZ.value = (z + 0.5) / VOL; renderer.setRenderTarget(vol, z); renderer.render(sc, marchCam); }
     m.dispose(); uniforms.uVol.value = tx;
