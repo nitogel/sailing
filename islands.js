@@ -74,17 +74,27 @@ vec2 lime(vec3 p, vec3 v){   // p world, v view position -> brightness, relief (
   float px = length(fwidth(v)), far = smoothstep(.1,.5,px); if (far >= 1.) return vec2(.72,0.);
   vec3 g = abs((vec4(normalize(cross(dFdx(v),dFdy(v))),0.)*viewMatrix).xyz);
   vec2 q = g.y > .5 ? p.xz : g.x > g.z ? p.zy : p.xy;
-  float big = grain(q*.31), rough = grain(q*9.)*.7 + grain(q*23.)*.3;
-  q += vec2(grain(q*.9), grain(q*.9+37.))*1.1 + vec2(grain(q*4.), grain(q*4.+17.))*.16;
-  vec3 A = blocks(q*vec2(.46,.3)), B = blocks(q*vec2(1.1,1.6)+11.);
-  float split = smoothstep(.35,.65,big), ca = smoothstep(0.,.03+.12*A.y,A.x), cb = mix(1., smoothstep(0.,.05+.2*B.y,B.x), split);   // some ledges are whole, some shattered
-  float k = (.35+.65*ca)*(.7+.3*cb)*(.78+.22*A.y)*mix(1., .8+.2*B.y, split)*(.62+.5*rough);
-  float r = .1*ca + .05*cb + A.z*.3 + B.z*.16*split + rough*.05;
+  float big = grain(q*.23), mid = grain(q*.71+19.), rough = grain(q*7.)*.65 + grain(q*19.)*.35;
+  vec2 w = q + vec2(grain(q*.55), grain(q*.55+37.))*2.4 + vec2(grain(q*2.3), grain(q*2.3+17.))*.45;
+  vec3 A = blocks(w*vec2(.33,.21)), B = blocks(mat2(.8,-.6,.6,.8)*w*1.7+11.);
+  // a few joints, each wide here and pinched shut there; broken rubble only in patches
+  float open = smoothstep(.3,.7,grain(q*.9+5.)), ca = mix(1., smoothstep(.012+.04*open*open,.04+.2*open*open,A.x), smoothstep(.05,.35,open+big*.4-.15));
+  float cb = mix(1., smoothstep(0.,.18,B.x), smoothstep(.62,.76,mid));
+  float pit = smoothstep(.62,.8,grain(q*4.3+3.))*smoothstep(.35,.6,big), pool = smoothstep(.76,.84,grain(w*.9+71.)*.75+grain(q*3.7)*.25);   // solution pits and pools
+  float round1 = grain(w*1.3+7.), round2 = grain(w*3.1);
+  float k = (.3+.7*ca)*(.6+.4*cb)*(.72+.28*A.y)*(.72+.34*rough)*(1.-.3*pit)*(.82+.36*round2);
+  float r = .035*ca + .012*cb + A.z*.2 + round1*.02 + grain(w*.45+41.)*.14;
+  k = mix(k, .4+.2*rough, pool); r = mix(r, .05, pool);
   return mix(vec2(k,r), vec2(.72,0.), far);
 }
-vec3 limeColor(float k, float h, float n){   // white above, a black lichen band the splash reaches, ochre weed at the water's edge
-  vec3 c = mix(vec3(.07,.064,.052), mix(vec3(.46,.425,.36), vec3(.58,.56,.505), n), k);
-  c *= mix(1., .2, smoothstep(1.15,.45, h+(n-.5)*.9));
+vec3 limeColor(float k, vec3 p, float n){   // pale grey with warm ochre patches; a ragged black lichen band the splash reaches, ochre weed at the water's edge
+  float h = p.y, a = grain(p.xz*.21+3.), b = grain(p.xz*.83+29.);
+  vec3 face = mix(vec3(.37,.35,.31), vec3(.52,.505,.46), n);
+  face = mix(face, vec3(.4,.27,.14), smoothstep(.48,.72,a*.75+b*.25)*.8);
+  face = mix(face, vec3(.27,.26,.23), smoothstep(.45,.7,grain(p.xz*.07+11.)*.8+b*.2)*.7);   // weathered grey fields
+  face = mix(face, vec3(.12,.12,.105), smoothstep(.6,.76,b*.6+grain(p.xz*2.9)*.4)*.75);   // grey lichen blotches
+  vec3 c = mix(vec3(.13,.11,.08), face, k);
+  c *= mix(1., .24, smoothstep(1.15,.45, h+(n-.5)*.9+(b-.5)*1.1));
   return mix(c, vec3(.075,.06,.025), smoothstep(.3,-.05,h)*.8);
 }
 vec3 limeBump(vec3 N, vec3 v, float k, float amp){
@@ -133,7 +143,7 @@ float bare, relief; vec2 limeK;
   vec2 p = vWP.xz, q = mat2(.8,-.6,.6,.8)*p;
   float px = length(fwidth(vWP));                                      // metres under one pixel
   float near1 = 1.-smoothstep(.5,2.,px), near2 = 1.-smoothstep(1.5,5.,px);   // bushes are drawn while they are bigger than pixels, then averaged
-  vec4 m1 = texture2D(uNoise, p/911.), m2 = texture2D(uNoise, q/197.+m1.r), m3 = texture2D(uNoise, p/43.+m2.r*.6), m4 = texture2D(uNoise, q/7.3);
+  vec4 m1 = texture2D(uNoise, p/911.), m2 = texture2D(uNoise, q/197.+m1.r*.12), m3 = texture2D(uNoise, p/43.+m2.r*.1), m4 = texture2D(uNoise, q/7.3);
   float grit = (m4.b-.5)*.65, alt = h + (m2.r-.5)*90.;
   // dry grass to green, patches of red earth
   float dry = smoothstep(.42,.6, m1.r*.6+m2.r*.4 + slope*.2 - vValley*.5);
@@ -145,9 +155,14 @@ float bare, relief; vec2 limeK;
   c = mix(c, vec3(.2,.14,.075)*(1.+grit), ter*.45);
   // garrigue: small bushes, and bigger clumps of maquis
   float dens = clamp((texture2D(uNoise, q/353.+.71).r-.5)*3.5 + .68 + vValley*1.4 + (m2.r-.5)*1.6 - smoothstep(130.,240.,alt) - ter*.6, 0., 1.);
-  vec4 b1 = texture2D(uNoise, p/53.+m4.r*.04), b2 = texture2D(uNoise, q/149.+m3.r*.06);
-  float bush1 = mix(dens*.3, smoothstep(.1,.3, b1.g - .75*(1.-dens) + grit*.5), near1);
-  float bush2 = mix(dens*dens*.35, smoothstep(.1,.25, b2.g - (1.-dens) + grit*.3 + (m3.b-.5)*.3), near2);
+  // on steep ground a side view takes over from the top view, which would comb the bushes down the slope
+  vec2 wig = vec2(m2.r, m1.r)-.5,   // (warps stay gentle: a steep or grainy one combs the noise into strands)
+        side = vec2(mix(p.x, p.y, step(abs(N.z), abs(N.x))), h*1.3);
+  float steepK = smoothstep(.16,.3,slope), clump = (texture2D(uNoise, p/71.+.83).r-.5)*1.3;
+  vec4 b1 = mix(texture2D(uNoise, p/53.+wig*.08), texture2D(uNoise, side/53.+wig*.08), steepK);
+  vec4 b2 = mix(texture2D(uNoise, q/149.+wig*.05), texture2D(uNoise, side/149.+wig*.05+.5), steepK);
+  float bush1 = mix(dens*.3, smoothstep(.1,.3, b1.g - .75*(1.-dens) + grit*.2 + clump), near1);
+  float bush2 = mix(dens*dens*.35, smoothstep(.1,.25, b2.g - (1.-dens) + grit*.3 + (m3.b-.5)*.3 - clump*.6), near2);
   vec3 leaf = mix(vec3(.022,.042,.016), vec3(.085,.098,.05), smoothstep(.35,.65,m3.b)) * (1.+grit*1.2);
   c = mix(c, leaf*(1.1+.9*grit), dens*dens*.6);                        // low growth between the bushes
   c = mix(c, leaf*mix(1., .45+1.05*b1.g, near1), bush1);
@@ -177,10 +192,10 @@ float bare, relief; vec2 limeK;
   c *= 1. - .35*ter*tf*smoothstep(.62,.8,fract(ts))*(1.-wall);   // the wall's foot
   c = mix(c, vec3(.25,.23,.19)*(1.+grit*2.), wall);
   // shore: bare rock as far up as the winter storms wash it, in coves a shingle beach
-  float shore = smoothstep(4.8,2.4, h+(m3.r-.5)*9.+(m4.b-.5)*2.);
-  c = mix(c, limeColor(limeK.x, h, m3.b*1.6-.3) * (.62+.75*m2.r), shore); bare = max(shore, rk*.55);
+  float shore = smoothstep(4.1,3.1, h+(m3.r-.5)*9.);
+  c = mix(c, limeColor(limeK.x, vWP, m3.b*1.6-.3) * (.62+.75*m2.r), shore); bare = max(shore, rk*.55);
   float beach = smoothstep(.1,.04,slope)*smoothstep(2.4,1.4,h)*smoothstep(.5,.58, texture2D(uNoise, p/149.+.5).r);
-  if (beach > 0.) { float peb = texture2D(uNoise, p/5.9).g; c = mix(c, mix(vec3(.27,.23,.17), vec3(.5,.46,.37), mix(.45,peb,near1)) * (1.+grit) * mix(.45,1.,smoothstep(.1,.55,h+grit*.2)), beach); bare *= 1.-beach*.8; }
+  c = mix(c, mix(vec3(.27,.23,.17), vec3(.5,.46,.37), mix(.45,texture2D(uNoise, p/5.9).g,near1)) * (1.+grit) * mix(.45,1.,smoothstep(.1,.55,h+grit*.2)), beach); bare *= 1.-beach*.8;
   c = mix(c, mix(vec3(.2,.21,.16), vec3(.05,.07,.065), smoothstep(-2.,-6.,h)), smoothstep(-.3,-1.5,h));   // seabed: pale stones, then weed
   diffuseColor.rgb = c;
   relief *= (1.-shore*.85) / (1.+px*.7) * smoothstep(.012,.07,px);   // closer than that the 8-bit heights show as stipple
@@ -195,7 +210,7 @@ function makeRockMaterial() {
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\n' + NOISE_GLSL + LIME_GLSL)
-      .replace('#include <color_fragment>', '#include <color_fragment>\nvec2 limeK = lime(vWP, vViewPosition); diffuseColor.rgb *= limeColor(limeK.x, vWP.y, vn(vWP.xz*.9));')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nvec2 limeK = lime(vWP, vViewPosition); diffuseColor.rgb *= limeColor(limeK.x, vWP, vn(vWP.xz*.9));')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = limeBump(normal, -vViewPosition, limeK.y, .6);');
   };
   return m;
@@ -343,19 +358,29 @@ function tuftGeometry() {
 const PINE = [[0.022, 0.04, 0.014], [0.11, 0.155, 0.05]], OAK = [[0.026, 0.04, 0.017], [0.12, 0.13, 0.058]], CYP = [[0.012, 0.028, 0.013], [0.055, 0.09, 0.034]];
 const stem = (r0, r1, h, lean = 0) => ({ geo: new THREE.CylinderGeometry(r0, r1, h, 5, 1, true), lo: TRUNK, hi: [0.17, 0.125, 0.085], fn: (g) => g.rotateZ(-lean).translate(lean * h / 2, h / 2 - 0.1, 0) });
 const SCRUB = [[1.1, 0, 0.35, 0], [0.8, 0.9, 0.2, 0.4]];   // maquis: juniper, myrtle, lentisk
+const Y = new THREE.Vector3(0, 1, 0), limb = (a, b, r0, r1) => { const d = new THREE.Vector3().subVectors(b, a), L = d.length();   // a tapered branch from a to b
+  return { geo: new THREE.CylinderGeometry(r1, r0, L, 4, 1, true), lo: TRUNK, hi: [0.15, 0.11, 0.075], fn: (g) => g.translate(0, L / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, d.normalize())).translate(a.x, a.y, a.z) }; };
+// close up: a thick crooked trunk of the same height and lean as the plain one, forking into limbs that reach up into the crown
+function boughs([[r0, r1, h, lean = 0]], clumps) {
+  const at = (f) => new THREE.Vector3(lean * h * f + Math.sin(f * 7) * h * 0.03 * (1 - f * 0.5), h * f - 0.15, Math.sin(f * 4.6) * h * 0.035);
+  const parts = [0, 1, 2, 3].map((i) => limb(at(i / 4), at((i + 1) / 4), r1 * (1.5 - i * 0.22), r1 * (1.28 - i * 0.22)));
+  clumps.slice(0, 5).forEach(([r, x, y, z], i) => { const a = at(0.55 + (i % 3) * 0.15), b = new THREE.Vector3(x, y - r * 0.15, z), m = a.clone().lerp(b, 0.55); m.y -= r * 0.25;
+    if (b.distanceTo(a) > 0.6) parts.push(limb(a, m, r0 * 0.95, r0 * 0.65), limb(m, b, r0 * 0.65, r0 * 0.2)); });
+  return parts;
+}
 // trunks, clumps, colours, leaf kind, cards per clump close up: Aleppo pine, umbrella pine, holm oak (and olive), cypress (stretched), scrub
 const SPECIES = [
-  [[stem(0.12, 0.26, 4.6, 0.11)], [[1.9, 0.6, 4.1, 0], [1.55, -0.9, 3.3, 0.7], [1.5, 1.6, 3.4, -0.6], [1.35, 0.3, 2.8, 1.3], [1.35, 0.1, 2.9, -1.4], [1.35, 0.7, 5.3, 0.1]], PINE, 0, 15],
-  [[stem(0.16, 0.3, 5.6, -0.05)], [[1.7, -0.3, 6.0, 0], [1.6, 1.7, 5.5, 0.5], [1.55, -2.1, 5.3, 0.6], [1.5, 0.2, 5.5, -1.8], [1.45, -0.1, 5.3, 1.8]], PINE, 0, 16],
-  [[stem(0.16, 0.26, 1.8)], [[1.7, 0, 2.7, 0], [1.15, 1.2, 2.2, 0.5], [1.05, -1.0, 2.2, -0.6], [0.95, 0.1, 3.6, 0.3]], OAK, 1, 17],
-  [[stem(0.1, 0.16, 0.9)], [[0.85, 0, 0.9, 0], [1.0, 0, 1.45, 0], [0.98, 0, 2.05, 0], [0.88, 0, 2.6, 0], [0.74, 0, 3.1, 0], [0.56, 0, 3.55, 0], [0.38, 0, 3.95, 0], [0.22, 0, 4.25, 0]], CYP, 1, 11],
+  [[[0.12, 0.26, 4.6, 0.11]], [[1.9, 0.6, 4.1, 0], [1.55, -0.9, 3.3, 0.7], [1.5, 1.6, 3.4, -0.6], [1.35, 0.3, 2.8, 1.3], [1.35, 0.1, 2.9, -1.4], [1.35, 0.7, 5.3, 0.1]], PINE, 0, 15],
+  [[[0.16, 0.3, 5.6, -0.05]], [[1.7, -0.3, 6.0, 0], [1.6, 1.7, 5.5, 0.5], [1.55, -2.1, 5.3, 0.6], [1.5, 0.2, 5.5, -1.8], [1.45, -0.1, 5.3, 1.8]], PINE, 0, 16],
+  [[[0.16, 0.26, 1.8]], [[1.7, 0, 2.7, 0], [1.15, 1.2, 2.2, 0.5], [1.05, -1.0, 2.2, -0.6], [0.95, 0.1, 3.6, 0.3]], OAK, 1, 17],
+  [[[0.1, 0.16, 0.9]], [[0.85, 0, 0.9, 0], [1.0, 0, 1.45, 0], [0.98, 0, 2.05, 0], [0.88, 0, 2.6, 0], [0.74, 0, 3.1, 0], [0.56, 0, 3.55, 0], [0.38, 0, 3.95, 0], [0.22, 0, 4.25, 0]], CYP, 1, 11],
   [[], SCRUB, OAK, 1, 11],
 ];
 // near = the full crown; far = the same clumps with a few big cards, so shape and colour carry over
-const trees = (near) => SPECIES.map(([trunk, clumps, [lo, hi], cell, n], k) => { const g = leafy(trunk, clumps, lo, hi, cell, near ? n : 5, near ? 0.68 : 0.94); return k === 3 ? g.scale(0.78, 1.9, 0.78) : g; });
+const trees = (near) => SPECIES.map(([trunk, clumps, [lo, hi], cell, n], k) => { const g = leafy(near && trunk.length ? boughs(trunk, clumps) : trunk.map(([r0, r1, h, lean]) => stem(r0 * 1.5, r1 * 1.25, h, lean)), clumps, lo, hi, cell, near ? n : 5, near ? 0.68 : 0.94); return k === 3 ? g.scale(0.78, 1.9, 0.78) : g; });
 // a limestone block: a ball cut by random planes
-function rockGeometry(seed) {
-  const rnd = mulberry(seed), g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, v = new THREE.Vector3(), cuts = Array.from({ length: 11 }, () => [new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), 0.5 + rnd() * 0.32]);
+function rockGeometry(seed, detail = 2) {
+  const rnd = mulberry(seed), g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, v = new THREE.Vector3(), cuts = Array.from({ length: 11 }, () => [new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), 0.5 + rnd() * 0.32]);
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); for (const [n, d] of cuts) { const o = v.dot(n) - d; if (o > 0) v.addScaledVector(n, -o); } p.setXYZ(i, v.x, v.y, v.z); }
   g.computeVertexNormals(); return g;   // flat faces: the geometry has no shared vertices
 }
@@ -366,7 +391,7 @@ export function createIslands(scene, mobile = false) {
   const group = new THREE.Group(); group.name = 'islands';
   const terrainMat = makeTerrainMaterial(), foamMat = makeFoamMaterial(), empty = new THREE.BufferGeometry();
   const leaves = foliageTexture(), treeMat = makeTreeMaterial(leaves), houseMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  const ROCKS = [21, 22, 23].map(rockGeometry), TREES = [...trees(false), ROCKS[0]], NEAR = [...trees(true), ROCKS[0]], rockMat = makeRockMaterial(), K = mobile ? 0.5 : 1, REACH = [700 * K, 1600 * K, 3400 * K, 1e9];
+  const ROCKS = [...[21, 22, 23].map((s) => rockGeometry(s)), rockGeometry(24, 1)], TREES = [...trees(false), ROCKS[0]], NEAR = [...trees(true), ROCKS[0]], rockMat = makeRockMaterial(), K = mobile ? 0.5 : 1, REACH = [700 * K, 1600 * K, 3400 * K, 1e9];
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0), E = new THREE.Euler();
   const steep = (x, z) => Math.hypot(groundHeight(x + 3, z) - groundHeight(x - 3, z), groundHeight(x, z + 3) - groundHeight(x, z - 3)) / 6;
 
@@ -456,15 +481,15 @@ export function createIslands(scene, mobile = false) {
   }
   // broken rock along the waterline, in heaps with bare ledges between; the big blocks lie in the water's edge
   function* strew(t) {
-    const rnd = mulberry(((t.x * 17 + t.z) | 0) * 5 + 3), kinds = [[], [], []];
+    const rnd = mulberry(((t.x * 17 + t.z) | 0) * 5 + 3), kinds = [[], [], [], []];
     for (let a = 0; a < 45000 * K; a++) {
       if (a % 2000 === 1999) yield;
       const x = t.x + rnd() * TILE, z = t.z + rnd() * TILE, m = mapHeight(x, z);
       if (m < -2.5 || m > 5 || inMarinaZone(x, z) || bottomAt(x, z).name === 'sand') continue;
-      const heap = vnoise(x * 0.045, z * 0.045, 31) - rnd() * 0.55, h = groundHeight(x, z); if (heap < 0.08 || h < -1.6 || h > 3.4) continue;
-      const s = 0.28 + Math.pow(rnd(), 5) * (h < 1.2 ? 2.6 : 1.3) + heap * 0.7;
-      Q.setFromEuler(E.set(rnd() * 0.5 - 0.25, rnd() * 6.28, rnd() * 0.5 - 0.25)); S.set(s * (0.8 + rnd() * 0.7), s * (0.5 + rnd() * 0.4), s); P.set(x, h + s * 0.08, z);
-      const warm = rnd(); kinds[rnd() * 3 | 0].push([M.compose(P, Q, S).clone(), C.setRGB(1, 1 - warm * 0.08, 1 - warm * 0.22).multiplyScalar(0.5 + rnd() * 0.65).clone()]);
+      const heap = vnoise(x * 0.045, z * 0.045, 31) - rnd() * 0.55, h = groundHeight(x, z), loose = heap < 0.08; if (h < (loose ? 0.3 : -1.6) || h > 3.4 || (loose && rnd() > 0.45)) continue;   // stones lie loose on the ledges between the heaps
+      const s = loose ? 0.12 + Math.pow(rnd(), 3) * 0.5 : 0.28 + Math.pow(rnd(), 5) * (h < 1.2 ? 2.6 : 1.3) + heap * 0.7, slab = !loose && rnd() < 0.22;
+      Q.setFromEuler(E.set(rnd() * 0.5 - 0.25, rnd() * 6.28, rnd() * 0.5 - 0.25)); S.set(s * (0.8 + rnd() * 0.7), s * (slab ? 0.22 : 0.5 + rnd() * 0.4), s); if (slab) S.multiplyScalar(1.5); P.set(x, h + s * (slab ? 0.02 : 0.08), z);
+      const warm = rnd(); kinds[loose ? 3 : rnd() * 3 | 0].push([M.compose(P, Q, S).clone(), C.setRGB(1, 1 - warm * 0.08, 1 - warm * 0.22).multiplyScalar((0.5 + rnd() * 0.65) * (loose ? 0.75 : 1)).clone()]);
     }
     t.rocks = kinds.map((list, k) => list.length ? instanced(ROCKS[k], list, 'rocks') : null).filter(Boolean);
   }
@@ -493,7 +518,7 @@ export function createIslands(scene, mobile = false) {
   const CELL = 20, SIDE = 10, held = new Int32Array(SIDE * SIDE).fill(-1), lattice = new Float32Array(25), eye = new THREE.Vector3();
   const grassMat = mobile ? null : makeTreeMaterial(leaves, [50, 88]);
   const cover = mobile ? [] : [[tuftGeometry(), 170], [NEAR[4], 9]].map(([geo, per]) => {
-    const m = new THREE.InstancedMesh(geo, grassMat, per * SIDE * SIDE); m.name = 'grass'; m.receiveShadow = true; m.frustumCulled = false; m.userData = { per, thinWater: false };   // (thinWater: stays out of the water's depth pass)
+    const m = new THREE.InstancedMesh(geo, grassMat, per * SIDE * SIDE); m.name = 'grass'; m.receiveShadow = true; m.frustumCulled = false; m.userData = { per, thinWater: false, held: new Uint8Array(SIDE * SIDE) };   // (thinWater: stays out of the water's depth pass)
     m.instanceMatrix.array.fill(0); m.setColorAt(0, C.set(0, 0, 0));
     m.onBeforeRender = (r, s, cam) => { m.count = cam.userData.mirror ? 0 : per * SIDE * SIDE; };   // not worth drawing twice for the reflection
     scene.add(m); return m;   // outside `group`: it casts no shadow
@@ -516,6 +541,7 @@ export function createIslands(scene, mobile = false) {
         else { S.set(sc, sc * (0.3 + r2 * 0.45), sc); C.setRGB(0.34 - 0.25 * green, 0.25 - 0.1 * green, 0.095 - 0.05 * green).multiplyScalar(0.75 + r3 * 0.5); }
         M.compose(P, Q, S).toArray(arr, (at + n) * 16); C.toArray(m.instanceColor.array, (at + n) * 3); n++;
       }
+      m.userData.held[slot] = n > 0;
       m.instanceMatrix.addUpdateRange(at * 16, per * 16); m.instanceMatrix.needsUpdate = true;
       m.instanceColor.addUpdateRange(at * 3, per * 3); m.instanceColor.needsUpdate = true;
     });
@@ -524,11 +550,13 @@ export function createIslands(scene, mobile = false) {
     if (!cover.length) return;
     const i0 = Math.round((p.x - MAP.x0) / CELL) - SIDE / 2, j0 = Math.round((p.z - MAP.z0) / CELL) - SIDE / 2, until = performance.now() + 1.5;
     do {
-      let best = 1e9, cx = 0, cz = 0, slot = -1;
+      let best = 1e9, cx = 0, cz = 0, slot = -1, grass = 0, shrubs = 0;
       for (let j = j0; j < j0 + SIDE; j++) for (let i = i0; i < i0 + SIDE; i++) {
         const k = ((j % SIDE + SIDE) % SIDE) * SIDE + (i % SIDE + SIDE) % SIDE, d = (i - i0 - 4.5) ** 2 + (j - j0 - 4.5) ** 2;
-        if (held[k] !== j * 4096 + i && d < best) { best = d; cx = i; cz = j; slot = k; }
+        if (held[k] !== j * 4096 + i) { if (d < best) { best = d; cx = i; cz = j; slot = k; } }
+        else { grass |= cover[0].userData.held[k]; shrubs |= cover[1].userData.held[k]; }
       }
+      cover[0].visible = !!grass; cover[1].visible = !!shrubs;   // nothing to send when no land is in reach
       if (slot < 0) return;
       sow(cx, cz, slot); held[slot] = cz * 4096 + cx;
     } while (all || performance.now() < until);
