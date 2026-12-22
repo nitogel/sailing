@@ -15,6 +15,10 @@ A 3D sailing simulator that runs in the browser. Trim the sails, race other peop
 - **Marina:** berths, mooring lines, fenders and an engine with prop walk.
 - **Anchoring bay:** an anchor and chain that hold, drag or break out depending on scope, depth and seabed.
 - **Croatia at 1:10:** the real coast between Split, Brač, Hvar, Vis and Mount Biokovo, about 10 × 8 km in the game. You start off Hvar.
+- **Weather:** haze, fog, rain, squalls and thunderstorms, the same for everyone online. A squall brings real gusts and a wind shift.
+- **Crew:** people aboard steer, trim, cross the boat on a tack and duck under the boom.
+- **Hvar harbour:** people on the promenade, gulls, and small boats that come and go and keep clear of you.
+- **Photo mode:** move the camera freely and save a picture.
 - **Around you:** day and night, a lighthouse, navigation lights, a chart, dolphins and a car radio with Ukrainian stations.
 
 ## Controls
@@ -33,6 +37,7 @@ A 3D sailing simulator that runs in the browser. Trim the sails, race other peop
 | hold `8` / `9` | Lower the anchor / heave in |
 | `B` | Start a race |
 | hold `O` | Talk on VHF channel 16 |
+| `Enter` | Photo mode |
 | `Y` | Change yacht |
 | `R` | Reset the boat |
 | `?` | Show all the keys |
@@ -58,6 +63,10 @@ npm run dev
 
 Open the address it prints in two tabs to see two boats.
 
+## Try a kind of weather
+
+On `localhost` only, add `?weather=fair`, `haze`, `fog`, `rain`, `squall` or `storm` to the address. `?tod=18.5` sets the time of day.
+
 ## Tests
 
 ```bash
@@ -80,6 +89,10 @@ npm run deploy
 | `yacht.js` | Yacht physics and 3D models |
 | `water.js`, `fft.js` | The sea: waves, foam, reflections |
 | `wind.js` | Wind, gusts and shifts |
+| `forecast.js`, `weather.js` | The shared weather schedule, and how it looks and sounds |
+| `crew.js`, `crewbody.js`, `crewpose.js` | The people aboard: what they do, their bodies, their arms and legs |
+| `harbour.js`, `harbourpaths.js` | People, gulls and small boats in the harbour |
+| `camera.js`, `rigsound.js` | Camera views and photo mode; creaks, ropes and halyards |
 | `race.js`, `course.js` | Racing rules and course layout |
 | `map.js`, `map.bin`, `islands.js` | The real coastline, heights and depths, and the land drawn from them. `tools/bake-map.py` makes `map.bin` |
 | `marina.js`, `anchor.js`, `anchorage.js` | Mooring and anchoring |

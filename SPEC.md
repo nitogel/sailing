@@ -19,7 +19,7 @@ World axes: Y up. Compass heading 0 = north = -Z, increasing clockwise (east = +
 
 | File | Exports |
 |---|---|
-| `index.html` | importmap, `<canvas>`-less body (renderer appends), HUD markup, loads `main.js` |
+| `index.html` | importmap, `<canvas>`-less body (renderer appends), HUD markup, loads `mobile.js` (HUD layout on every size), which alone imports `main.js`: two importers of a module that waits for `map.bin` break Safari |
 | `water.js` | `createOcean(scene, renderer)` |
 | `atmo.js` | `createShadows({...})`, `haze`, `HAZE_GLSL`, `SHADOW_GLSL`: haze and the two sun shadow maps, shared by every material |
 | `map.js` | `mapHeight(x, z)`, `PLACES`, `MAP`: real coast at 1:10 from `map.bin`; runs in node. Import it only from `islands.js` (it waits for the file) |
@@ -27,6 +27,12 @@ World axes: Y up. Compass heading 0 = north = -Z, increasing clockwise (east = +
 | `town.js` | `createTown({group, groundHeight, mobile, keepOff})` → `{night(k), lamps, stone, pave, blocks}`: harbour town, facades drawn from a texture array with relief, merged into a few meshes |
 | `post.js` | `createPost(renderer)`: HDR target, bloom, sun shafts, ACES + grade (desktop only) |
 | `clouds.js` | volumetric clouds, accumulated over frames |
+| `forecast.js` | weather schedule: pure function of shared time, `weatherAt(ms)`, `squallAt(x, z, ms, dir, amount)`, `strikeAt(ms)`; no network messages; runs in node |
+| `weather.js` | `createWeather({...})`: rain, squall curtains, lightning, thunder, and the numbers for light, haze, clouds and sea. `?weather=` holds a state on localhost |
+| `harbour.js`, `harbourpaths.js` | `createHarbour({...})`: moored boats, walkers, gulls, small boats, all from shared time; paths and `giveWay()` (local) run in node |
+| `crew.js`, `crewbody.js`, `crewpose.js` | `createCrew(yacht, {...})`: one skinned mesh for everybody aboard; `crewStatic(spec)` for other players' boats; two-bone IK and steps run in node |
+| `camera.js` | `createCameraRig({...})`: views, handheld motion, lens drops, photo mode. `rig.frozen` pauses the world (offline only) |
+| `rigsound.js` | `createRigSound()`: rigging and hull noises, synthesised as they happen |
 | `wind.js` | `class Wind` |
 | `yacht.js` | `class Yacht` |
 | `main.js` | glue: renderer, sky, lights, camera, input, HUD, loop |
