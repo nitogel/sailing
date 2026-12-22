@@ -19,7 +19,7 @@ const X = V(1, 0, 0), UP = V(0, 1, 0);
 // ---------------------------------------------------------------------------- the pose: intent -> bones
 const UA = 0.295, FA = 0.26, TH = 0.425, SH = 0.405, ANKLE = 0.085;
 const qYaw = new THREE.Quaternion(), qLean = new THREE.Quaternion(), qBase = new THREE.Quaternion(), qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), mB = new THREE.Matrix4();
-const ax = V(), ay = V(), az = V(), a0 = V(), a1 = V(), a2 = V(), a3 = V(), shl = [V(), V()], shift = V();
+const ax = V(), ay = V(), az = V(), a0 = V(), a1 = V(), a2 = V(), a3 = V(), shl = [V(), V()], shift = V(), b0 = V(), b1 = V();
 // bone orientation: local -Y along `dir`, local +Z (the back of the limb) toward `back`
 function aim(q, dir, back) {
   ay.copy(dir).negate().normalize();
@@ -31,6 +31,15 @@ function aim(q, dir, back) {
 // child joint = parent joint + parent orientation * rest offset
 const joint = (J, i, parent, q, s) => J[i].position.copy(REST[i]).sub(REST[parent]).multiplyScalar(s).applyQuaternion(q).add(J[parent].position);
 const turned = (out, q, axis, angle) => out.copy(q).multiply(qB.setFromAxisAngle(axis, angle));
+
+// two-bone IK whose elbow or knee may only swing so far in one step: a flipping pole would otherwise snap it across
+function limb(p, n, root, target, l1, l2, pole, joint, end) {
+  solve2(root, target, l1, l2, pole, joint, end);
+  if (!p.mids) return;   // the static crews
+  const was = p.mids[n], d = a2.copy(joint).sub(root).distanceTo(was);
+  if (!p.fresh && d > p.swing) solve2(root, target, l1, l2, a3.copy(was).lerp(a2, p.swing / d), joint, end);
+  was.copy(joint).sub(root);
+}
 
 // p: {s (size), P (pelvis), yaw, pitch (forward bend), twist, up (body's up), headYaw, headPitch, breath, hands[2]: {pos, dir, back, pole}, feet[2]: {x,y,z,lift,hi,yaw,tip}, knee}
 function pose(p, J) {
@@ -57,7 +66,7 @@ function pose(p, J) {
   J[1].position.addScaledVector(shift, 0.5);
   for (let k = 0; k < 2; k++) {
     const u = 5 + k * 3, h = p.hands[k]; shl[k].add(shift); J[u].position.copy(shl[k]);
-    solve2(shl[k], h.pos, UA * s, FA * s, h.pole, J[u + 1].position, J[u + 2].position);
+    limb(p, k, shl[k], h.pos, UA * s, FA * s, h.pole, J[u + 1].position, J[u + 2].position);
     aim(J[u].quaternion, a0.copy(J[u + 1].position).sub(shl[k]), h.pole);
     aim(J[u + 1].quaternion, a1.copy(J[u + 2].position).sub(J[u + 1].position), h.pole);
     aim(J[u + 2].quaternion, h.dir, h.back);
@@ -69,7 +78,7 @@ function pose(p, J) {
     // knees point the way the toes do, a little outward, and up when sitting low
     const side = k ? 1 : -1, c = Math.cos(f.yaw), sn = Math.sin(f.yaw);
     a3.set(-sn + side * p.knee * c, 0.25, -c - side * p.knee * sn);
-    solve2(J[t].position, a2, TH * s, SH * s, a3, J[t + 1].position, J[t + 2].position);
+    limb(p, 2 + k, J[t].position, b0.copy(a2), TH * s, SH * s, b1.copy(a3), J[t + 1].position, J[t + 2].position);
     a3.negate();
     aim(J[t].quaternion, a0.copy(J[t + 1].position).sub(J[t].position), a3);
     aim(J[t + 1].quaternion, a1.copy(J[t + 2].position).sub(J[t + 1].position), a3);
@@ -100,7 +109,7 @@ function person(i, extra) {
     hands: [0, 1].map(() => ({ pos: V(), dir: V(0, -1, 0), back: V(0, 0, 1), pole: V(0, 0, 1) })),
     feet: [0, 1].map(() => ({ x: 0, y: 0, z: 0, k: 1, from: V(), lift: 0, hi: 0.08, yaw: 0, tip: 0 })),
     wheel: [{ g: 2.3, k: 1, a: 2.3, lift: 0, from: 0, to: 0 }, { g: 0.9, k: 1, a: 0.9, lift: 0, from: 0, to: 0 }],
-    lx: 0, lz: 0, vlx: 0, vlz: 0, duck: 0, side: 1, sideAt: 0, spot: '', anchor: V(), root: V(), path: [], phase: 'at', phaseT: 0,
+    mids: [V(), V(), V(), V()], swing: 0.1, lx: 0, lz: 0, vlx: 0, vlz: 0, duck: 0, side: 1, sideAt: 0, spot: '', anchor: V(), root: V(), path: [], phase: 'at', phaseT: 0,
     look: V(0, 2, -30), lookT: i * 0.37, work: 0, fresh: true, ...extra,
   };
 }
@@ -456,7 +465,7 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
       let gx = g.x, gz = g.z;
       if (T.stance) { gx += side * Math.abs(p.lx) * 0.16 * Math.cos(T.yaw); gz -= side * Math.abs(p.lx) * 0.16 * Math.sin(T.yaw); }   // wider stance as she heels
       if (fresh) { f.x = gx; f.y = g.y; f.z = gz; f.k = 1; f.lift = 0; }
-      f.hi = Math.max(T.hi, Math.abs(f.y - g.y) > 0.15 ? 0.4 : 0);
+      if (f.k >= 1) f.hi = Math.max(T.hi, Math.abs(f.y - g.y) > 0.15 ? 0.4 : 0);   // decided as he lifts it: changing in the air would snap the foot
       stepFoot(f, gx, g.y, gz, p.feet[1 - n].k >= 1, dt, p.phase === 'walk' ? 0.24 : 0.3, p.phase === 'walk' ? 0.09 : 0.13);
       if (f.k < 1 || fresh) f.yaw += wrap(T.footYaw[n] - f.yaw) * (fresh ? 1 : ease(14, dt));
       f.tip += (T.tip - f.tip) * k;
@@ -481,7 +490,7 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
     const hp = clamp(Math.atan2(look.y - p.P.y - 0.65, Math.hypot(dx, dz)), -0.45, 0.5);
     p.headYaw += (hy - p.headYaw) * (fresh ? 1 : ease(4, dt));
     p.headPitch += (hp - p.duck * 0.2 - p.headPitch) * (fresh ? 1 : ease(4, dt));
-    p.sunk = p.duck * (T.sit ? 0.06 : 0.3); p.P.y -= p.sunk;   // the duck comes on top, not through the easing above
+    p.swing = 3 * dt; p.sunk = p.duck * (T.sit ? 0.06 : 0.3); p.P.y -= p.sunk;   // the duck comes on top, not through the easing above
     pose(p, p.J);
   }
 
@@ -502,7 +511,7 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
 export function crewStatic({ floor, seat, well, sitZ, wheelY, wheelZ, R, big }) {   // big: her flat deck has no seat to sit on
   const out = [];
   for (let i = 0; i < (big ? 1 : 2); i++) {
-    const p = person(i, {}), J = REST.map(() => ({ position: V(), quaternion: new THREE.Quaternion() }));
+    const p = person(i, { mids: null }), J = REST.map(() => ({ position: V(), quaternion: new THREE.Quaternion() }));
     if (i === 0) {   // helmsman, starboard of the wheel
       const x = Math.min(R * 0.8, well - 0.2), z = wheelZ + 0.4;
       axes(0); p.P.set(x, floor + 0.9, z); p.pitch = 0.08;
