@@ -1,0 +1,13 @@
+// Cloudflare Worker: static assets + multiplayer WebSocket (/ws -> Durable Object `Session`).
+{
+  "name": "sailing",
+  "account_id": "372c07eb8315992dbc7f25acd06d1c88",
+  "compatibility_date": "2026-11-01",
+  "main": "worker.js",
+  "assets": { "directory": ".", "binding": "ASSETS", "run_worker_first": ["/ws"] },
+  "durable_objects": { "bindings": [{ "name": "SESSION", "class_name": "Session" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Session"] }],
+  "routes": [
+    { "pattern": "sail.mtrkt.com", "custom_domain": true }
+  ]
+}

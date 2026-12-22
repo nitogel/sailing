@@ -1,0 +1,88 @@
+# Sailing Yacht Simulator — Spec
+
+Plain ES modules, no build step. three.js r170 via importmap (in index.html):
+
+```html
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+```
+
+Served with `python3 -m http.server 8000`. Units: SI (meters, seconds, kg, radians).
+World axes: Y up. Compass heading 0 = north = -Z, increasing clockwise (east = +X).
+`headingToDir(h) = new Vector3(Math.sin(h), 0, -Math.cos(h))`.
+
+## Files & owners
+
+| File | Exports |
+|---|---|
+| `index.html` | importmap, `<canvas>`-less body (renderer appends), HUD markup, loads `main.js` |
+| `water.js` | `createOcean(scene, renderer)` |
+| `wind.js` | `class Wind` |
+| `yacht.js` | `class Yacht` |
+| `main.js` | glue: renderer, sky, lights, camera, input, HUD, loop |
+
+## water.js
+
+```js
+export function createOcean(scene, renderer) -> {
+  mesh,                         // THREE.Mesh added to scene
+  setWind(speed, dirRad),       // m/s + compass heading wind blows TOWARD; rescales wave amplitude/wavelength/direction smoothly (lerp over a few seconds in update)
+  update(t, camera),            // t = elapsed seconds; recenters mesh under camera (snap to grid step to avoid swimming), updates uniforms
+  getHeight(x, z, t) -> number, // world Y of surface at world (x,z), MUST match the vertex shader displacement
+  getNormal(x, z, t) -> Vector3,
+  getVelocity(x, z, t) -> Vector3 // orbital water particle velocity at surface (for drag)
+}
+```
+
+- Sum of ~8 Gerstner waves (directional spread around wind dir, wavelengths ~4..60 m, steepness tuned so no loops).
+  Dispersion `w = sqrt(g*k)`. Amplitudes scale with wind (Pierson–Moskowitz-ish: significant height ~0.022*U^2, clamp).
+- Vertex shader displaces a large high-res plane (e.g. 2000 m, LOD via denser center or just 512x512 segments).
+- `getHeight` must invert the horizontal Gerstner displacement: do 3–4 fixed-point iterations to find source point p such that p + D_xz(p) = (x,z), then return D_y(p).
+- Fragment: fresnel reflection of sky colour, deep/shallow water colour, sun specular, subsurface tint on wave crests, foam on steep crests (Jacobian / height based), distance fog to horizon blend.
+- Use `scene.fog` colour if present. Sun direction uniform (export or accept via `ocean.mesh.material.uniforms.sunDir`).
+
+## wind.js
+
+```js
+export class Wind {
+  constructor({ speed = 7, dir = Math.PI*0.25 })  // dir = compass heading wind blows TOWARD (rad)
+  update(dt)                       // evolves gusts (OU/noise, ±30%) and slow direction shifts (±10°)
+  sample(x, z) -> Vector3          // true wind velocity (m/s, Y=0) at position, includes spatial gust variation
+  speed, dir                       // current mean values (getters fine)
+  setBase(speed, dir)              // user controls
+}
+```
+
+## yacht.js
+
+```js
+export class Yacht {
+  constructor(scene, ocean)        // builds procedural ~10 m sloop: hull (lathe/extrude, white), deck, keel, rudder, mast ~14 m, boom, mainsail + jib (cloth-like curved meshes), adds to scene
+  group                            // THREE.Group, world transform of boat
+  update(dt, t, wind, controls)    // controls = { rudder: -1..1 (+ = turn starboard/right), sheet: 0..1 (0 = sheeted in tight, 1 = fully eased) }
+  telemetry -> { speed, heading, heel, pitch, aws, awa, tws, twa, vmg, sailAngle, leeway }  // m/s, rad
+}
+```
+
+Physics (rigid body, semi-implicit Euler, substep to dt<=1/120):
+- State: position, quaternion, linear vel, angular vel. Mass ~4500 kg, inertia tensor from box approx.
+- **Buoyancy**: ~24 hull sample points (two rows along length, plus keel bulb ballast low). Each point: submerged depth d = ocean.getHeight(x,z,t) - y; force = rho*g*V_i*clamp(d/h,0,1) up, applied at point → natural heave/pitch/roll on waves. Plus damping relative to `ocean.getVelocity`.
+- **Ballast righting**: centre of mass low (keel bulb), so heel produces righting moment via buoyancy shift + explicit righting arm term if needed.
+- **Hydrodynamics** in boat frame: forward drag (skin + wave-making rising steeply near hull speed 1.34*sqrt(LWL_ft) ≈ 4 m/s), large lateral resistance from keel as a foil (lift ∝ leeway angle, gives realistic leeway 3–6°), yaw damping.
+- **Rudder**: foil at stern, lift ∝ water flow speed² × rudder angle (±35°) → yaw torque; ineffective when stopped.
+- **Sail aerodynamics**: apparent wind = true wind − boat velocity. Boom rotates freely within ±(sheet*85° + 5°) limit, swings to leeward (sail settles where wind pushes it, clamped by sheet; luffs if pointed into wind). Angle of attack α between apparent wind and sail chord. Cl(α) ~ 2π·α rising to ~1.4 at ~20°, stall beyond, Cd = 0.05 + Cl²/(π·AR) + stall drag (~1.2 at 90°). Force = 0.5·ρ_air·A·|AWS|²·(Cl,Cd), applied at centre of effort ~6 m above deck → heel moment. Main 25 m², jib 15 m² (jib follows main sheet). Luffing sails flap visually (vertex jitter) and produce ~no lift. No-go zone emerges naturally (~40° to true wind).
+- Sail meshes visually bulge with the force and rotate with boom.
+- Clamp everything against NaN; reset if capsized/NaN.
+
+## main.js
+
+- WebGLRenderer (ACES tone mapping, sRGB), `Sky` from addons with sun, PMREM env from sky for reflections, directional sun light + hemisphere.
+- Third-person camera: orbits behind/above boat (default ~22 m behind, 7 m up), mouse drag orbits, wheel zooms, smooth follow (lerp), camera never goes below water surface (+1 m).
+- Input: A/D or ←/→ rudder (spring back to center when released, gradual), W/S or ↑/↓ sheet in/out (stays), Q/E rotate true wind dir, Z/X wind speed −/+ , R reset boat.
+- HUD (top-left, monospace, semi-transparent): boat speed (kn), heading (°), heel (°), TWS/TWA, AWS/AWA, sheet %, rudder. Small compass/wind arrow widget (SVG or canvas) showing true + apparent wind relative to the bow. Controls help bottom-left.
+- Wind telltale: masthead arrow (Windex) on yacht driven by apparent wind is a nice touch, and wind streak particles drifting with true wind near camera.
+- Loop: `dt = min(clock.getDelta(), 0.05)`; wind.update → ocean.setWind(wind.speed, wind.dir) → ocean.update → yacht.update → camera → render.

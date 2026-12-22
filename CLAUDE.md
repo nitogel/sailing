@@ -1,0 +1,3 @@
+- Serve the app locally with `python3 -m http.server 8000`, since there is no build step.
+- Do not add a build step; keep the code as plain ES modules.
+- Use compass headings where 0 is north (-Z), increasing clockwise, and use `headingToDir(h)` to convert them to vectors.

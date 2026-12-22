@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sail.mtrkt.com/sitemap.xml
