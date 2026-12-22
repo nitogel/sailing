@@ -1,5 +1,8 @@
 // Cloudflare Worker: static assets + one global multiplayer session (Durable Object `Session`).
 // Protocol: see net.js. Everything from clients is untrusted: sanitized, clamped, rate-limited.
+import { layoutCourse } from './course.js';
+const MAX_PER_IP = 10, MAX_PENDING = 20, HELLO_MS = 10000;   // sockets per address; sockets that have not said hello: how many, how long
+const IDLE_MS = 180000;                                     // silent players are dropped (clients ping every 8 s, background tabs about once a minute)
 const MAX_PEERS = 40, MAX_TEXT = 2048, MAX_BIN = 4096, SHOUT_R = 500;
 const STATE_RATE = 20, BIN_RATE = 60;                       // per peer, per second (token bucket, burst = 1 s)
 const BOATS = new Set(['sloop', 'hanse460', 'endeavour']);
@@ -9,6 +12,19 @@ const STATE_KEYS = { x: 1e6, z: 1e6, h: 100, hl: 10, p: 10, v: 100, mt: 10, mf: 
 // ---- shared race (single global race; server is the authority for the lifecycle) ----
 const RACE_T = { countdown: 180, tail: 600, max: 2700, results: 120 };       // s: warning->start, after first finish, after start, results shown
 const RACE_MIN_FINISH = 20000;                                               // ms: no 2-lap course is sailed faster
+const TOP_SPEED = 15, NEAR = 200, LAG_MS = 2000;                               // m/s no boat reaches; m from a mark that still counts as there; clock tolerance
+// Could a boat last seen at s have completed leg `done` (0 start, odd = windward mark, even = gate, last = finish) `ms` after the start?
+export function plausible(course, done, ms, s) {
+  if (!s || ms < done * (700 * course.s / TOP_SPEED) * 1000) return false;
+  const c = layoutCourse(course.bx, course.bz, course.d, course.s, course.rot * Math.PI / 180), line = done === 0 || done === 2 * course.laps;
+  const [x, z] = line ? [c.cx, c.cz] : done % 2 ? [c.wind.x, c.wind.z] : [(c.g1.x + c.g2.x) / 2, (c.g1.z + c.g2.z) / 2];
+  return Math.hypot(s.x - x, s.z - z) <= NEAR + (line ? c.half : 0);
+}
+export function ipKey(ip) { // one household = one IPv4 address or one IPv6 /64
+  if (!ip || !ip.includes(':')) return ip || 'local';
+  const [h, t] = ip.split('::').map(p => p.split(':').filter(Boolean));
+  return [...h, ...(t ? Array(Math.max(0, 8 - h.length - t.length)).fill('0') : []), ...(t || [])].slice(0, 4).join(':');
+}
 export function cleanCourse(c) {   // -> {bx,bz,d,s,rot,laps} or null. All numbers finite and in sane ranges.
   if (!c || typeof c !== 'object') return null;
   const ok = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -37,6 +53,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected websocket', { status: 426 });
+      if (request.headers.get('Origin') !== url.origin) return new Response('Forbidden', { status: 403 });   // only pages of this site
       return env.SESSION.get(env.SESSION.idFromName('global')).fetch(request);
     }
     return env.ASSETS.fetch(request);
@@ -69,7 +86,7 @@ export class Session {
     this.wind = null; this.nextId = 1;
     for (const ws of ctx.getWebSockets()) {                 // woke from hibernation: identity lives in the attachment
       const a = ws.deserializeAttachment();
-      if (a) this.peers.set(ws, { ...a, s: null });
+      if (a) this.peers.set(ws, { seen: Date.now(), ...a, s: null });
     }
     ctx.blockConcurrencyWhile(async () => { this.wind = (await ctx.storage.get('wind')) ?? null; this.race = (await ctx.storage.get('race')) ?? null; this.T = (await ctx.storage.get('raceT')) ?? RACE_T; });
   }
@@ -78,12 +95,25 @@ export class Session {
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected websocket', { status: 426 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    if (this.peers.size >= MAX_PEERS) { server.close(1013, 'Server full (40 players)'); return new Response(null, { status: 101, webSocket: client }); }
-    const id = this.allocId();
-    const info = { id, name: 'Sailor-' + (1000 + Math.floor(Math.random() * 9000)), boat: 'sloop', ready: false };
-    server.serializeAttachment({ id: info.id, name: info.name, boat: info.boat, ready: false });
-    this.peers.set(server, { ...info, s: null });
+    const now = Date.now(), ip = ipKey(request.headers.get('CF-Connecting-IP'));
+    const why = this.full(ip, now);
+    if (why) { server.close(1013, why); return new Response(null, { status: 101, webSocket: client }); }
+    const p = { id: this.allocId(), name: 'Sailor-' + (1000 + Math.floor(Math.random() * 9000)), boat: 'sloop', ready: false, ip, seen: now, s: null };
+    this.peers.set(server, p); this.attach(server, p);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  attach(ws, p) { ws.serializeAttachment({ id: p.id, name: p.name, boat: p.boat, ready: p.ready, ip: p.ip, seen: p.seen }); }   // survives hibernation
+  readyCount() { let n = 0; for (const p of this.peers.values()) if (p.ready) n++; return n; }
+  kick(ws, code, why) { this.drop(ws); try { ws.close(code, why); } catch {} }
+  full(ip, now) { // clears dead sockets, then says why a new one cannot come in ('' = it can). Only players who said hello use up the 40 places.
+    for (const [w, p] of [...this.peers]) if (now - p.seen > (p.ready ? IDLE_MS : HELLO_MS)) this.kick(w, 1000, 'Idle');
+    const all = [...this.peers];
+    if (all.filter(([, p]) => p.ip === ip).length >= MAX_PER_IP) return 'Too many connections from your network';
+    if (this.readyCount() >= MAX_PEERS) return `Server full (${MAX_PEERS} players)`;
+    const pending = all.filter(([, p]) => !p.ready);
+    if (pending.length >= MAX_PENDING) this.kick(pending[0][0], 1000, 'No hello');   // the oldest one makes room: real clients say hello at once
+    return '';
   }
 
   allocId() {
@@ -97,15 +127,16 @@ export class Session {
 
   webSocketMessage(ws, msg) {
     const p = this.peers.get(ws); if (!p) return;
-    const now = Date.now();
+    const now = Date.now(); if (p.ready) p.seen = now;       // before hello the 10 s run from the connection
     if (typeof msg !== 'string') return this.binary(ws, p, msg, now);
     if (msg.length > MAX_TEXT) return;
     let m; try { m = JSON.parse(msg); } catch { return; }
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') {
       if (p.ready) return;
-      p.name = cleanName(m.name, p.name); p.boat = BOATS.has(m.boat) ? m.boat : 'sloop'; p.ready = true;
-      ws.serializeAttachment({ id: p.id, name: p.name, boat: p.boat, ready: true });
+      if (this.readyCount() >= MAX_PEERS) return this.kick(ws, 1013, `Server full (${MAX_PEERS} players)`);
+      p.name = cleanName(m.name, p.name); p.boat = BOATS.has(m.boat) ? m.boat : 'sloop'; p.ready = true; p.seen = now;
+      this.attach(ws, p);
       const peers = [];
       for (const [w, q] of this.peers) if (w !== ws && q.ready) peers.push({ id: q.id, name: q.name, boat: q.boat, s: q.s });
       this.raceStep(now);
@@ -115,12 +146,12 @@ export class Session {
     }
     if (!p.ready) return;
     if (m.t === 'ping') {
-      if (take(p, 'pg', 4, now)) this.send(ws, JSON.stringify({ t: 'pong', c: typeof m.c === 'number' ? m.c : 0, now }));
+      if (take(p, 'pg', 4, now)) { this.attach(ws, p); this.send(ws, JSON.stringify({ t: 'pong', c: typeof m.c === 'number' ? m.c : 0, now })); }
     } else if (m.t === 'race') this.raceMsg(ws, p, m, now);
     else if (m.t === 'state') {
-      if (!take(p, 'st', STATE_RATE, now)) return;
       const s = cleanState(m.s); if (!s) return;
-      p.s = s; this.others(ws, JSON.stringify({ t: 'state', id: p.id, s }));
+      p.s = s;                                              // always the latest: race reports are checked against it
+      if (take(p, 'st', STATE_RATE, now)) this.others(ws, JSON.stringify({ t: 'state', id: p.id, s }));
     } else if (m.t === 'wind') {
       if (!take(p, 'wd', 10, now)) return;
       const dir = fin(m.dir, 100), speed = fin(m.speed, 33);
@@ -131,7 +162,7 @@ export class Session {
     } else if (m.t === 'name') {
       if (!take(p, 'nm', 2, now)) return;
       p.name = cleanName(m.name, p.name);
-      ws.serializeAttachment({ id: p.id, name: p.name, boat: p.boat, ready: true });
+      this.attach(ws, p);
       this.others(ws, JSON.stringify({ t: 'name', id: p.id, name: p.name }));
     }
   }
@@ -193,13 +224,14 @@ export class Session {
       const l = Math.round(fin(m.legIdx, 100, -1));
       if (l < 0 || l > last || (e && (e.f || l < e.l))) return;
       const o = m.ocs === true ? 1 : 0, pn = m.penalty === true ? 1 : 0;
-      if (!e) { if (l > 1 && !this.dbg) return; if (l < 1 && !o) return; e = r.e[p.id] = { n: p.name, l: 0, o: 0, p: 0, f: 0, x: 0 }; }
+      if (!e) { if (l > 1 && !this.dbg) return; if (l < 1 && !o) return; if (l && !this.dbg && !plausible(r.course, 0, now - r.startAt, p.s)) return; e = r.e[p.id] = { n: p.name, l: 0, o: 0, p: 0, f: 0, x: 0 }; }
+      if (l > e.l && !this.dbg && (l > e.l + 1 || !plausible(r.course, l - 1, now - r.startAt, p.s))) return;   // one leg at a time, and she was there
       if (e.l === l && e.o === o && e.p === pn) return;
       e.l = l; e.o = o; e.p = pn;
     } else if (m.op === 'finish') {
       if (!e || e.f || e.l < last || typeof m.ms !== 'number' || !Number.isFinite(m.ms)) return;
-      const ms = Math.min(Math.round(m.ms), now - r.startAt);
-      if (ms < (this.dbg ? 1 : RACE_MIN_FINISH)) return;
+      const at = now - r.startAt, ms = Math.max(at - LAG_MS, Math.min(at, Math.round(m.ms)));   // server clock; the client only corrects its own network lag
+      if (!this.dbg && (at < RACE_MIN_FINISH || !plausible(r.course, last, at, p.s))) return;
       e.f = ms; e.o = 0; if (!r.firstFin) r.firstFin = now;
     } else return;
     if (!this.raceStep(now)) { this.raceSave(); this.raceBroadcast(); }

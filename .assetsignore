@@ -17,3 +17,5 @@ minimap.test.mjs
 anchorage.test.mjs
 .gitignore
 LICENSE
+worker.test.mjs
+README.md
