@@ -1,4 +1,4 @@
-// camera.js - the views (chase -> helm -> cinema), handheld motion, water on the lens triggers and photo mode (Shift+P).
+// camera.js - the views (chase -> helm -> cinema), handheld motion, water on the lens triggers and photo mode (Enter).
 //   const rig = createCameraRig({...}); rig.update(dt, t, bw) once a frame, after the boat has moved.
 //   rig.frozen: photo mode offline pauses the world (online it keeps running: the others must not see the boat stop).
 import * as THREE from 'three';
@@ -159,19 +159,21 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
     b.blur();
   });
 
+  const enter = e => e.code === 'Enter' || e.code === 'NumpadEnter';
   // capture phase: in photo mode no key reaches the boat, the wind or the radio (keyups still pass, so nothing stays held)
   addEventListener('keydown', e => {
     if (e.target.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea') || e.metaKey || e.ctrlKey) return;
     const start = document.getElementById('start'); if (start && !start.classList.contains('hide')) return;
     if (!on) {
-      if (e.code === 'KeyP' && e.shiftKey && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); toggle(true); }
+      // Enter opens (every letter is taken), unless it is meant for a control; the how-to dialog swallows it before this
+      if (enter(e) && !e.repeat && !e.target.closest?.('button, input, select, textarea, a')) { e.preventDefault(); e.stopImmediatePropagation(); toggle(true); }
       return;
     }
     e.stopImmediatePropagation();
     if (e.code === 'Tab') return;   // keyboard users can still reach the sliders
     e.preventDefault();
-    if (e.code === 'Escape' || (e.code === 'KeyP' && e.shiftKey)) toggle(false);
-    else if (e.code === 'Enter' && !e.repeat) { if (e.target.closest?.('[data-id=exit]')) toggle(false); else shot = true; }
+    if (e.code === 'Escape') toggle(false);
+    else if (enter(e) && !e.repeat) { if (e.target.closest?.('[data-id=exit]')) toggle(false); else shot = true; }
     else moves.add(e.code);
   }, true);
   addEventListener('keyup', e => moves.delete(e.code));
