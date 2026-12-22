@@ -403,10 +403,12 @@ export function createIslands(scene, mobile = false) {
     const t = { x, z, lod: -1, trees: null, rocks: null, town: x < 620 && x + TILE > 330 && z < -270 && z + TILE > -545, land: new THREE.Mesh(empty, terrainMat), foam: new THREE.Mesh(empty, foamMat) };   // the town stands on the finest mesh, always
     t.land.name = 'land'; t.land.receiveShadow = true; t.foam.renderOrder = 5; group.add(t.land, t.foam); tiles.push(t);
   }
-  function mesh(t, lod) {
+  // mesh, plant and strew are generators: they stop every millisecond or so, and refresh() carries on next frame
+  function* mesh(t, lod) {
     const cell = LODS[lod], N = TILE / cell, n1 = N + 3, H = new Float32Array(n1 * n1), pos = new Float32Array(n1 * n1 * 3), nor = new Float32Array(n1 * n1 * 3), val = new Float32Array(n1 * n1), idx = [], fidx = [];
-    for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) H[j * n1 + i] = groundHeight(t.x + (i - 1) * cell, t.z + (j - 1) * cell);
+    for (let j = 0; j < n1; j++) { if (j % 8 === 7) yield; for (let i = 0; i < n1; i++) H[j * n1 + i] = groundHeight(t.x + (i - 1) * cell, t.z + (j - 1) * cell); }
     for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) {
+      if (!i && j % 16 === 15) yield;
       const I = clamp(i, 1, N + 1), J = clamp(j, 1, N + 1), k = j * n1 + i, q = J * n1 + I, x = t.x + (I - 1) * cell, z = t.z + (J - 1) * cell;
       pos[k * 3] = x; pos[k * 3 + 1] = H[q] - (k === q ? 0 : cell); pos[k * 3 + 2] = z;
       P.set(H[q - 1] - H[q + 1], 2 * cell, H[q - n1] - H[q + n1]).normalize().toArray(nor, k * 3);
@@ -425,9 +427,10 @@ export function createIslands(scene, mobile = false) {
   }
   // woods and clearings (noise): pines by the sea, more scrub oak and olive higher up, groves of cypress and umbrella pine, outcrops of rock between.
   // In random order, so the first n of them are a thinner wood.
-  function plant(t) {
+  function* plant(t) {
     const rnd = mulberry(((t.x * 31 + t.z) | 0) * 7 + 1), kinds = [[], [], [], [], [], []];
     for (let a = 0; a < 9000 * K; a++) {
+      if (a % 250 === 249) yield;
       const x = t.x + rnd() * TILE, z = t.z + rnd() * TILE, r1 = rnd(), r2 = rnd(), r3 = rnd(), r4 = rnd(), m = mapHeight(x, z);
       if (m < 2 || m > 210 || inMarinaZone(x, z) || taken.has(key(x, z))) continue;
       const wood = fbm(x * 0.016, z * 0.016, 110, 3) + r1 * 0.22 + (vnoise(x * 0.07, z * 0.07, 120) - 0.5) * 0.4 - 0.6 - ss(110, 210, m) * 0.15; if (wood < (a < 5200 * K ? -0.21 : -0.38)) continue;   // the last ones are only scrub, on the open slopes
@@ -438,6 +441,7 @@ export function createIslands(scene, mobile = false) {
       if (olive) C.setRGB(1.25, 1.35, 1.6).multiplyScalar(0.85 + r4 * 0.3); else C.setHSL(0.2 + r4 * 0.14, 0.35, 0.78 + r2 * 0.45);
       kinds[k].push([M.compose(P, Q, S).clone(), C.clone()]);
     }
+    yield;
     for (let a = 0; a < 700 * K; a++) {   // limestone breaking through the slopes, in groups
       const x = t.x + rnd() * TILE, z = t.z + rnd() * TILE, m = mapHeight(x, z), r = rnd();
       if (m < 4 || m > 230 || vnoise(x * 0.025, z * 0.025, 124) - r * 0.25 < 0.5 || inMarinaZone(x, z) || taken.has(key(x, z))) continue;
@@ -449,9 +453,10 @@ export function createIslands(scene, mobile = false) {
     t.trees = kinds.map((list, k) => { if (!list.length) return null; const m = instanced(TREES[k], list, k === 5 ? 'rocks' : 'trees'); m.userData = { n: list.length, k }; return m; }).filter(Boolean);
   }
   // broken rock along the waterline, in heaps with bare ledges between; the big blocks lie in the water's edge
-  function strew(t) {
+  function* strew(t) {
     const rnd = mulberry(((t.x * 17 + t.z) | 0) * 5 + 3), kinds = [[], [], []];
     for (let a = 0; a < 45000 * K; a++) {
+      if (a % 2000 === 1999) yield;
       const x = t.x + rnd() * TILE, z = t.z + rnd() * TILE, m = mapHeight(x, z);
       if (m < -2.5 || m > 5 || inMarinaZone(x, z) || bottomAt(x, z).name === 'sand') continue;
       const heap = vnoise(x * 0.045, z * 0.045, 31) - rnd() * 0.55, h = groundHeight(x, z); if (heap < 0.08 || h < -1.6 || h > 3.4) continue;
@@ -462,7 +467,9 @@ export function createIslands(scene, mobile = false) {
     t.rocks = kinds.map((list, k) => list.length ? instanced(ROCKS[k], list, 'rocks') : null).filter(Boolean);
   }
   const drop = (list) => { for (const m of list) { group.remove(m); m.dispose(); } };
-  // bring the tiles up to date for a camera position; all = everything now (loading), else at most one job a frame
+  // bring the tiles up to date for a camera position; all = everything now (loading), else one job at a time, about 3 ms of it a frame
+  let work = null;
+  const finish = (gen) => { while (!gen.next().done); };
   function refresh(p, all) {
     let job = null, best = 1e9;
     for (const t of tiles) {
@@ -474,10 +481,11 @@ export function createIslands(scene, mobile = false) {
       if (t.rocks && d > CLOSE * 2) { drop(t.rocks); t.rocks = null; }
       if (t.trees) for (const m of t.trees) { m.count = Math.ceil(m.userData.n * clamp(1.25 - d / (TREE_FAR * K), 0.12, 1)); m.geometry = (d < CLOSE * (m.geometry === NEAR[m.userData.k] ? 1.1 : 1) ? NEAR : TREES)[m.userData.k]; }
       if (lod === t.lod && !wood && !stones) continue;
-      const todo = () => { if (lod !== t.lod) mesh(t, lod); else if (wood) plant(t); else strew(t); };
-      if (all) { if (lod !== t.lod) mesh(t, lod); if (wood) plant(t); if (stones) strew(t); } else if (d < best) { best = d; job = todo; }
+      if (all) { if (lod !== t.lod) finish(mesh(t, lod)); if (wood) finish(plant(t)); if (stones) finish(strew(t)); }
+      else if (!work && d < best) { best = d; job = () => lod !== t.lod ? mesh(t, lod) : wood ? plant(t) : strew(t); }
     }
-    job?.();
+    work ??= job?.();
+    if (work) for (const until = performance.now() + 3; ;) { if (work.next().done) { work = null; break; } if (performance.now() > until) break; }
   }
   // grass tufts and small shrubs around the camera, computers only: a ring of 20 m cells, each with its own slots in two instanced meshes; cells left behind are refilled ahead
   const CELL = 20, SIDE = 10, held = new Int32Array(SIDE * SIDE).fill(-1), lattice = new Float32Array(25), eye = new THREE.Vector3();
