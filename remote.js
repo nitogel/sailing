@@ -207,7 +207,7 @@ function mastRig(D) {
   return mergeGeos(L);
 }
 const TYPES = {};
-const crewMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+const crewMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, alphaHash: true });   // each boat's copy fades to change sides
 function type(id) {
   if (TYPES[id]) return TYPES[id];
   const D = BOATS[id], Lk = LOOKS[id], DS = THREE.DoubleSide;
@@ -288,7 +288,7 @@ function buildBoat(id, name) {
   if (T.canvas) root.add(new THREE.Mesh(T.canvas, T.canvasMat));
   root.add(hull, trim, dark, foil, mast, pivot, main, jib, spin); if (stay) root.add(stay);
   const label = labelSprite(name); label.position.set(0, D.label, 0); root.add(label);
-  const crew = new THREE.Mesh(T.crewGeo ||= T.crew(), crewMat); crew.userData.thinWater = false; root.add(crew);
+  const crew = new THREE.Mesh(T.crewGeo ||= T.crew(), crewMat.clone()); crew.userData.thinWater = false; root.add(crew);
   const prof = profile(D), sOf = (z) => clamp((z - D.z0) / (D.z1 - D.z0), 0, 1);   // nav lights (masthead steaming light needs engine state, which isn't in net state: skipped)
   const nav = createNavLights({ id, bowZ: D.z0, sternZ: D.z1, beam: (z) => prof(sOf(z))[0], sheerY: (z) => prof(sOf(z))[1] + D.rail }); root.add(nav.group);
   root.userData = { T, nav, label, crew, boom: pivot, main, jib, spin, stay, P, name };
@@ -297,7 +297,7 @@ function buildBoat(id, name) {
 function poseSails(r, s, t) {
   const { T, boom, main, jib, spin, stay, P } = r.userData, D = T.D, mh = clamp(s.mh, 0, 1), jF = clamp(s.jF, 0, 1), sF = clamp(s.sF, 0, 1);
   boom.rotation.y = s.mt;
-  if (Math.abs(s.mt) > 0.04) r.userData.crew.scale.x = s.mt > 0 ? -1 : 1;   // helmsman and sitter to windward
+  if (Math.abs(s.mt) > 0.04) r.userData.side = s.mt > 0 ? -1 : 1;   // helmsman and sitter to windward
   main.visible = mh > 0.06;
   if (main.visible) shape(main, MAIN_NU, MAIN_NV, (v, o) => o.set(0, D.mainLuff0 + v * D.mainLuffH * mh, D.mastZ),
     (v) => { const w = 1 - mh + v * mh; return D.mainFoot * (1 - w) + D.roach * Math.sin(Math.PI * w) * (1 - w * 0.5) * 0.9; },
@@ -335,7 +335,7 @@ export function createRemotes(scene, ocean, net) {
     scene.remove(b.root);
     const u = b.root.userData; u.label.material.map.dispose(); u.label.material.dispose();
     for (const m of [u.main, u.jib, u.spin, u.stay]) m?.geometry.dispose();
-    u.nav.dispose();
+    u.nav.dispose(); u.crew.material.dispose();
     boats.delete(id);
   }
   const ANG = new Set(['h', 'mt', 'jt', 'st']);
@@ -366,7 +366,10 @@ export function createRemotes(scene, ocean, net) {
       b.pos.set(0, 1.5 + D.fb, D.cockpitZ).applyEuler(root.rotation).add(root.position);
       const d = root.position.distanceTo(camera ? camera.position : root.position);
       root.userData.nav.update(camera, dark, false);
-      root.userData.crew.visible = d < 350;
+      const crew = root.userData.crew, side = root.userData.side ?? 1, across = crew.scale.x !== side;
+      crew.visible = d < 350;
+      crew.material.opacity = clamp(crew.material.opacity + (across ? -dt : dt) * 2.5, 0, 1);
+      if (!crew.material.opacity) crew.scale.x = side;
       const lab = root.userData.label; lab.material.opacity = clamp(1 - (d - 1500) / 3500, 0, 1); lab.visible = lab.material.opacity > 0.02;
     }
   }

@@ -1,6 +1,6 @@
 // node crewpose.test.mjs
 import assert from 'node:assert';
-import { solve2, handOnWheel, stepFoot } from './crewpose.js';
+import { solve2, handOnWheel, stepFoot, boomSweep } from './crewpose.js';
 
 const v = (x = 0, y = 0, z = 0) => ({ x, y, z }), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
@@ -33,4 +33,12 @@ for (const [t, p] of [[v(0.2, -0.3, -0.2), v(0, 0, 1)], [v(3, 0, 0), v(0, 0, 1)]
   let max = 0; for (let i = 0; i < 40; i++) { stepFoot(f, 0.4, 0, 0, true, 1 / 60); max = Math.max(max, f.lift); }
   assert(Math.abs(f.x - 0.4) < 1e-9 && f.k >= 1 && max > 0.9);
 }
+// a target that jumps while the foot is in the air does not yank it
+{
+  const f = { x: 0, y: 0, z: 0, k: 1, from: v(), lift: 0 }; let prev = v();
+  for (let i = 0; i < 60; i++) { stepFoot(f, i < 6 ? 0.3 : 0.9, 0, 0, true, 1 / 30); assert(dist(f, prev) < 0.12, 'foot jumps ' + dist(f, prev)); prev = v(f.x, f.y, f.z); }
+  assert(Math.abs(f.x - 0.9) < 0.14);
+}
+// a fast boom cannot slip past somebody between the two ends of its sweep
+assert.equal(boomSweep(0.1, -0.8, 0.9), 0.1); assert.equal(boomSweep(1.5, -0.8, 0.9), 0.9); assert.equal(boomSweep(-2, 0.9, -0.8), -0.8);
 console.log('crewpose ok');
