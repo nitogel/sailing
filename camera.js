@@ -224,6 +224,7 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
 
   const api = {
     toggle,
+    get helm() { return VIEWS[view] === 'helm' && !api.photo; },   // the camera stands where the helmsman does
     cycle: () => { view = (view + 1) % VIEWS.length; cineT = 0; },
     yawRel: heading => wrapPi(camHeading + orbYaw - heading),
     get photo() { return on; },

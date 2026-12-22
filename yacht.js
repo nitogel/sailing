@@ -905,6 +905,17 @@ export const HULL = { bowZ: VH.z0, bowWL: VH.z0 + VH.bowOff, sternZ: VH.z1, beam
   // hull skin at station s (0 stem .. 1 transom), model height y (clamped to the side): o = [half-breadth x, z]. Bow wave hugs this.
   skin: (s, y, o) => { const yb = vYb(s), yd = vYd(s); y = clamp(y, yb + 0.02, yd - 0.02); o[0] = vSecX(s, y); o[1] = hz(s, y, yb, yd); return o; } };
 
+// where the crew (crew.js) stands, sits and pulls: the numbers buildBoat draws the deck with
+export const DECK = {
+  at: deckAt, sole: VH.sole, zA: vz(VH.cpA / VH.ns), zB: vz(VH.cpB / VH.ns), well: (z) => 0.6 * HULL.beam(z),   // cockpit well: floor, ends, half width
+  seat: VH.sole + (END ? 0.245 : 0.32),
+  wheelX: C.geo.twinHelm ? [-C.geo.twinHelm, C.geo.twinHelm] : [0], wheelY: VH.sole + C.geo.helmY, wheelZ: C.geo.helmZ + 0.14 * C.geo.helmK, wheelR: 0.45 * C.geo.helmK,
+  winches: C.geo.hardware ? C.geo.hw.winches.map(([x, z]) => [x, deckAt(x, z) + 0.17, z]) : [6.5, 8.8].map((z) => { const x = HULL.beam(z) - 0.65; return [x, deckAt(x, z) + 0.54, z]; }),   // [x (mirrored), top y, z]
+  sheet: C.geo.sheet, boomY: C.rig.boomY, boomR: C.rig.boomR[1] * 1.35, boomLen: C.rig.boomLen, mastZ: C.mastZ,
+  hoodZ: C.geo.roof.flush ? C.geo.roof.z1 : C.geo.roof.z1 + 0.42 * (C.dims.loa / 10) ** 0.7,   // aft edge of the sprayhood
+  lifeline: (C.geo.lifelines ?? (C.geo.hardware && C.geo.hw))?.HT ?? 0,
+};
+
 function buildWaterMask() {
   const NS = VH.ns, K = 5, IN = 0.06, p = [], ix = [], ringN = 2 * (K + 1);
   for (let i = 0; i <= NS; i++) {

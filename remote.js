@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { sailCloth, teakTexture, mergeGeos, LOOKS } from './yacht.js';
 import { createNavLights } from './navlights.js';
+import { crewStatic } from './crew.js';
 
 const SLOOP = {
   loa: 10, z0: -4.75, z1: 4.85, B: 1.62, bowP: 1.9, sB: 0.62, fb: 0.95, shB: 0.24, shS: 0.03, yb0: -0.5,
@@ -206,6 +207,7 @@ function mastRig(D) {
   return mergeGeos(L);
 }
 const TYPES = {};
+const crewMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
 function type(id) {
   if (TYPES[id]) return TYPES[id];
   const D = BOATS[id], Lk = LOOKS[id], DS = THREE.DoubleSide;
@@ -217,7 +219,9 @@ function type(id) {
   if (D.bulb) { const [r, k, y, z] = D.bulb, b = new THREE.SphereGeometry(r, 12, 8); b.scale(1, 1, k); b.computeVertexNormals(); foils.push(place(b, 0, y, z)); }
   const dp = deckParts(D), cloth = (H, panel, o = {}) => sailCloth(std(D.sail, { roughness: 0.62, ...o }), { H, panel, battens: 0, k: D.k });
   const jibH = Math.hypot(D.jdy, D.jdz), spinH = Math.hypot(D.head[0] - D.tack[0], D.head[1] - D.tack[1], D.head[2] - D.tack[2]);
+  const sole = profile(D)(clamp((D.cp[1] - 0.6 - D.z0) / (D.z1 - D.z0), 0, 1)), wheelY = sole[1] - D.sole + 0.75 * D.hk;   // where deckParts puts the wheel
   return TYPES[id] = {
+    crew: () => crewStatic({ floor: sole[1] - D.sole, seat: sole[1] - D.sole + 0.32, well: 0.6 * sole[0], sitZ: D.cp[0] + 0.5 * D.hk + 0.2, wheelY, wheelZ: D.cp[1] - 0.55 * D.hk, R: (D.classicWheel ? 0.38 : 0.3) * D.hk, big: id === 'endeavour' }),
     D, hull: hullGeometry(D), mast: mergeGeos([mastRig(D), ...(D.ll ? [lifelines(D)] : [])]), boom, foil: mergeGeos(foils), trim: dp.trim, dark: dp.dark, canvas: dp.canvas, canvasMat: std(Lk.canvas ?? D.sail, { roughness: 0.92 }),
     get stowed() {   // moored: mainsail flaked in its bag on the boom, jib rolled on the forestay, boom
       const bag = new THREE.CylinderGeometry(0.15 * D.hk, 0.2 * D.hk, D.mainFoot, 12, 14), p = bag.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + 0.1 * Math.sin(p.getY(i) * 6 + p.getX(i) * 9); p.setX(i, p.getX(i) * k * 0.75); p.setZ(i, p.getZ(i) * k); } bag.rotateX(-Math.PI / 2); bag.computeVertexNormals(); bag.translate(0, D.boomY + 0.16 * D.hk, D.mastZ + 0.15 + D.mainFoot / 2);
@@ -284,14 +288,16 @@ function buildBoat(id, name) {
   if (T.canvas) root.add(new THREE.Mesh(T.canvas, T.canvasMat));
   root.add(hull, trim, dark, foil, mast, pivot, main, jib, spin); if (stay) root.add(stay);
   const label = labelSprite(name); label.position.set(0, D.label, 0); root.add(label);
+  const crew = new THREE.Mesh(T.crewGeo ||= T.crew(), crewMat); crew.userData.thinWater = false; root.add(crew);
   const prof = profile(D), sOf = (z) => clamp((z - D.z0) / (D.z1 - D.z0), 0, 1);   // nav lights (masthead steaming light needs engine state, which isn't in net state: skipped)
   const nav = createNavLights({ id, bowZ: D.z0, sternZ: D.z1, beam: (z) => prof(sOf(z))[0], sheerY: (z) => prof(sOf(z))[1] + D.rail }); root.add(nav.group);
-  root.userData = { T, nav, label, boom: pivot, main, jib, spin, stay, P, name };
+  root.userData = { T, nav, label, crew, boom: pivot, main, jib, spin, stay, P, name };
   return root;
 }
 function poseSails(r, s, t) {
   const { T, boom, main, jib, spin, stay, P } = r.userData, D = T.D, mh = clamp(s.mh, 0, 1), jF = clamp(s.jF, 0, 1), sF = clamp(s.sF, 0, 1);
   boom.rotation.y = s.mt;
+  if (Math.abs(s.mt) > 0.04) r.userData.crew.scale.x = s.mt > 0 ? -1 : 1;   // helmsman and sitter to windward
   main.visible = mh > 0.06;
   if (main.visible) shape(main, MAIN_NU, MAIN_NV, (v, o) => o.set(0, D.mainLuff0 + v * D.mainLuffH * mh, D.mastZ),
     (v) => { const w = 1 - mh + v * mh; return D.mainFoot * (1 - w) + D.roach * Math.sin(Math.PI * w) * (1 - w * 0.5) * 0.9; },
@@ -360,6 +366,7 @@ export function createRemotes(scene, ocean, net) {
       b.pos.set(0, 1.5 + D.fb, D.cockpitZ).applyEuler(root.rotation).add(root.position);
       const d = root.position.distanceTo(camera ? camera.position : root.position);
       root.userData.nav.update(camera, dark, false);
+      root.userData.crew.visible = d < 350;
       const lab = root.userData.label; lab.material.opacity = clamp(1 - (d - 1500) / 3500, 0, 1); lab.visible = lab.material.opacity > 0.02;
     }
   }

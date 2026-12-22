@@ -24,3 +24,4 @@ LICENSE
 worker.test.mjs
 README.md
 rigsound.test.mjs
+crewpose.test.mjs
