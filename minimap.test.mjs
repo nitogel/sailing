@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { barb } from './minimap.js';
+import { barb, placeLabels } from './minimap.js';
 // wind barb feathers by speed: 'pennants barbs halves' (50 / 10 / 5 kn), read off the strokes it draws
 const parts = (kn) => {
   const sub = []; let calm = 0;
@@ -9,4 +9,8 @@ const parts = (kn) => {
 };
 for (const [kn, want] of [[1, 'calm'], [5, '0 0 1'], [10, '0 1 0'], [12.4, '0 1 0'], [12.6, '0 1 1'], [25, '0 2 1'], [50, '1 0 0'], [65, '1 1 1'], [105, '2 0 1']])
   assert.equal(parts(kn), want, kn + ' kn');
+// labels: the more important of two touching ones stays, a later batch avoids the first
+const box = (p, x, y = 0) => ({ p, x, y, w: 10, h: 5 }), taken = [];
+assert.deepEqual(placeLabels([box(3, 0), box(1, 5), box(2, 40)], taken).map((l) => l.p), [1, 2]);
+assert.deepEqual(placeLabels([box(0, 45), box(0, 0, 20)], taken).map((l) => l.y), [20]);
 console.log('minimap ok');

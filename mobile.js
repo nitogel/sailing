@@ -68,6 +68,12 @@ function fit() {
 }
 addEventListener('resize', fit); fit();
 
+// desktop: with no race on the race panel is only a line and two buttons, so it sits under the status block
+if (!phone) {
+  const race = $('race'), place = () => { const idle = race.classList.contains('idle'); if (idle !== (race.parentElement.id === 'tl')) idle ? $('tl').appendChild(race) : $('warn').after(race); };
+  new MutationObserver(place).observe(race, { attributes: true, attributeFilter: ['class'] }); place();
+}
+
 if (phone) {
   document.body.classList.add('m');
   const mb = document.createElement('button'), drawer = $('drawer'), race = $('race');
