@@ -266,16 +266,6 @@ function mergeParts(parts) {   // colour = base -> tip gradient over the part's 
 }
 const T = (y) => (g) => g.translate(0, y, 0);
 const TRUNK = [0.1, 0.07, 0.045];
-// push the vertices in and out by a hash of their position (shared corners stay together): no two silhouettes read as a perfect cone / ball
-const ragged = (g, k) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), s = 1 + (hash(Math.round(x * 50), Math.round(z * 50) + Math.round(y * 50) * 7, 5) - 0.5) * k; p.setXYZ(i, x * s, y + (s - 1) * 0.8, z * s); } return g; };
-function broadGeometry() {   // olive / holm oak: a few ragged crowns on a short trunk
-  const lo = [0.028, 0.042, 0.018], hi = [0.125, 0.135, 0.062], ball = (r, x, y, z) => ({ geo: ragged(new THREE.IcosahedronGeometry(r, 1), 0.45), lo, hi, fn: (g) => g.scale(1, 0.78, 1).translate(x, y, z) });
-  return mergeParts([{ geo: new THREE.CylinderGeometry(0.16, 0.26, 1.8, 5, 1, true), lo: TRUNK, fn: T(0.9) }, ball(1.7, 0, 2.7, 0), ball(1.15, 1.2, 2.2, 0.5)]);
-}
-function cypressGeometry() {
-  const lo = [0.012, 0.03, 0.013], hi = [0.05, 0.085, 0.032], tier = (r, h, y) => ({ geo: ragged(new THREE.SphereGeometry(1, 9, 9), 0.22), lo, hi, fn: (g) => g.scale(r, h, r).translate(0, y, 0) });
-  return mergeParts([{ geo: new THREE.CylinderGeometry(0.1, 0.16, 1, 5, 1, true), lo: TRUNK, fn: T(0.5) }, tier(0.95, 2.6, 3.0), tier(0.78, 2.7, 5.0), tier(0.42, 2.0, 7.4)]);
-}
 function palmGeometry(fronds = 9, N = 4) {   // ringed trunk, arching fronds folded along the rib
   const parts = [{ geo: new THREE.CylinderGeometry(0.17, 0.27, 6, 8, 1, true), lo: [0.1, 0.07, 0.04], hi: [0.17, 0.12, 0.07], fn: T(3) }, { geo: new THREE.SphereGeometry(0.36, 8, 6), lo: [0.12, 0.08, 0.03], fn: T(5.95) }];
   for (let i = 0; i < fronds; i++) {
@@ -289,7 +279,7 @@ function palmGeometry(fronds = 9, N = 4) {   // ringed trunk, arching fronds fol
   }
   return mergeParts(parts);
 }
-export { broadGeometry, cypressGeometry, palmGeometry };   // town.js
+export { palmGeometry };   // town.js
 
 // ---------------------------------------------------------------- coastal towns seen from the sea (the one you can moor at is town.js)
 function houseGeometry() {   // 9 x 7 m, 6 m to the eaves, on a deep footing: the ground under it may be a slope or a coarse far mesh
@@ -358,14 +348,18 @@ function tuftGeometry() {
 const PINE = [[0.022, 0.04, 0.014], [0.11, 0.155, 0.05]], OAK = [[0.026, 0.04, 0.017], [0.12, 0.13, 0.058]], CYP = [[0.012, 0.028, 0.013], [0.055, 0.09, 0.034]];
 const stem = (r0, r1, h, lean = 0) => ({ geo: new THREE.CylinderGeometry(r0, r1, h, 5, 1, true), lo: TRUNK, hi: [0.17, 0.125, 0.085], fn: (g) => g.rotateZ(-lean).translate(lean * h / 2, h / 2 - 0.1, 0) });
 const SCRUB = [[1.1, 0, 0.35, 0], [0.8, 0.9, 0.2, 0.4]];   // maquis: juniper, myrtle, lentisk
-const Y = new THREE.Vector3(0, 1, 0), limb = (a, b, r0, r1) => { const d = new THREE.Vector3().subVectors(b, a), L = d.length();   // a tapered branch from a to b
-  return { geo: new THREE.CylinderGeometry(r1, r0, L, 4, 1, true), lo: TRUNK, hi: [0.15, 0.11, 0.075], fn: (g) => g.translate(0, L / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, d.normalize())).translate(a.x, a.y, a.z) }; };
+// a tapered branch through the points: one tube, so neither the shading nor the colour breaks at the bends
+function limb(pts, r0, r1, lo = [0.14, 0.1, 0.07], hi = lo) {
+  const c = new THREE.CatmullRomCurve3(pts), n = (pts.length - 1) * 2, g = new THREE.TubeGeometry(c, n, 1, 5, false), p = g.attributes.position, v = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { const t = (i / 6 | 0) / n; c.getPointAt(t, q); v.fromBufferAttribute(p, i).sub(q).multiplyScalar(r0 + (r1 - r0) * t).add(q); p.setXYZ(i, v.x, v.y, v.z); }
+  return { geo: g, lo, hi };
+}
 // close up: a thick crooked trunk of the same height and lean as the plain one, forking into limbs that reach up into the crown
 function boughs([[r0, r1, h, lean = 0]], clumps) {
   const at = (f) => new THREE.Vector3(lean * h * f + Math.sin(f * 7) * h * 0.03 * (1 - f * 0.5), h * f - 0.15, Math.sin(f * 4.6) * h * 0.035);
-  const parts = [0, 1, 2, 3].map((i) => limb(at(i / 4), at((i + 1) / 4), r1 * (1.5 - i * 0.22), r1 * (1.28 - i * 0.22)));
+  const parts = [limb([0, 0.25, 0.5, 0.75, 1].map(at), r1 * 1.5, r1 * 0.62, TRUNK, [0.17, 0.125, 0.085])];
   clumps.slice(0, 5).forEach(([r, x, y, z], i) => { const a = at(0.55 + (i % 3) * 0.15), b = new THREE.Vector3(x, y - r * 0.15, z), m = a.clone().lerp(b, 0.55); m.y -= r * 0.25;
-    if (b.distanceTo(a) > 0.6) parts.push(limb(a, m, r0 * 0.95, r0 * 0.65), limb(m, b, r0 * 0.65, r0 * 0.2)); });
+    if (b.distanceTo(a) > 0.6) parts.push(limb([a, m, b], r0 * 0.95, r0 * 0.2)); });
   return parts;
 }
 // trunks, clumps, colours, leaf kind, cards per clump close up: Aleppo pine, umbrella pine, holm oak (and olive), cypress (stretched), scrub
@@ -378,6 +372,10 @@ const SPECIES = [
 ];
 // near = the full crown; far = the same clumps with a few big cards, so shape and colour carry over
 const trees = (near) => SPECIES.map(([trunk, clumps, [lo, hi], cell, n], k) => { const g = leafy(near && trunk.length ? boughs(trunk, clumps) : trunk.map(([r0, r1, h, lean]) => stem(r0 * 1.5, r1 * 1.25, h, lean)), clumps, lo, hi, cell, near ? n : 5, near ? 0.68 : 0.94); return k === 3 ? g.scale(0.78, 1.9, 0.78) : g; });
+let leafMat;   // one for the woods and the town
+const leafMaterial = () => leafMat ??= makeTreeMaterial(foliageTexture());
+// the town's cypresses, round trees and bushes (town.js): the same trees as in the woods
+export function greenery() { const pick = (g) => [g[3], g[2], g[4]]; return { material: leafMaterial(), near: pick(trees(true)), far: pick(trees(false)) }; }
 // a limestone block: a ball cut by random planes
 function rockGeometry(seed, detail = 2) {
   const rnd = mulberry(seed), g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, v = new THREE.Vector3(), cuts = Array.from({ length: 11 }, () => [new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), 0.5 + rnd() * 0.32]);
@@ -390,7 +388,7 @@ const TILE = 480, LODS = [5, 10, 20, 40], TREE_FAR = 1500, CLOSE = 260;   // m: 
 export function createIslands(scene, mobile = false) {
   const group = new THREE.Group(); group.name = 'islands';
   const terrainMat = makeTerrainMaterial(), foamMat = makeFoamMaterial(), empty = new THREE.BufferGeometry();
-  const leaves = foliageTexture(), treeMat = makeTreeMaterial(leaves), houseMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  const treeMat = leafMaterial(), leaves = treeMat.map, houseMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   const ROCKS = [...[21, 22, 23].map((s) => rockGeometry(s)), rockGeometry(24, 1)], TREES = [...trees(false), ROCKS[0]], NEAR = [...trees(true), ROCKS[0]], rockMat = makeRockMaterial(), K = mobile ? 0.5 : 1, REACH = [700 * K, 1600 * K, 3400 * K, 1e9];
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0), E = new THREE.Euler();
   const steep = (x, z) => Math.hypot(groundHeight(x + 3, z) - groundHeight(x - 3, z), groundHeight(x, z + 3) - groundHeight(x, z - 3)) / 6;
