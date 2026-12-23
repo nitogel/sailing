@@ -13,6 +13,7 @@ function save(name, x, ac, lufs) {   // as loud as the synthesised sound it stan
   const db = lufs - +m.match(/Summary:[\s\S]*?I:\s+(-?[\d.]+) LUFS/)[1];
   execFileSync('ffmpeg', ['-v', 'error', '-y', ...raw, '-ac', ac, '-i', '-', '-map_metadata', '-1', '-af', `volume=${db}dB,alimiter=limit=0.9:level=0:attack=1:release=30`, ...(/wav$/.test(name) ? ['-c:a', 'pcm_s16le'] : ['-q:a', '2']), out + name], { input: Buffer.from(x.buffer), maxBuffer: 1e9 });
 }
+const slow = (x, r, from = 0) => (t) => { const p = from + t * SR * r, i = Math.floor(p), f = p - i; return i >= 0 && i + 1 < x.length ? x[i] * (1 - f) + x[i + 1] * f : 0; };   // played at r x the speed, by time
 const again = (x, ac) => { const y = new Float32Array(x.length + Math.round(0.4 * SR) * ac); y.set(x); y.set(x.subarray(0, y.length - x.length), x.length); return y; };
 
 const baked = {}; bake((name, { sr, ch }) => { (baked[name] ||= []).push((t) => { const i = t * sr | 0; return i >= 0 && i < ch[0].length ? ch[0][i] : 0; }); });   // synthesised layers, by time
@@ -53,4 +54,31 @@ steady('clink', 360633, 2, 1, 'pan=mono|c0=c0,highpass=f=350', -17, (t) => 12 * 
   const at = [0.9, 2.17, 10.83, 15.56, 17.13, 17.37, 17.68, 18.66], dur = [0.45, 0.45, 0.35, 0.45, 0.22, 0.29, 0.45, 0.24], S = SR / 2, y = new Float32Array(S * at.length);
   at.forEach((t, k) => { const x = cut(448975, t - 0.03, 0.5, 1, 'pan=mono|c0=c0,highpass=f=55,treble=g=9:f=1800'); let pk = 0; const n = dur[k] * SR; for (let i = 0; i < n; i++) x[i] *= Math.min(1, i / 300) * Math.min(1, (n - i) / (0.08 * SR)); for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(x[i])); for (let i = 0; i < n; i++) y[k * S + i] = 0.7 * x[i] / pk + 0.45 * baked.flog[k % 6]((i / SR - 0.025) * 1.06 ** (k / 6 | 0)); });
   save('flog.wav', y, 1, -23);
+}
+
+// the bow landing: small waves slapping a hull, slowed down, which makes them big ones: once for the slap, once much slower for the weight under it. Then foam from the bow wave.
+// Slots of 2.4 s, silent at the end; every variant is as loud as the others
+{
+  const HITS = [[59.6, 0.45], [43.9, 0.5], [60.25, 0.35], [48.49, 0.4], [14.45, 0.42]], WASH = [7.4, 44.2, 24.5, 36.9, 71.8], S = 2.4 * SR, W = 0.02 * SR;   // where in the recordings, and how long
+  const hit = HITS.map(([t, d]) => {   // [samples, its loudest moment]
+    const x = cut(371169, t - 0.05, d + 0.05, 1, 'pan=mono|c0=c0,highpass=f=90'), n = x.length; let top = 0, at = 0;
+    for (let i = 0; i + W < n; i += 50) { let q = 0; for (let k = 0; k < W; k++) q += x[i + k] ** 2; if (q > top) { top = q; at = i; } }
+    return [x.map((v, i) => v / Math.sqrt(top / W) * Math.min(1, (n - i) / (0.4 * n)) ** 1.5), at];
+  });
+  const wash = WASH.map((t) => { const x = cut(360631, t, 3, 1, 'pan=mono|c0=c1,highpass=f=220,highpass=f=220'); let q = 0; for (const v of x) q += v * v; return x.map((v) => v / Math.sqrt(q / x.length)); });
+  for (const [name, big, lufs] of [['slam1', 0, -27], ['slam2', 0.5, -23.5], ['slam3', 1, -20.5]]) {
+    const N = CLIPS[name], y = new Float32Array(S * N), lp = (f) => 1 - Math.exp(-2 * Math.PI * f / SR), c = lp(190), h = lp(120);
+    for (let k = 0; k < N; k++) {
+      const [x, p] = hit[k], [X, P] = hit[(k + 2 * big) % N], ra = 0.85 - 0.3 * big, rb = 0.3 - 0.06 * big, a = slow(x, ra, p - 0.03 * SR * ra), b = slow(X, rb, P - 0.03 * SR * rb), w = slow(wash[k], 0.95 - 0.25 * big), rise = 0.1 + 0.16 * big, fall = 0.28 + 0.34 * big, z = new Float32Array(S);
+      let l1 = 0, l2 = 0, l3 = 0, q = 0;
+      for (let i = 0; i < S; i++) {
+        const t = i / SR, soft = Math.min(1, t / 0.02), foam = t < rise ? Math.sin(Math.PI / 2 * t / rise) ** 2 : Math.exp(-(t - rise) / fall);
+        l1 += (b(t) - l1) * c; l2 += (l1 - l2) * c;   // of the slow one only the bottom, and not for long: it must not ring
+        z[i] = (soft * (a(t) + (1.6 + 1.6 * big) * l2 * Math.exp(-t / (0.1 + 0.12 * big))) + (0.3 + 0.15 * big) * foam * w(t)) * Math.min(1, Math.max(0, S - 0.08 * SR - i) / (0.3 * SR));
+        l3 += (z[i] - l3) * h; q += (z[i] - l3) ** 2;
+      }
+      for (let i = 0; i < S; i++) y[k * S + i] = 0.02 * z[i] / Math.sqrt(q / S);
+    }
+    save(name + '.mp3', y, 1, lufs);
+  }
 }

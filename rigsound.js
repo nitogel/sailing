@@ -95,7 +95,7 @@ export function rigEvents(play, rnd = Math.random) {
     if (flap > 0.6) luffT = Math.min(luffT + dt, 1);
     else if (flap < 0.25) { if (luffT > 0.5 && aws > 4) play('snap', clamp(aws / 14, 0.25, 1)); luffT = 0; }
     groanT -= dt;
-    if (num(s.slamHit) > 0.25 && groanT <= 0) { play('groan', clamp(num(s.slamHit), 0, 1)); groanT = 3 + 3 * rnd(); }
+    if (num(s.slamHit) > 0.6 && groanT <= 0) { play('groan', clamp(num(s.slamHit), 0, 1)); groanT = 3 + 3 * rnd(); }
   };
 }
 

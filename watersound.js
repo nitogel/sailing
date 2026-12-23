@@ -11,7 +11,7 @@ const num = (x, d = 0) => (Number.isFinite(x) ? x : d);
 export const TUNE = { bow: 1.15, chuckle: 0.9, side: 0.6, wake: 0.75, boil: 0.6, lap: 0.75, sea: 0.5, roar: 0.6, slam: 3, spray: 1.1 };
 
 export function createWaterSound({ aboard, loa, beam, bowZ, sternZ }) {
-  const K = loa / 10, ref = 9 * K ** 0.6, deep = K ** -0.12;   // a bigger hull is heard from farther off, and lower
+  const K = loa / 10, ref = 9 * K ** 0.6, deep = K ** -0.12, slap = deep * Math.max(1, K ** -0.2);   // a bigger hull is heard from farther off, and lower; a dinghy slaps where a yacht booms
   let N = null, slamT = 0, surge = 1;
   audio.whenReady(() => {
     const at = { at: true, ref, wet: 0.05 }, L = (n) => audio.loop(n, 'water', at);
@@ -32,11 +32,11 @@ export function createWaterSound({ aboard, loa, beam, bowZ, sternZ }) {
     N.sea(P.sea * (0.05 + 0.4 * sm(0.15, 1.6, hs) + 0.75 * sm(1.4, 7, hs)), { rate: 1 - 0.22 * sm(1, 8, hs), cut: 2500 + 9000 * sm(0.3, 4, hs) }, 0.8);
     N.roar(P.roar * (0.9 * sm(4, 12, v) + 0.3 * way * Math.max(0, surge - 0.8) + 0.75 * sm(1.6, 8, hs)), { rate: deep }, 0.25);
 
-    // the bow landing: how hard picks the recording, not just the level
-    slamT -= dt; const hit = num(s.slamHit);
-    if (hit > 0.12 && slamT <= 0) {
+    // the bow landing: how hard picks the recording, not just the level. 0.25 is a ripple that only just counts as a hit (most do, in light wind): next to nothing
+    slamT -= dt; const hit = clamp((num(s.slamHit) - 0.25) / 0.75, 0, 1);
+    if (hit > 0 && slamT <= 0) {
       slamT = 0.35 + 0.5 * hit;
-      audio.shot(hit > 0.66 ? 'slam3' : hit > 0.33 ? 'slam2' : 'slam1', 'water', { gain: P.slam * (0.12 + hit ** 1.3), pos: bow, ref, rate: deep * (1.06 - 0.12 * hit), wet: 0.12 });
+      audio.shot(hit > 0.66 ? 'slam3' : hit > 0.33 ? 'slam2' : 'slam1', 'water', { gain: P.slam * (0.05 + hit ** 1.3), pos: bow, ref, rate: slap * (1.06 - 0.12 * hit), wet: 0.12 });
       if (hit > 0.3) audio.duck(1 - 0.6 * hit, 0.15 + 0.3 * hit);
       if (hit > 0.35 && kn > 14) audio.shot('spray', 'water', { gain: P.spray * hit * sm(12, 30, kn), pos: aboard((heel >= 0 ? -1 : 1) * beam * 0.25, 0.1 * loa, 0.12 * loa), ref, delay: 0.35 + 0.35 * Math.random() + 0.02 * loa, wet: 0.03 });   // what it threw up comes down on deck
     }

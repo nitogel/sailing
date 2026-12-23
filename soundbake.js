@@ -173,10 +173,9 @@ export const LOOPS = {
 };
 
 // ---- one-shots: name: [sample rate, seconds, channels, variants, (ch, sr, r, variant) => fill] ----
-const slam = (s) => ([o], sr, r) => {   // the bow landing: a thump, the hull ringing, the slap, then the water
-  ping(o, sr, 0, 92 - 34 * s, 0.06 + 0.1 * s, 0.75, -0.12);
-  strike(o, sr, r, 0.002, [[128, 0.09, 0.5], [216, 0.07, 0.42], [362, 0.045, 0.3], [640, 0.025, 0.2]], 0.7 + 0.3 * s);
-  noise(o, sr, r, 'bp', (u) => 350 + 1500 * Math.exp(-6 * u), 0.6, (u) => 1.8 * Math.min(1, u * 60) * Math.exp(-6 * u), 0, 0.16 + 0.2 * s);
+const slam = (s) => ([o], sr, r) => {   // the bow landing: a thump, the slap, then the water. All noise: anything tuned in here sounds like a drum
+  noise(o, sr, r, 'bp', 95 - 30 * s, 0.7, (u) => (3 + 2 * s) * Math.min(1, u * 12) * Math.exp(-6 * u), 0, 0.3 + 0.3 * s);
+  noise(o, sr, r, 'bp', (u) => 350 + 900 * Math.exp(-6 * u), 0.6, (u) => 1.8 * Math.min(1, u * 15) * Math.exp(-6 * u), 0, 0.2 + 0.2 * s);
   splashes(o, sr, r, s);
 };
 const thunder = (dist) => ([l, right], sr, r) => {   // ~7 km of crooked channel; every piece sends its own shock wave, which arrives when it arrives

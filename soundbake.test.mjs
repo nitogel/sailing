@@ -26,9 +26,10 @@ assert(mb < 80, 'the bank takes ' + mb.toFixed(0) + ' MB');
 // the recordings laid over the bank: each has a sound to stand in for, and its file is there
 let kb = 0;
 for (const n in CLIPS) {
-  assert(LOOPS[n] || SHOTS[n], n + ' stands in for nothing'); const f = readFileSync(new URL(`./sounds/${n}.${LOOPS[n] ? 'mp3' : 'wav'}`, import.meta.url)); kb += f.length / 1000;
+  assert(LOOPS[n] || SHOTS[n], n + ' stands in for nothing'); const f = readFileSync(new URL(`./sounds/${n}.${n === 'flog' ? 'wav' : 'mp3'}`, import.meta.url)); kb += f.length / 1000;
   if (LOOPS[n]) assert(f.length * 8 / (CLIPS[n] + 0.4) > 50000, n + '.mp3 is shorter than its loop');
-  else assert(Math.abs((f.length - 44) / 2 / 44100 / CLIPS[n] - 0.5) < 0.01, n + '.wav: slots of 0.5 s');
+  else if (n === 'flog') assert(Math.abs((f.length - 44) / 2 / 44100 / CLIPS[n] - 0.5) < 0.01, n + '.wav: slots of 0.5 s');
+  else assert(f.length * 8 / (CLIPS[n] * 2.4) > 50000, n + '.mp3: slots of 2.4 s');
 }
 assert(kb < 5000, 'recordings take ' + kb.toFixed(0) + ' kB');
 

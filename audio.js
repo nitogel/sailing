@@ -12,12 +12,12 @@ let bank = null, cam = null, offline = false, hushed = false, space = 0.15, live
 const muted = {}, recorded = {}, waiting = [], last = {}, P = [0, 0, 0];
 
 // Recordings (sounds/, cut by tools/clips.mjs) that take the place of a baked sound: seconds of the loop, or how many equal slots of one-shots.
-export const CLIPS = { rush: 24, gurgle: 19, lap: 20, sea: 36, clink: 34, idle: 76 * 0.13112, load: 512 * 30 / 2200, flog: 8 };
+export const CLIPS = { rush: 24, gurgle: 19, lap: 20, sea: 36, clink: 34, idle: 76 * 0.13112, load: 512 * 30 / 2200, flog: 8, slam1: 5, slam2: 5, slam3: 5 };
 const LEAD = 0.1;   // a loop file starts this much before the loop, see tools/clips.mjs
 
 // ---- the sound bank: baked in a worker while the game loads, recordings laid over it. A file that does not come leaves the baked sound ----
 async function clip(name) {
-  const r = await fetch(new URL(`./sounds/${name}.${LOOPS[name] ? 'mp3' : 'wav'}`, import.meta.url), { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw r.status;
+  const r = await fetch(new URL(`./sounds/${name}.${name === 'flog' ? 'wav' : 'mp3'}`, import.meta.url), { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw r.status;
   const b = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await r.arrayBuffer()); if (LOOPS[name]) return b;
   return Array.from({ length: CLIPS[name] }, (_, i) => { const n = Math.floor(b.length / CLIPS[name]), s = new AudioBuffer({ length: n, sampleRate: b.sampleRate }); s.copyToChannel(b.getChannelData(0).subarray(i * n, i * n + n), 0); return s; });
 }
