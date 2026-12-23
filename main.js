@@ -39,6 +39,7 @@ import { createHarbour } from './harbour.js';
 import { createCameraRig } from './camera.js';
 import { createRigSound } from './rigsound.js';
 import { tr } from './i18n.js';
+import { createPace } from './pace.js';
 const horn = createHorn();
 
 const KN = 1.943844, D2R = Math.PI / 180;
@@ -49,7 +50,7 @@ const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
 // ---- power budget: cap the frame rate (a 120 Hz screen would otherwise render twice as often for nothing) and, on
 // phones / tablets, the resolution and the extra passes, so the game doesn't drain the battery or heat the device ----
 const MOBILE = matchMedia('(pointer: coarse)').matches;
-const FPS_CAP = MOBILE ? 30 : 60, FRAME_MS = 1000 / FPS_CAP;
+const pace = createPace(MOBILE ? 30 : 60);
 if (MOBILE) { QUALITY.refl = 0.33; QUALITY.depth = 0.33; CLOUD_Q.main.steps = 14; CLOUD_Q.main.lightN = 3; CLOUD_Q.refl.steps = 6; CLOUD_Q.refl.scale = 0.33; }
 const renderer = new THREE.WebGLRenderer({ antialias: MOBILE, powerPreference: MOBILE ? 'low-power' : 'default' });
 // Shading cost and buffer memory (4x MSAA) go with the pixel count: at most 1.5x the CSS resolution and ~4 megapixels,
@@ -378,22 +379,17 @@ addEventListener('resize', () => {
 
 // Frame time over 2 s of steady running; too slow -> 15% fewer pixels a side, down to 55%.
 // ponytail: only ever steps down (no hunting up and down); a reload starts at full resolution again.
-let fpsT = 0, fpsN = 0;
 function watchFps(raw) {
-  if (raw > 0.09 || document.hidden) { fpsT = fpsN = 0; return; }   // a hitch or a throttled background page says nothing about the GPU
-  fpsT += raw; fpsN++;
-  if (fpsT < 2) return;
-  if (fpsT / fpsN > FRAME_MS / 1000 * 1.35 && resK > 0.55) { resK = Math.max(0.55, resK * 0.85); dispatchEvent(new Event('resize')); }
-  fpsT = fpsN = 0;
+  if (document.hidden) return;   // a throttled background page says nothing about the GPU
+  if (pace.slow(raw) && resK > 0.55) { resK = Math.max(0.55, resK * 0.85); dispatchEvent(new Event('resize')); }
 }
 
 // ---- loop ----
 const clock = new THREE.Clock();
 const seaWind = new THREE.Vector2(Math.sin(wind.dir) * wind.speed, -Math.cos(wind.dir) * wind.speed);
-let lastFrame = 0, sndDt = 0, sndHit = 0, simT = 0, quiet = false;
+let sndDt = 0, sndHit = 0, simT = 0, quiet = false;
 function frame(now) {
-  if (now - lastFrame < FRAME_MS - 2) { requestAnimationFrame(frame); return; }   // frame cap (2 ms slack for vsync jitter)
-  lastFrame = now;
+  if (!pace.due(now)) { requestAnimationFrame(frame); return; }   // frame cap
   const raw = clock.getDelta(), real = Math.min(raw, 0.1), held = rig.frozen, dt = held ? 0 : real, t = simT += held ? 0 : raw;   // held: photo mode offline
   if (clock.elapsedTime > 5) watchFps(raw);   // up to 10 fps runs in real time (yacht substeps at 1/120 s); below that the sim slows rather than jumps
 
