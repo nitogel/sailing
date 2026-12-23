@@ -7,6 +7,7 @@
 
 // The chart is drawn in square tiles at the screen's own sharpness, afresh for every zoom step (like a plotter's vector chart);
 // a coarse picture of the whole area lies underneath until they are ready.
+import { tr } from './i18n.js';
 const EXT = 7000, RES = 56, N = (2 * EXT / RES) | 0;
 const TILE = 64, CELL = 2, KEEP = 700;                         // px a side, px between height samples, tiles remembered
 const BUDGET_MS = 4;                                            // drawing time per update() call
@@ -106,8 +107,8 @@ export function createMinimap(groundHeight, places = [], { buildings = [], solid
     b.addEventListener('mousedown', (e) => e.preventDefault()); // keep keyboard focus on the game
     b.addEventListener('click', fn); col.appendChild(b); return b;
   };
-  const btn = button('\u2922', 'Maximise / minimise chart', () => api.toggleSize());
-  const zoomBtn = [button('+', 'Zoom in', () => api.setZoom(1)), button('\u2212', 'Zoom out', () => api.setZoom(-1))];
+  const btn = button('\u2922', tr('Maximise / minimise chart'), () => api.toggleSize());
+  const zoomBtn = [button('+', tr('Zoom in'), () => api.setZoom(1)), button('\u2212', tr('Zoom out'), () => api.setZoom(-1))];
   panel.append(cv, col);
   document.body.appendChild(panel);
   const ctx = cv.getContext('2d');
@@ -201,7 +202,7 @@ export function createMinimap(groundHeight, places = [], { buildings = [], solid
     ctx.beginPath(); ctx.moveTo(0, tip); ctx.lineTo(-hd * 0.6, tip + hd); ctx.lineTo(hd * 0.6, tip + hd); ctx.closePath();
     ctx.fillStyle = col; ctx.fill();
   }
-  const fmt = (m) => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m) + ' m';
+  const fmt = (m) => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' ' + tr('km') : Math.round(m) + ' ' + tr('m');
 
   // ---------------------------------------------------------------- draw
   function draw(s) {
@@ -247,7 +248,7 @@ export function createMinimap(groundHeight, places = [], { buildings = [], solid
       for (const p of names) {   // islands first, then channels, then towns
         const X = (p.x - bx) * k, Y = (p.z - bz) * k, sx = X * c + Y * q, sy = Y * c - X * q;
         if (Math.max(Math.abs(sx), Math.abs(sy)) > half) continue;
-        tag(townNames, 0, [p.name], sx, sy, p.kind === 'sea' ? '#3f7fae' : p.kind === 'town' ? '#5b4a1c' : '#3a2f10',
+        tag(townNames, 0, [tr(p.name)], sx, sy, p.kind === 'sea' ? '#3f7fae' : p.kind === 'town' ? '#5b4a1c' : '#3a2f10',
           (p.kind === 'sea' ? 'italic ' : '') + (p.kind === 'town' ? '600 ' + 9.5 * fs : '600 ' + 11 * fs) + 'px ' + SANS, 2.5);
       }
     }
@@ -430,9 +431,9 @@ export function createMinimap(groundHeight, places = [], { buildings = [], solid
       if (lost) { ctx.beginPath(); ctx.moveTo(-6, -6); ctx.lineTo(6, 6); ctx.moveTo(6, -6); ctx.lineTo(-6, 6); ctx.stroke(); }
       ctx.restore();
       if (big || danger) {
-        const d = Math.hypot(rx, rz), info = (q.name || 'AIS') + '  ' + ((q.sog || 0) * KN).toFixed(1) + 'kn  ' + (d < 1852 ? Math.round(d) + 'm' : (d / 1852).toFixed(1) + 'nm');
+        const d = Math.hypot(rx, rz), info = (q.name || 'AIS') + '  ' + ((q.sog || 0) * KN).toFixed(1) + tr('kn') + '  ' + (d < 1852 ? Math.round(d) + tr('m') : (d / 1852).toFixed(1) + tr('nm'));
         tag(tags, danger ? 0 : 4, [info], X, Y - 14, danger ? '#b0160f' : '#155f31');
-        if (danger) tag(tags, 0, ['CPA ' + Math.round(cpa) + 'm  TCPA ' + Math.floor(tc / 60) + ':' + String(Math.round(tc % 60)).padStart(2, '0')], X, Y + 18, '#b0160f');
+        if (danger) tag(tags, 0, ['CPA ' + Math.round(cpa) + tr('m') + '  TCPA ' + Math.floor(tc / 60) + ':' + String(Math.round(tc % 60)).padStart(2, '0')], X, Y + 18, '#b0160f');
       }
     }
     ctx.save(); ctx.rotate(h - rot);
@@ -482,17 +483,17 @@ export function createMinimap(groundHeight, places = [], { buildings = [], solid
     }
 
     if (vec && S > 150) { // data block under N, compact; skipped on the small phone chart (instruments show the same)
-      const hh = deg3(h), rows = ['HDG ' + hh + '\u00B0', 'COG ' + (sog >= COG_MIN ? deg3(cogOf(cvx, cvz)) : '---') + '\u00B0', 'SOG ' + (sog * KN).toFixed(1) + 'kn'];
-      if (haveTW) rows.push('TWD ' + deg3(s.twd) + '\u00B0', 'TWS ' + ((s.tws || 0) * KN).toFixed(1) + 'kn');
+      const hh = deg3(h), rows = ['HDG ' + hh + '\u00B0', 'COG ' + (sog >= COG_MIN ? deg3(cogOf(cvx, cvz)) : '---') + '\u00B0', 'SOG ' + (sog * KN).toFixed(1) + tr('kn')];
+      if (haveTW) rows.push('TWD ' + deg3(s.twd) + '\u00B0', 'TWS ' + ((s.tws || 0) * KN).toFixed(1) + tr('kn'));
       const lh = 10 * fs;
       ctx.font = fData; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(255,255,255,.78)'; ctx.strokeStyle = 'rgba(40,60,80,.35)'; ctx.lineWidth = 0.8;
-      ctx.beginPath(); ctx.rect(5.5, 40.5, 62 * fs, rows.length * lh + 6); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.rect(5.5, 40.5, Math.max(62 * fs, ctx.measureText(rows.at(-1)).width + 7), rows.length * lh + 6); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#16212b';
       for (let i = 0; i < rows.length; i++) ctx.fillText(rows[i], 9, 48 + i * lh);
     }
     if (vec) {
-      if (lay) text(lay === 2 ? 'OVERSTOOD' : 'on layline', S - 8, S - 12, lay === 2 ? COL_PORT : COL_STBD, 'right');
+      if (lay) text(tr(lay === 2 ? 'OVERSTOOD' : 'on layline'), S - 8, S - 12, lay === 2 ? COL_PORT : COL_STBD, 'right');
     }
 
     // scale bar

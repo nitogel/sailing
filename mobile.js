@@ -3,6 +3,7 @@
 // (Nodes are moved, so their listeners keep working.)
 import './main.js';   // main.js uses top-level await: without this import we would run before the panels exist
 import { BAY } from './anchorage.js';
+import { tr } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 const phone = matchMedia('(max-width: 700px), (max-height: 500px)').matches;   // ponytail: decided once at load; rotating across the breakpoint needs a reload
@@ -76,7 +77,7 @@ if (!phone) {
 if (phone) {
   document.body.classList.add('m');
   const mb = document.createElement('button'), drawer = $('drawer'), race = $('race');
-  mb.id = 'mBtn'; mb.title = 'Panels'; mb.setAttribute('aria-label', 'Panels'); mb.innerHTML = icon('menu');
+  mb.id = 'mBtn'; mb.title = tr('Panels'); mb.setAttribute('aria-label', mb.title); mb.innerHTML = icon('menu');
   $('tr').append($('micBtn'), mb);
   drawer.append($('dock'), $('side'));
   mb.addEventListener('pointerdown', e => e.stopPropagation());
@@ -89,7 +90,7 @@ if (phone) {
   // hold-buttons: press = keydown, release = keyup, so main.js's key loop does the rest
   const touch = document.createElement('div'), L = document.createElement('div'), R = document.createElement('div');
   touch.id = 'touch'; touch.append(L, R); $('bottom').appendChild(touch);
-  const btn = (side, html, title) => { const b = document.createElement('button'); b.className = 'tc'; b.innerHTML = html; b.title = title; b.setAttribute('aria-label', title);
+  const btn = (side, html, title) => { const b = document.createElement('button'); b.className = 'tc'; b.innerHTML = tr(html); b.dataset.tc = title; b.title = tr(title); b.setAttribute('aria-label', b.title);   // data-tc: for tour.js
     b.addEventListener('pointerdown', e => e.stopPropagation()); side.appendChild(b); return b; };
   const tb = btn(L, 'TILT', 'Steer by tilting the phone');
   const ctl = btn(R, 'SAILS', 'Sail and engine controls');   // swaps them with the instruments: full-size, finger-friendly

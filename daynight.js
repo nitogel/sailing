@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { haze, HAZE_GLSL, wx } from './atmo.js';
 import { createWatch } from './watch.js';
+import { tr } from './i18n.js';
 
 const D2R = Math.PI / 180, LAT = 43.17 * D2R, LON = 16.44;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -122,7 +123,7 @@ export function createDayNight(o) {
   api.cycleMode = () => {
     if (Number.isFinite(urlTod)) return;
     mode = MODES[(MODES.indexOf(mode) + 1) % 3]; try { localStorage.setItem('tod.mode', mode); } catch {}
-    toastEl.textContent = 'Time: ' + (mode === 'auto' ? `AUTO (a day lasts ${DAY_MIN} min)` : mode === 'day' ? 'DAY (fixed 12:30)' : 'NIGHT (fixed 23:00)'); toastEl.style.opacity = 1; toastT = 2.5;
+    toastEl.textContent = mode === 'auto' ? tr('Time: AUTO (a day lasts {0} min)', DAY_MIN) : tr(mode === 'day' ? 'Time: DAY (fixed 12:30)' : 'Time: NIGHT (fixed 23:00)'); toastEl.style.opacity = 1; toastT = 2.5;
   };
   const hourNow = (ms) => api.hold ?? (Number.isFinite(urlTod) ? urlTod : mode === 'auto' ? gameHours(ms) : FIXED[mode]);   // api.hold: photo mode's clock
 
@@ -196,7 +197,7 @@ export function createDayNight(o) {
     watch.set(tod, S.az, e * D2R);
     const mn = Math.floor(tod * 60), md = api.mode;
     if (mn !== hudMin || md !== hudMode) { hudMin = mn; hudMode = md; const h = Math.floor(mn / 60) % 24, m = mn % 60;
-      hudEl.textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + (md === 'auto' ? '' : ' ' + md.toUpperCase()); }
+      hudEl.textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + (md === 'auto' ? '' : ' ' + tr(md.toUpperCase())); }
     if (toastT > 0 && (toastT -= dt) <= 0) toastEl.style.opacity = 0;
   };
   return api;   // main calls update() once before its shader warm-up (that builds the first env map)

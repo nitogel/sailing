@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { HULL } from './yacht.js';
 import { BAY, TACKLE, Tackle, bottomAt } from './anchorage.js';
+import { tr, localize } from './i18n.js';
 
 export function createAnchor({ scene, yacht, groundHeight, controls, pressKey, leaveBerth }) {
   const K = yacht.dims.loa / 10, k = Math.sqrt(K);
@@ -51,7 +52,7 @@ export function createAnchor({ scene, yacht, groundHeight, controls, pressKey, l
   <div class="bt"><button id="anDn" title="Hold to lower the anchor / pay out chain (hold 8)">8 LOWER</button><button id="anUp" title="Hold to heave in (hold 9)">9 HEAVE IN</button></div>
   <div class="r"><span class="k">BOW TO BED</span><span id="anH"></span></div><div class="r"><span class="k">CHAIN / SCOPE</span><span id="anL"></span></div><div class="r"><span class="k">PULL / GRIP</span><span id="anP"></span></div>
   <canvas width="424" height="152"></canvas><div class="s" id="anS" role="status"></div></div>`;
-  document.body.appendChild(el);
+  localize(el); document.body.appendChild(el);
   const $ = (id) => el.querySelector('#' + id), cv = el.querySelector('canvas'), g = cv.getContext('2d');
   el.querySelector('.mh').onclick = () => el.classList.toggle('col');
   $('anGo').addEventListener('pointerdown', e => e.stopPropagation()); $('anGo').onclick = () => { goToBay(); $('anGo').blur(); };
@@ -73,13 +74,13 @@ export function createAnchor({ scene, yacht, groundHeight, controls, pressKey, l
   let proof = 0;   // s of holding against the engine in astern
   function advice() {
     const S = T.spec, scope = T.L / T.h, sp = yacht.telemetry.speed || 0, deep = T.h * 4 > S.max;
-    if (!T.L) return deep ? ['Too deep to anchor here: ' + S.max + ' m of chain on board.', 'bad'] : sp > 0.5 ? ['Shallow enough. Turn into the wind and stop the boat.', ''] : ['Stopped: hold 8 to lower the anchor.', 'ok'];
-    if (!T.down) return [T.L >= S.max ? 'All chain out and no bottom. Heave in (9).' : `Hanging, ${(T.h - T.L).toFixed(1)} m above the seabed.`, T.L >= S.max || sp > 1 ? 'bad' : ''];
-    if (T.drag > 0.05) return [scope < 4 ? 'DRAGGING: the chain pulls the anchor up. Ease the engine, pay out more (8).' : bottomAt(T.x, T.z).grip < 1 ? 'DRAGGING on rock. Heave in and try the sandy bay.' : T.drag > 1 ? 'DRAGGING too fast to bite. Throttle to neutral.' : 'Digging in...', T.drag > 1 || scope < 4 ? 'bad' : ''];
-    if (scope < 4) return [`Drift back and pay out chain to 5:1 (${Math.ceil(T.h * 5)} m).`, ''];
-    if (proof >= 5) return [`SET: tested to ${(T.set * 0.9 * S.hold / 1000).toFixed(1)} kN. Engine to neutral, you are anchored.`, 'ok'];
-    if (controls.throttle < -0.05) return ['Chain coming tight: build up astern slowly to 60 %, then hold it.', ''];
-    return ['Now set it: once the chain leads ahead, go gently astern.', ''];
+    if (!T.L) return deep ? [tr('Too deep to anchor here: {0} m of chain on board.', S.max), 'bad'] : sp > 0.5 ? [tr('Shallow enough. Turn into the wind and stop the boat.'), ''] : [tr('Stopped: hold 8 to lower the anchor.'), 'ok'];
+    if (!T.down) return [T.L >= S.max ? tr('All chain out and no bottom. Heave in (9).') : tr('Hanging, {0} m above the seabed.', (T.h - T.L).toFixed(1)), T.L >= S.max || sp > 1 ? 'bad' : ''];
+    if (T.drag > 0.05) return [tr(scope < 4 ? 'DRAGGING: the chain pulls the anchor up. Ease the engine, pay out more (8).' : bottomAt(T.x, T.z).grip < 1 ? 'DRAGGING on rock. Heave in and try the sandy bay.' : T.drag > 1 ? 'DRAGGING too fast to bite. Throttle to neutral.' : 'Digging in...'), T.drag > 1 || scope < 4 ? 'bad' : ''];
+    if (scope < 4) return [tr('Drift back and pay out chain to 5:1 ({0} m).', Math.ceil(T.h * 5)), ''];
+    if (proof >= 5) return [tr('SET: tested to {0} kN. Engine to neutral, you are anchored.', (T.set * 0.9 * S.hold / 1000).toFixed(1)), 'ok'];
+    if (controls.throttle < -0.05) return [tr('Chain coming tight: build up astern slowly to 60 %, then hold it.'), ''];
+    return [tr('Now set it: once the chain leads ahead, go gently astern.'), ''];
   }
 
   function sketch() {   // true-to-scale side view: bow at the right, anchor at the left
@@ -114,13 +115,13 @@ export function createAnchor({ scene, yacht, groundHeight, controls, pressKey, l
     if ((hudT -= dt) <= 0) {
       hudT = 0.2;
       if (el.classList.contains('col')) return;
-      $('anH').textContent = T.h > 50 ? '> 50 m' : T.h.toFixed(1) + ' m, ' + bottomAt(bow.x, bow.z).name;
-      $('anL').textContent = T.L ? `${T.L.toFixed(0)} m / ${(T.L / T.h).toFixed(1)}:1` : 'stowed';
-      $('anP').textContent = T.down ? `${(T.H / 1000).toFixed(1)} / ${(T.cap / 1000).toFixed(1)} kN` : '--';
+      $('anH').textContent = T.h > 50 ? tr('> 50 m') : tr('{0} m, {1}', T.h.toFixed(1), tr(bottomAt(bow.x, bow.z).name));
+      $('anL').textContent = T.L ? `${T.L.toFixed(0)} ${tr('m')} / ${(T.L / T.h).toFixed(1)}:1` : tr('stowed');
+      $('anP').textContent = T.down ? tr('{0} kN', `${(T.H / 1000).toFixed(1)} / ${(T.cap / 1000).toFixed(1)}`) : '--';
       const [txt, cls] = advice(), s = $('anS'); if (s.textContent !== txt) s.textContent = txt; s.className = 's ' + cls;
       sketch();
     }
   }
-  const mark = { x: 0, z: 0, label: '', kind: 'light', color: '#222', next: false }, bay = [{ x: BAY.x, z: BAY.z, label: 'Anchoring bay', kind: 'light', color: '#4a7fd0', next: false }];
+  const mark = { x: 0, z: 0, label: '', kind: 'light', color: '#222', next: false }, bay = [{ x: BAY.x, z: BAY.z, label: tr('Anchoring bay'), kind: 'light', color: '#4a7fd0', next: false }];
   return { update, tackle: T, goToBay, get marks() { if (!T.down) return bay; mark.x = T.x; mark.z = T.z; return [...bay, mark]; } };
 }

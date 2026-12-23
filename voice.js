@@ -5,6 +5,7 @@
 //   voice.muted / voice.setMuted(b)         voice.ptt(down)   (keys: O = PTT, ` = mute toggle; also wired to the VHF PTT button)
 // ponytail: fixed VAD threshold, fixed-size jitter buffer (stale frames dropped, see scheduleFrame), no echo cancel beyond the browser's.
 
+import { tr, localize } from './i18n.js';
 const BIAS = 0x84, CLIP = 32635;
 export function mulawEncode(x) {
   let s = Math.round(Math.max(-1, Math.min(1, x)) * 32767); const sign = s < 0 ? 0x80 : 0; if (s < 0) s = -s;
@@ -41,13 +42,13 @@ export function createVoice({ net, camera, getPeerPos, vhf }) {
   // ---- mute button ----
   const box = document.createElement('div');
   box.innerHTML = `<button id="micBtn" class="muted" title="Microphone (\`)" aria-label="Microphone"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></button>`;
-  document.body.appendChild(box);
+  localize(box); document.body.appendChild(box);
   const btn = box.querySelector('#micBtn');
   btn.addEventListener('mousedown', e => e.stopPropagation());
   btn.onclick = () => api.setMuted(!muted);
   const paint = () => {
     btn.className = denied ? 'denied' : muted ? 'muted' : 'live';
-    btn.title = denied ? 'Microphone permission denied' : muted ? 'Mic muted - click or ` to talk to nearby boats' : 'Mic live (shout) - click or ` to mute';
+    btn.title = tr(denied ? 'Microphone permission denied' : muted ? 'Mic muted - click or ` to talk to nearby boats' : 'Mic live (shout) - click or ` to mute');
   };
 
   // ---- audio context ----

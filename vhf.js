@@ -13,6 +13,7 @@
 // Voice: Web Speech API can't be routed into WebAudio, so speech plays natively and the radio character is a WebAudio
 // "bed" around it: squelch-tail bursts, band-passed crackling static under the voice, hiss when squelch is open.
 
+import { tr, localize } from './i18n.js';
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem('vhf.' + k); localStorage.setItem('vhf.' + k, v); } catch {} };
 const R = Math.random, pick = a => a[(R() * a.length) | 0], rnd = (a, b) => a + R() * (b - a);
 const CH = [[6, 'INTERSHIP SAFETY'], [8, 'INTERSHIP'], [9, 'CALL/LEISURE'], [10, 'COAST GUARD OPS'], [12, 'PORT OPS'], [13, 'BRIDGE-BRIDGE'],
@@ -128,7 +129,7 @@ export function createVHF() {
   <div class="row"><button data-a="s-">SQL▼</button><button data-a="s+">SQL▲</button><button data-a="v-">VOL▼</button><button data-a="v+">VOL▲</button></div>
   <div class="row"><button class="ptt" title="hold O">PTT (hold O) - ch 16</button></div>
 </div>`;
-  document.body.appendChild(box);
+  localize(box); document.body.appendChild(box);
   const el = box.querySelector('#vhf'), $ = s => el.querySelector(s);
 
   // ---- audio ----
@@ -302,7 +303,7 @@ export function createVHF() {
     dirty = false; el.classList.toggle('off', !on);
     const rx = (air.ph > 0 || !!live) && on, i = live ? I16 : rx ? idx(air.ch) : sel, c = CH[i];
     $('.big').textContent = c[0] === 23 ? 'WX' : String(c[0]).padStart(2, '0');
-    $('.nm').textContent = volT ? 'VOL ' + '\u25AE'.repeat(vol) + '\u25AF'.repeat(10 - vol) + ' ' + vol : live ? live : c[1];
+    $('.nm').textContent = volT ? 'VOL ' + '\u25AE'.repeat(vol) + '\u25AF'.repeat(10 - vol) + ' ' + vol : live ? live : tr(c[1]);
     const set = (s, v) => $(s).classList.toggle('on', v);
     set('.rx', rx); set('.tx', txOn); set('.dw', dw); set('.pw', true); $('.pw').textContent = hi ? 'HI' : 'LO'; $('.sq').textContent = 'SQL ' + sql; set('.sq', sql > 0); set('.bdw', dw);
     $('.sig i').style.width = rx ? (live ? 9 : air.sig) / 9 * 100 + '%' : '0';

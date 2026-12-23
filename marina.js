@@ -9,6 +9,7 @@ import { HULL, teakTexture } from './yacht.js';
 import { boatParts } from './remote.js';
 import { bayCalm } from './anchorage.js';
 import { createTown } from './town.js';
+import { tr, localize } from './i18n.js';
 
 const KN = 1.943844, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -298,7 +299,7 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
   function contact(kn) {
     lastContact = T; const hard = kn > (fendersOut ? 2 : 0.7);
     if (entered && !moored) { run.contacts++; run.maxKn = Math.max(run.maxKn, kn); if (hard) run.hard++; }
-    if (hard) { toast(`Hard contact! (${kn.toFixed(1)} kn)`, true); thud(kn); } else if (fendersOut) squeak(kn); else knock(kn);
+    if (hard) { toast(tr('Hard contact! ({0} kn)', kn.toFixed(1)), true); thud(kn); } else if (fendersOut) squeak(kn); else knock(kn);
   }
 
   // ---------------------------------------------------------------- sound (own context, quiet; follows the water mute)
@@ -332,8 +333,8 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
   <div><span class="k">TARGET</span> <span id="mTgt"></span> <button id="mNext" title="Cycle target berth (4)">4 NEXT</button></div>
   <div><span class="k">LINES</span> <span id="mLines">not secured</span> <button id="mThrow" title="Throw / cast off mooring lines (5)">5 THROW LINES</button></div>
   <div><span class="k">FENDERS</span> <span id="mFend">STOWED</span> <button id="mFb" title="Fenders out / stowed (6)">6 FENDERS</button></div>
-  <div class="how">Approach slowly under engine (lever to neutral / astern - mind prop walk). Enter between the red (port) and green (starboard) lights, aim for the green outline, stop &lt; 0.5 kn aligned, then press <b>5</b> to throw lines. Fenders out (<b>6</b>) make contacts soft.</div></div>`;
-  document.body.appendChild(hud);
+  <div class="how" data-i18n="marina">Approach slowly under engine (lever to neutral / astern - mind prop walk). Enter between the red (port) and green (starboard) lights, aim for the green outline, stop &lt; 0.5 kn aligned, then press <b>5</b> to throw lines. Fenders out (<b>6</b>) make contacts soft.</div></div>`;
+  localize(hud); document.body.appendChild(hud);
   const toastEl = document.createElement('div'); toastEl.id = 'marToast'; document.body.appendChild(toastEl);
   const card = document.createElement('div'); card.id = 'marCard'; card.className = 'panel'; document.body.appendChild(card);
   const $ = (id) => hud.querySelector('#' + id), eTgt = $('mTgt'), eLines = $('mLines'), eFend = $('mFend'), bFb = $('mFb'), bTh = $('mThrow');
@@ -344,17 +345,17 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
 
   // ---------------------------------------------------------------- targets, fenders, lines
   let target = 0;
-  const tName = () => berths[target].name;
-  function cycle() { target = (target + 1) % berths.length; ribbon.geometry = ribbons[target]; refreshHud(); toast('Target: ' + tName()); }
-  function setFenders(on) { fendersOut = on; fenders.visible = on; refreshHud(); toast(on ? 'Fenders out' : 'Fenders stowed'); }
+  const tName = () => tr(berths[target].name);
+  function cycle() { target = (target + 1) % berths.length; ribbon.geometry = ribbons[target]; refreshHud(); toast(tr('Target: {0}', tName())); }
+  function setFenders(on) { fendersOut = on; fenders.visible = on; refreshHud(); toast(tr(on ? 'Fenders out' : 'Fenders stowed')); }
   function refreshHud() {
-    eTgt.textContent = tName(); eLines.textContent = moored ? 'SECURED ' + moored.b.id : 'not secured'; bTh.textContent = moored ? '5 CAST OFF' : '5 THROW LINES';
-    eFend.textContent = fendersOut ? 'OUT' : 'STOWED'; bFb.classList.toggle('on', fendersOut);
+    eTgt.textContent = tName(); eLines.textContent = moored ? tr('SECURED {0}', moored.b.id) : tr('not secured'); bTh.textContent = tr(moored ? '5 CAST OFF' : '5 THROW LINES');
+    eFend.textContent = tr(fendersOut ? 'OUT' : 'STOWED'); bFb.classList.toggle('on', fendersOut);
   }
   function goTo() {
     cast(false); const h = 0; yacht.reset({ x: 418.5, z: -300, heading: h, speed: 1.2 });
     controls.mainReef = 3; controls.jibFurl = 1; controls.spinnaker = false; controls.throttle = 0.15; if (!controls.engineOn) pressKey('KeyI');
-    entered = false; toast('At the harbour entrance - engine on, sails stowed. Aim between the lights.');
+    entered = false; toast(tr('At the harbour entrance - engine on, sails stowed. Aim between the lights.'));
   }
   const tv = new THREE.Vector3(), anchors = [];
   { const bz = HULL.bowZ * 0.93, sz = HULL.sternZ * 0.93, hb = (z) => HULL.beam(z) * 0.9;
@@ -366,10 +367,10 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
     let b = null, along = 0, across = 0;
     const order = [berths[target], ...berths.filter((_, i) => i !== target)];
     for (const q of order) { const dx = p.x - q.cx, dz = p.z - q.cz; along = dx * q.ax + dz * q.az; across = -dx * q.az + dz * q.ax; if (Math.abs(along) <= q.tA && Math.abs(across) <= q.tC) { b = q; break; } }
-    if (!b) { toast('Not in a berth - bring the boat inside the green outline first', true); return; }
-    if (spd > 0.5) { toast(`Too fast to throw lines (${spd.toFixed(1)} kn, max 0.5)`, true); return; }
+    if (!b) { toast(tr('Not in a berth - bring the boat inside the green outline first'), true); return; }
+    if (spd > 0.5) { toast(tr('Too fast to throw lines ({0} kn, max 0.5)', spd.toFixed(1)), true); return; }
     const align = Math.acos(clamp(Math.abs(fx * b.ax + fz * b.az), 0, 1)) * 180 / Math.PI;
-    if (align > b.alignTol) { toast(`Not aligned with the berth (${align.toFixed(0)} deg off, max ${b.alignTol})`, true); return; }
+    if (align > b.alignTol) { toast(tr('Not aligned with the berth ({0} deg off, max {1})', align.toFixed(0), b.alignTol), true); return; }
     const cl = b.cleats.map(c => new THREE.Vector3(c[0], b.type === 'quay' ? 1.9 : 0.45, c[1])), pick = [];
     for (let i = 0; i < NL; i++) { anchorW(i, tv); let bd = 1e9, bc = cl[0]; for (const c of cl) { const d = tv.distanceToSquared(c); if (d < bd) { bd = d; bc = c; } } pick.push(bc); }
     moored = { b, x: p.x, z: p.z, h, cl: pick }; controls.throttle = 0; ropes.visible = true;
@@ -379,20 +380,20 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
     let s = 100 - clamp((sc.time - 90) / 6, 0, 15) - clamp((sc.maxKn - 0.5) * 12, 0, 25) - Math.min(run.hard * 12, 36) - Math.min(run.contacts - run.hard, 5) * 2 - clamp(align * 0.6, 0, 15) - clamp(off * 4, 0, 10);
     const bonus = fendersAtEntry ? 5 : 0, pen = faults > 0 ? 5 : 0; s = clamp(Math.round(s + bonus - pen), 0, 100); const stars = s >= 85 ? 3 : s >= 65 ? 2 : s >= 40 ? 1 : 0;
     const m = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
-    card.innerHTML = `<h3>SECURED - ${b.name}</h3><div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
+    card.innerHTML = `<h3>${tr('SECURED {0}', '- ' + tr(b.name))}</h3><div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
       <div class="r"><span>Score</span><b>${s} / 100</b></div>
-      <div class="r"><span>Entrance to lines</span><span>${entered ? m(time) : 'n/a (started inside)'}</span></div>
-      <div class="r"><span>Max contact speed</span><span>${run.maxKn.toFixed(1)} kn</span></div>
+      <div class="r"><span>Entrance to lines</span><span>${entered ? m(time) : tr('n/a (started inside)')}</span></div>
+      <div class="r"><span>Max contact speed</span><span>${run.maxKn.toFixed(1)} ${tr('kn')}</span></div>
       <div class="r"><span>Contacts (hard)</span><span>${run.contacts} (${run.hard})</span></div>
-      <div class="r"><span>Alignment error</span><span>${align.toFixed(1)} deg, ${off.toFixed(1)} m off-centre</span></div>
-      <div class="r"><span>Fenders</span><span>${fendersAtEntry ? 'out before entering (+5)' : 'not out at entry'}${pen ? ', left out at sea (-5)' : ''}</span></div>
+      <div class="r"><span>Alignment error</span><span>${tr('{0} deg, {1} m off-centre', align.toFixed(1), off.toFixed(1))}</span></div>
+      <div class="r"><span>Fenders</span><span>${tr(fendersAtEntry ? 'out before entering (+5)' : 'not out at entry')}${pen ? tr(', left out at sea (-5)') : ''}</span></div>
       <button id="mcClose">CLOSE</button> <button id="mcOff">CAST OFF</button>`;
-    card.style.display = 'block'; card.querySelector('#mcClose').onclick = () => { card.style.display = 'none'; }; card.querySelector('#mcOff').onclick = () => cast(true);
+    localize(card); card.style.display = 'block'; card.querySelector('#mcClose').onclick = () => { card.style.display = 'none'; }; card.querySelector('#mcOff').onclick = () => cast(true);
     card.querySelector('#mcClose').onpointerdown = card.querySelector('#mcOff').onpointerdown = e => e.stopPropagation();
-    faults = 0; refreshHud(); toast('Lines secured'); state.last = { score: s, stars, ...sc };
+    faults = 0; refreshHud(); toast(tr('Lines secured')); state.last = { score: s, stars, ...sc };
   }
   function cast(msg) {
-    if (!moored) return; moored = null; ropes.visible = false; card.style.display = 'none'; refreshHud(); if (msg) toast('Lines cast off');
+    if (!moored) return; moored = null; ropes.visible = false; card.style.display = 'none'; refreshHud(); if (msg) toast(tr('Lines cast off'));
     run.t0 = T; run.contacts = run.hard = 0; run.maxKn = 0; entered = true; fendersAtEntry = fendersOut;   // start a fresh attempt
   }
   const state = { last: null, get moored() { return moored?.b.id ?? null; }, get fenders() { return fendersOut; }, get run() { return run; }, get entered() { return entered; } };
@@ -425,7 +426,7 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
       ribMat.opacity = 0.55 + 0.35 * Math.sin(t * 3); ribbon.visible = !moored;
       collide(dt);
       const inB = p.x > 354 && p.x < 440 && p.z > -501 && p.z < -354;
-      if (inB && !entered) { entered = true; run.t0 = t; run.contacts = run.hard = 0; run.maxKn = 0; fendersAtEntry = fendersOut; toast('Harbour entered - mooring timer running'); }
+      if (inB && !entered) { entered = true; run.t0 = t; run.contacts = run.hard = 0; run.maxKn = 0; fendersAtEntry = fendersOut; toast(tr('Harbour entered - mooring timer running')); }
       else if (!inB && entered && !moored) { if ((outT += dt) > 4) { entered = false; outT = 0; } } else outT = 0;
       if (moored) {   // spring-like constraint to the berth + damping; ropes follow the deck anchors
         const v = yacht.vel, e = heading() - moored.h, ew = Math.atan2(Math.sin(e), Math.cos(e));
@@ -438,7 +439,7 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
     } else {
       outT = 0; if (entered && !moored) entered = false;
       const sp = Math.hypot(yacht.vel.x, yacht.vel.z);
-      if (fendersOut && sp > 2.06) { if ((fastOut += dt) > 8) { fastOut = -40; faults++; toast('Fenders still out - stow them (6) when under way'); } } else fastOut = fastOut < 0 ? Math.min(0, fastOut + dt) : 0;
+      if (fendersOut && sp > 2.06) { if ((fastOut += dt) > 8) { fastOut = -40; faults++; toast(tr('Fenders still out - stow them (6) when under way')); } } else fastOut = fastOut < 0 ? Math.min(0, fastOut + dt) : 0;
     }
     if (fendersOut) { const sp = Math.hypot(yacht.vel.x, yacht.vel.z);
       for (const m of fPivots) { const u = m.userData; m.rotation.z = u.sx * (0.1 + 0.05 * Math.sin(t * 1.6 + u.ph) * (1 + sp)); m.rotation.x = 0.06 * Math.sin(t * 1.3 + u.ph * 1.3) * (1 + sp * 0.5); } }
@@ -449,7 +450,7 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
   const marks = [
     { x: 394, z: -350, label: 'Fl R 4s', kind: 'light', color: '#e03a2a', next: false },
     { x: 444.5, z: -349, label: 'Fl G 4s', kind: 'light', color: '#1fae46', next: false },
-    { x: 395, z: -427, label: 'Marina', kind: 'light', color: '#4a7fd0', next: false },
+    { x: 395, z: -427, label: tr('Marina'), kind: 'light', color: '#4a7fd0', next: false },
   ];
   return { update, marks, state, goTo, setFenders, cycle, throwLines, berths, group, fleet, seats: town.seats, solid: obst.slice(0, nStatic),
     houses: town.houses.map(({ f, w, d }) => [f.x - f.n[0] * d / 2, f.z - f.n[1] * d / 2, w / 2, d / 2, Math.atan2(f.T[1], f.T[0])]) };   // both for the chart

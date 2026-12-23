@@ -19,6 +19,7 @@ A 3D sailing simulator that runs in the browser. Trim the sails, race other peop
 - **Crew:** people aboard steer, trim, cross the boat on a tack and duck under the boom.
 - **Hvar harbour:** people on the promenade, gulls, and small boats that come and go and keep clear of you.
 - **Photo mode:** move the camera freely and save a picture.
+- **English and Ukrainian:** follows the browser's language, or pick one on the start screen or in the name and yacht panel.
 - **Around you:** day and night with short summer nights, a watch with a turning sun and moon disc, a lighthouse, navigation lights, a detailed sea chart that stays sharp at every zoom, dolphins and a car radio with Ukrainian stations.
 
 ## Controls
@@ -98,6 +99,7 @@ npm run deploy
 | `race.js`, `course.js` | Racing rules and course layout |
 | `map.js`, `map.bin`, `islands.js` | The real coastline, heights and depths, and the land drawn from them. `tools/bake-map.py` makes `map.bin` |
 | `marina.js`, `anchor.js`, `anchorage.js` | Mooring and anchoring |
+| `i18n.js`, `uk.js` | The two languages: English is in the code, Ukrainian in `uk.js`. `i18n.test.mjs` lists missing translations |
 | `net.js`, `remote.js`, `voice.js` | Multiplayer client, other boats, voice |
 | `worker.js` | Multiplayer server: relays positions and voice, runs shared races |
 

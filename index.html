@@ -2,6 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+// language: the player's choice, else the browser's first one that we have. Everything else (i18n.js) reads it from <html lang>
+{ let l; try { l = localStorage.getItem('lang'); } catch {}
+  document.documentElement.lang = /^(uk|en)$/.test(l) ? l : (navigator.languages || [navigator.language]).map(x => x.slice(0, 2).toLowerCase()).find(x => x === 'uk' || x === 'en') || 'en'; }
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sailing Simulator Online – Free 3D Multiplayer Yacht Game</title>
 <meta name="description" content="Sail a realistic 3D yacht in your browser. Trim sails with telltales, race other players live, talk on VHF radio and practise mooring in the marina. Free, no install.">
@@ -25,7 +30,7 @@
 {"@context":"https://schema.org","@type":"VideoGame","name":"Sailing Simulator","url":"https://sail.mtrkt.com/","image":"https://sail.mtrkt.com/og.jpg?v=2",
  "description":"Free browser-based 3D sailing yacht simulator with realistic sail trim, multiplayer racing, VHF voice radio and mooring practice.",
  "genre":["Simulation","Sports","Racing"],"gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any",
- "playMode":["SinglePlayer","MultiPlayer"],"inLanguage":"en","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+ "playMode":["SinglePlayer","MultiPlayer"],"inLanguage":["en","uk"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
 <style>
   :root { --glass: rgba(9,15,23,.8); --line: rgba(255,255,255,.12); --fg: #eef5fb; --dim: #b4c5d4; --acc: #5cc8ff; --warn: #ffb454; --bad: #ff6a5e;
@@ -93,7 +98,7 @@
   .sndBtn.muted { color: var(--dim); } .sndBtn.muted::after { left: 22px; right: 22px; top: 16px; }
   #profile label { display: block; margin: 6px 0 2px; }
   #profile input, #profile select { width: 100%; box-sizing: border-box; padding: 6px 8px; user-select: text; }
-  #profile select option { background: #101722; }
+  select option { background: #101722; }
   #help { line-height: 1.8; color: var(--dim); }
   @media (min-width: 1200px) { #side #help { width: 300px; } }
 
@@ -118,6 +123,7 @@
   #tl #race { width: 200px; flex: none; padding: 8px; }
   #tl #race.idle #rState, #tl #race.idle .next .lbl { display: none; }
   #tl #race .btns { margin-top: 6px; } #tl #race .btns button { letter-spacing: .04em; font-size: 10px; }
+  :lang(uk) #tl #race .btns button { flex: auto; letter-spacing: 0; }
   #rBoard { margin-top: 8px; border-top: 1px solid var(--line); text-align: left; }
   #rBoard .bh { color: var(--dim); letter-spacing: .14em; padding: 6px 0 2px; font-size: 11px; display: flex; justify-content: space-between; gap: 8px; }
   #rBoard .bh span { letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -167,6 +173,7 @@
   #touch > div { display: flex; gap: 5px; align-items: flex-end; }
   .tc { width: 54px; height: 52px; padding: 0; display: grid; place-items: center; border-radius: var(--r); border: 1px solid var(--line); background: var(--glass); color: var(--fg);
     font-size: 11px; font-weight: 600; letter-spacing: .1em; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  :lang(uk) .tc { font-size: 10px; letter-spacing: 0; }   /* longer words */
   .tc:active, .tc.on { background: rgba(92,200,255,.45); border-color: var(--acc); }
   @media (orientation: landscape) {
     body.m #top { grid-template-columns: auto 1fr auto; grid-template-rows: minmax(0, 1fr); }
@@ -202,6 +209,8 @@
   #start.hide { opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s .35s; }   /* visibility: no clicks or tab stops reach the faded box */
   #start .box { width: min(760px, 100%); margin: auto; padding: 24px; position: relative; user-select: auto; }
   #start h2 { margin: 0 0 4px; font-size: 24px; letter-spacing: .24em; font-weight: 200; }
+  #start .lang { float: right; margin-left: 12px; min-height: 32px; padding: 0 8px; }
+  body.m #start .lang { min-height: 44px; }
   #start .sub { color: var(--dim); margin-bottom: 20px; }
   #start .lbl { margin: 0 0 8px; }
   #start .boats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
@@ -215,7 +224,10 @@
   #start input { flex: 1; min-width: 0; font-size: 15px; min-height: 44px; box-sizing: border-box; padding: 10px 12px; }
   #start .sail { font-size: 13px; font-weight: 600; letter-spacing: .24em; color: #06202e; background: var(--acc); border: 0; padding: 0 26px; min-height: 44px; white-space: nowrap; }
   #start .sail:hover { background: #8ad8ff; }
-  #start .note { color: var(--dim); font-size: 11px; margin-top: 10px; min-height: 1em; }
+  #start .foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0 -8px; color: var(--dim); font-size: 11px; }
+  #start .foot a { display: flex; align-items: center; gap: 6px; padding: 8px 0; color: inherit; text-decoration: none; white-space: nowrap; }
+  #start .foot a:hover { color: var(--fg); }
+  body.m #start .foot a { min-height: 44px; box-sizing: border-box; }
   @media (max-width: 640px) { #start .boats { grid-template-columns: 1fr; } #start .boat { display: grid; grid-template-columns: 96px 1fr; gap: 0 10px; align-items: center; }
     #start .boat svg, #start .boat .mini { grid-row: span 3; height: 96px; margin: 0; } #start .go { flex-direction: column; } #start .sail { padding: 12px; } }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -235,26 +247,29 @@
   <p>Sail a realistic yacht in your browser: trim the main and jib with telltales, use the engine and fenders to moor in the marina, race other sailors live and talk on VHF channel 16. No install, no sign-up.</p>
 </header>
 <noscript><p style="padding:24px;font:16px system-ui">Sailing Simulator needs JavaScript and WebGL. Please enable JavaScript to sail.</p></noscript>
-<div id="loader" role="status"><i></i>LOADING 3D…</div>
+<div id="loader" role="status"><i></i><span>LOADING 3D…</span></div>
 <script>
+const UK = document.documentElement.lang === 'uk';   // the loader speaks before i18n.js has arrived
+if (UK) document.querySelector('#loader span').textContent = 'ЗАВАНТАЖЕННЯ 3D…';
 // a failed download (CDN, offline) or a startup error (no WebGL) while the loader is up: say so instead of spinning forever
 function loadFail(msg) {
   const l = document.getElementById('loader'); if (!l || l.classList.contains('done') || l.classList.contains('fail')) return;
   l.classList.add('fail');
-  l.innerHTML = '<div>COULD NOT START THE 3D SCENE</div><div style="color:var(--dim);font-size:12px;letter-spacing:0">' +
-    (msg || 'Check your connection, or try a browser with WebGL enabled.') + '</div><button onclick="location.reload()">RETRY</button>';
+  l.innerHTML = '<div>' + (UK ? 'НЕ ВДАЛОСЯ ЗАПУСТИТИ 3D-СЦЕНУ' : 'COULD NOT START THE 3D SCENE') + '</div><div style="color:var(--dim);font-size:12px;letter-spacing:0">' +
+    (msg || (UK ? 'Перевірте з’єднання або спробуйте браузер з увімкненим WebGL.' : 'Check your connection, or try a browser with WebGL enabled.')) + '</div><button onclick="location.reload()">' + (UK ? 'ЩЕ РАЗ' : 'RETRY') + '</button>';
 }
-addEventListener('error', e => loadFail(/webgl/i.test(e.message) ? 'Your browser or device does not support WebGL.' : ''));
+addEventListener('error', e => loadFail(/webgl/i.test(e.message) ? (UK ? 'Ваш браузер або пристрій не підтримує WebGL.' : 'Your browser or device does not support WebGL.') : ''));
 </script>
 <div id="start" class="hide" role="dialog" aria-modal="true" aria-labelledby="startTitle">
   <div class="box panel">
+    <select class="lang" aria-label="Language / Мова"><option value="en">English</option><option value="uk">Українська</option></select>
     <h2 id="startTitle">CHOOSE YOUR YACHT</h2>
     <div class="sub">Pick a boat and the name other sailors will see above it.</div>
     <div class="lbl">YACHT</div>
     <div class="boats" role="radiogroup" aria-label="Yacht"></div>
     <div class="lbl"><label for="startName">YOUR NAME</label></div>
     <div class="go"><input id="startName" maxlength="20" spellcheck="false" autocomplete="nickname" placeholder="Sailor"><button class="sail" id="startGo">SET SAIL</button></div>
-    <div class="note" id="startNote"></div>
+    <div class="foot"><span class="note" id="startNote"></span><a href="https://github.com/nitogel/sailing" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Source on GitHub</a></div>
   </div>
 </div>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11"/></symbol><symbol id="i-radio" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="2"/><path d="M6 9l11-5M14 13h4M14 16h4"/><circle cx="8.5" cy="14.5" r="2.5"/></symbol><symbol id="i-vhf" viewBox="0 0 24 24"><rect x="7" y="8" width="10" height="13" rx="2"/><path d="M9 8V3M10 12h4M10 16h.01M14 16h.01"/></symbol><symbol id="i-marina" viewBox="0 0 24 24"><path d="M3 20c2 0 2-1.5 4.500-1.5S10 20 12 20s2-1.5 4.500-1.5S19 20 21 20M6 15h12l-2 3M6 15l2 3M12 3v12M12 4l6 9h-6"/></symbol><symbol id="i-anchor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 10h8M4 14c0 4 3.500 7 8 7s8-3 8-7"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4.500-7 8-7s7 2 8 7"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.5 2.5 0 1 1 3.500 2.300c-.7.300-1 .900-1 1.700M12 17h.01"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></symbol><symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9M7 6.500a8 8 0 1 0 10 0"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="M14.500 5l-7 7 7 7"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="M9.500 5l7 7-7 7"/></symbol><symbol id="i-horn" viewBox="0 0 24 24"><path d="M3 10v4h4l12 6V4L7 10zM8 15l1 5"/></symbol><symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 8h11a2.5 2.5 0 1 0-2.500-2.500M3 12h15a3 3 0 1 1-3 3M3 16h7"/></symbol><symbol id="i-water" viewBox="0 0 24 24"><path d="M3 9c2 0 2-2 4.500-2S10 9 12 9s2-2 4.500-2S19 9 21 9M3 16c2 0 2-2 4.500-2S10 16 12 16s2-2 4.500-2S19 16 21 16"/></symbol></svg>
@@ -289,10 +304,11 @@ addEventListener('error', e => loadFail(/webgl/i.test(e.message) ? 'Your browser
 <div id="profile" class="panel shut"><div class="mh">SKIPPER</div>
   <label class="lbl" for="mpName">NAME</label><input id="mpName" maxlength="20" spellcheck="false" autocomplete="off" title="Your name, shown above your boat to other players. Click to edit, Enter to save.">
   <label class="lbl" for="boatSel">YACHT (reloads)</label><select id="boatSel"><option value="sloop">Sloop 10 m</option><option value="hanse460">Hanse 460 14 m</option><option value="endeavour">Endeavour J-class 39.6 m</option></select>
+  <label class="lbl" for="langSel">LANGUAGE (reloads)</label><select id="langSel" class="lang"><option value="en">English</option><option value="uk">Українська</option></select>
 </div>
 <div id="help" class="panel collapsed">
   <div class="hhead">HOTKEYS <kbd>?</kbd></div>
-  <div class="hbody">
+  <div class="hbody" data-i18n="help">
   <kbd>Y</kbd> next yacht (reloads)<br>
   <kbd>A</kbd>/<kbd>D</kbd> or <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> rudder<br>
   <kbd>W</kbd>/<kbd>S</kbd> or <kbd>&darr;</kbd>/<kbd>&uarr;</kbd> sheet in / out &nbsp; with <kbd>Shift</kbd>: boom vang harder / easier<br>

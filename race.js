@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { layoutCourse } from './course.js';
+import { tr } from './i18n.js';
 
 // Windward-leeward race: buoys, committee boat, start sequence, mark roundings, penalties, HUD.
 // API: createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) -> { setup(), update(dt, t, camera), state, config }
@@ -182,7 +183,7 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     const c = fitCourse(c => !nearestSea(islands, c, MIN_DEPTH), p.x, p.z, d);
     return c ? { bx: p.x, bz: p.z, d, s: c.scale, rot: c.rot, laps: cfg.ups } : null;
   }
-  function clear(text) { if (grp) { scene.remove(grp); grp.traverse(o => { if (o.isLine) o.geometry.dispose(); }); } course = null; grp = null; floaters = []; line = null; ring.visible = false; el.mark.style.opacity = 0; state = 'setup'; msg(text, true); setT('st', 'SETUP'); }
+  function clear(text) { if (grp) { scene.remove(grp); grp.traverse(o => { if (o.isLine) o.geometry.dispose(); }); } course = null; grp = null; floaters = []; line = null; ring.visible = false; el.mark.style.opacity = 0; state = 'setup'; msg(text, true); setT('st', tr('SETUP')); }
   function build(pr) { // lay buoys + legs from params; leaves state 'setup'
     if (grp) { scene.remove(grp); grp.traverse(o => { if (o.isLine) o.geometry.dispose(); }); }
     floaters = []; line = null; hasPrev = false; penalty = false; pen.reset(); ocs = false; params = pr;
@@ -199,9 +200,9 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     // faint start line between the flag mast and the pin
     const lg = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
     line = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 })); line.frustumCulled = false; grp.add(line);
-    legs = [{ type: 'start', name: 'Start line' }];
-    for (let i = 1; i <= cfg.ups; i++) { legs.push({ type: 'mark', name: 'Windward mark (to port)', tr: new RoundTracker(-1) }); if (i < cfg.ups) legs.push({ type: 'gate', name: 'Leeward gate', tr: new RoundTracker(0), tr2: new RoundTracker(0) }); }
-    legs.push({ type: 'finish', name: 'Finish line' });
+    legs = [{ type: 'start', name: tr('Start line') }];
+    for (let i = 1; i <= cfg.ups; i++) { legs.push({ type: 'mark', name: tr('Windward mark (to port)'), tr: new RoundTracker(-1) }); if (i < cfg.ups) legs.push({ type: 'gate', name: tr('Leeward gate'), tr: new RoundTracker(0), tr2: new RoundTracker(0) }); }
+    legs.push({ type: 'finish', name: tr('Finish line') });
     const ln = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), ctr = { x: c.cx, z: c.cz };
     legLen = 0; let at = ctr; for (const l of legs) { const q = l.type === 'mark' ? c.wind : l.type === 'gate' ? { x: (c.g1.x + c.g2.x) / 2, z: (c.g1.z + c.g2.z) / 2 } : ctr; if (l.type !== 'start') { legLen += ln(at, q); at = q; } }
     legIdx = 0; hornIdx = 0; cd = 180; raceT = 0; finishT = 0; state = 'setup'; lastKey = '';
@@ -211,17 +212,17 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
   function setup(start = true) { // local (single-player) race. start=false: just lay the course (on load), B starts the countdown
     shared = false; seq = 0;
     const pr = plan();
-    if (!pr) return clear('No deep water for a course here - sail away from the islands, press B');
+    if (!pr) return clear(tr('No deep water for a course here - sail away from the islands, press B'));
     build(pr);
-    if (!start) { msg('Course laid. Press B to start the countdown'); return; }
+    if (!start) { msg(tr('Course laid. Press B to start the countdown')); return; }
     state = 'countdown'; horn();
-    msg(`Class flag up. Course: ${course.scale < 1 ? 'shortened, ' : ''}${course.rot ? 'rotated ' + course.rot + ' deg. ' : ''}Sail to the downwind side of the line.`);
+    msg(tr('Class flag up. Course: {0}{1}Sail to the downwind side of the line.', course.scale < 1 ? tr('shortened, ') : '', course.rot ? tr('rotated {0} deg. ', course.rot) : ''));
   }
   // Shared race: r = server snapshot ({id,state,course,startAt,by,e}) or null/idle. Time comes from clockNow() (server-synced) vs startAt.
   function apply(r) {
     srvState = r?.state || 'idle';
     if (!r || r.state === 'idle') {
-      if (shared) { shared = false; seq = 0; if (state !== 'setup') { state = 'setup'; penalty = false; ocs = false; legIdx = 0; msg('Race over - press B to call a new race'); showBest(); el.res.parentElement.style.display = 'none'; } }
+      if (shared) { shared = false; seq = 0; if (state !== 'setup') { state = 'setup'; penalty = false; ocs = false; legIdx = 0; msg(tr('Race over - press B to call a new race')); showBest(); el.res.parentElement.style.display = 'none'; } }
       return;
     }
     shared = true; startAt = r.startAt;
@@ -231,11 +232,11 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
       if (r.state === 'countdown' || e < 0) {
         state = 'countdown'; cd = -e; while (hornIdx < HORNS.length && HORNS[hornIdx] >= cd) hornIdx++;
         if (cd > 175) horn();
-        msg(`Race called by ${r.by}. Class flag up - be on the downwind side of the line.`);
-      } else if (r.state === 'racing') { state = 'racing'; raceT = e; msg('Race in progress - cross the line to start (late start)'); }
-      else { state = 'finished'; finishT = 0; msg('Race is over'); }
+        msg(tr('Race called by {0}. Class flag up - be on the downwind side of the line.', r.by));
+      } else if (r.state === 'racing') { state = 'racing'; raceT = e; msg(tr('Race in progress - cross the line to start (late start)')); }
+      else { state = 'finished'; finishT = 0; msg(tr('Race is over')); }
     }
-    if (r.state === 'finished' && state !== 'finished') { state = 'finished'; finishT = 0; msg('Race ended'); }
+    if (r.state === 'finished' && state !== 'finished') { state = 'finished'; finishT = 0; msg(tr('Race ended')); }
   }
   function stepAll(dt, t) { for (const f of floaters) stepFloater(f, t, dt || 1); }
 
@@ -266,37 +267,37 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
       const ox = f.ax + f.ox, oz = f.az + f.oz;
       if (segDist(ox, oz, p.x + fx * STERN, p.z + fz * STERN, bx, bz) < f.R) {
         if (f.push) { const dx = ox - p.x, dz = oz - p.z, l = Math.hypot(dx, dz) || 1; f.ox += dx / l * 0.5; f.oz += dz / l * 0.5; const r = Math.hypot(f.ox, f.oz); if (r > 6) { f.ox *= 6 / r; f.oz *= 6 / r; } }
-        if (!penalty) { penalty = true; pen.reset(); msg('Touched mark - do a 360 turn', true); horn(0.25); }
+        if (!penalty) { penalty = true; pen.reset(); msg(tr('Touched mark - do a 360 turn'), true); horn(0.25); }
       }
     }
-    if (penalty && pen.update(h)) { penalty = false; msg('Penalty turn complete'); }
+    if (penalty && pen.update(h)) { penalty = false; msg(tr('Penalty turn complete')); }
 
     if (state === 'countdown') {
       if (shared) cd = (startAt - clockNow()) / 1000; else cd -= dt;
-      while (hornIdx < HORNS.length && cd <= HORNS[hornIdx]) { horn(HORNS[hornIdx] === 0 ? 1.1 : HORNS[hornIdx] <= 30 ? 0.3 : 0.6); if (HORNS[hornIdx] === 120) msg('Prep flag up'); if (HORNS[hornIdx] === 60) msg('One minute'); if (HORNS[hornIdx] === 30) msg('30 seconds'); hornIdx++; }
+      while (hornIdx < HORNS.length && cd <= HORNS[hornIdx]) { horn(HORNS[hornIdx] === 0 ? 1.1 : HORNS[hornIdx] <= 30 ? 0.3 : 0.6); if (HORNS[hornIdx] === 120) msg(tr('Prep flag up')); if (HORNS[hornIdx] === 60) msg(tr('One minute')); if (HORNS[hornIdx] === 30) msg(tr('30 seconds')); hornIdx++; }
       if (cd <= 0) {
         state = 'racing'; raceT = -cd; legIdx = 0;
-        if (isOCS(bx, bz, c.cx, c.cz, c.ux, c.uz)) { ocs = true; msg('OCS - return', true); } else msg('Start! Cross the line and head upwind');
+        if (isOCS(bx, bz, c.cx, c.cz, c.ux, c.uz)) { ocs = true; msg(tr('OCS - return'), true); } else msg(tr('Start! Cross the line and head upwind'));
       }
     } else if (state === 'racing') {
       if (shared) raceT = (clockNow() - startAt) / 1000; else raceT += dt;
       const l = legs[legIdx];
       if (l.type === 'start') {
         const x = crossDir(bxP, bzP, bx, bz, c.cx, c.cz, c.ux, c.uz, c.half);
-        if (ocs) { if (x === -1) { ocs = false; msg('Cleared - now cross the line to start'); } }
-        else if (x === 1) advance('Started - go upwind, leave the windward mark to port');
+        if (ocs) { if (x === -1) { ocs = false; msg(tr('Cleared - now cross the line to start')); } }
+        else if (x === 1) advance(tr('Started - go upwind, leave the windward mark to port'));
       } else if (l.type === 'mark') {
-        if (l.tr.update(c.wind.x, c.wind.z, p.x, p.z)) advance(legIdx === legs.length - 2 ? 'Windward mark rounded - to the finish' : 'Windward mark rounded - run to the gate');
+        if (l.tr.update(c.wind.x, c.wind.z, p.x, p.z)) advance(legIdx === legs.length - 2 ? tr('Windward mark rounded - to the finish') : tr('Windward mark rounded - run to the gate'));
       } else if (l.type === 'gate') {
         const a = l.tr.update(c.g1.x, c.g1.z, p.x, p.z), b = l.tr2.update(c.g2.x, c.g2.z, p.x, p.z);
-        if (a || b) advance('Gate rounded - back upwind');
+        if (a || b) advance(tr('Gate rounded - back upwind'));
       } else if (crossDir(bxP, bzP, bx, bz, c.cx, c.cz, c.ux, c.uz, c.half) === -1) {
-        if (penalty) msg('Finish not counted - do your 360 turn first', true);
+        if (penalty) msg(tr('Finish not counted - do your 360 turn first'), true);
         else {
           state = 'finished'; finishT = raceT; const best = getBest(), nb = !best || finishT < best;
           if (nb) { try { localStorage.setItem(bestKey(), String(finishT)); } catch { /* ignore */ } }
-          msg(nb ? 'Finished - new best time!' : 'Finished!'); horn(1.1);
-          el.res.parentElement.style.display = ''; setT('res', `${hms(finishT)}  VMG ${(legLen / finishT * 1.943844).toFixed(1)} kn`); showBest();
+          msg(tr(nb ? 'Finished - new best time!' : 'Finished!')); horn(1.1);
+          el.res.parentElement.style.display = ''; setT('res', `${hms(finishT)}  VMG ${(legLen / finishT * 1.943844).toFixed(1)} ${tr('kn')}`); showBest();
           if (shared && onEvent) { onEvent({ op: 'progress', legIdx, ocs: false, penalty: false }); onEvent({ op: 'finish', ms: Math.round(finishT * 1000) }); }
         }
       }
@@ -310,9 +311,9 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
   }
 
   function hudTick(dt, camera) {
-    if (!course) { setT('st', 'SETUP'); if (!shown.msg) msg('Press B to set up a race'); el.mark.style.opacity = 0; return; }
+    if (!course) { setT('st', tr('SETUP')); if (!shown.msg) msg(tr('Press B to set up a race')); el.mark.style.opacity = 0; return; }
     const p = yacht.group.position;
-    if (state === 'finished') { ring.visible = false; el.mark.style.opacity = 0; setT('st', finishT ? 'FINISHED' : 'RACE OVER'); setT('tm', finishT ? hms(finishT) : '--'); return; }
+    if (state === 'finished') { ring.visible = false; el.mark.style.opacity = 0; setT('st', tr(finishT ? 'FINISHED' : 'RACE OVER')); setT('tm', finishT ? hms(finishT) : '--'); return; }
     updateTarget();
     const dx = tgtX - p.x, dz = tgtZ - p.z, dist = Math.hypot(dx, dz);
     const tt = performance.now() / 1000;
@@ -325,15 +326,15 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
       const x = Math.min(innerWidth - 40, Math.max(40, (vP.x * 0.5 + 0.5) * innerWidth)), y = Math.min(innerHeight - 40, Math.max(60, (-vP.y * 0.5 + 0.5) * innerHeight));
       if (Math.abs(x - markX) > 0.5 || Math.abs(y - markY) > 0.5) { markX = x; markY = y; el.mark.style.transform = `translate(${x | 0}px,${y | 0}px) translate(-50%,-100%)`; }
       el.mark.style.opacity = 1;
-      const txt = dist >= 1000 ? (dist / 1000).toFixed(2) + ' km' : Math.round(dist) + ' m'; if (el.mark.textContent !== txt) el.mark.textContent = txt;
+      const txt = dist >= 1000 ? (dist / 1000).toFixed(2) + ' ' + tr('km') : Math.round(dist) + ' ' + tr('m'); if (el.mark.textContent !== txt) el.mark.textContent = txt;
     } else el.mark.style.opacity = 0;
     hudT -= dt; if (hudT > 0) return; hudT = 0.1;
     const bearing = ((Math.atan2(dx, -dz) * 180 / Math.PI) % 360 + 360) % 360;
-    if (state === 'countdown') { setT('st', 'COUNTDOWN'); setT('tm', '-' + mmss(cd)); }
-    else if (state === 'setup') { setT('st', 'SETUP - press B'); setT('tm', '--'); }
-    else { setT('st', ocs ? 'RACING - OCS' : penalty ? 'RACING - PENALTY' : 'RACING'); setT('tm', hms(raceT)); }
-    setT('nx', `${legs[legIdx].name}\n${Math.round(dist)} m  ${String(Math.round(bearing) % 360).padStart(3, '0')}°`);
-    setT('leg', legIdx === 0 ? 'Start' : `${legIdx}/${legs.length - 1}`);
+    if (state === 'countdown') { setT('st', tr('COUNTDOWN')); setT('tm', '-' + mmss(cd)); }
+    else if (state === 'setup') { setT('st', tr('SETUP - press B')); setT('tm', '--'); }
+    else { setT('st', tr(ocs ? 'RACING - OCS' : penalty ? 'RACING - PENALTY' : 'RACING')); setT('tm', hms(raceT)); }
+    setT('nx', `${legs[legIdx].name}\n${Math.round(dist)} ${tr('m')}  ${String(Math.round(bearing) % 360).padStart(3, '0')}°`);
+    setT('leg', legIdx === 0 ? tr('Start') : `${legIdx}/${legs.length - 1}`);
   }
 
   showBest();

@@ -20,6 +20,8 @@
 //   engine          { on, running, rpm, throttle (-0.6..1) }
 //   (extra keys such as marks/trail/windSpeed are ignored)
 
+import { tr } from './i18n.js';
+
 const KN = 1.943844, D2R = Math.PI / 180, TAU = Math.PI * 2, NM = 1852;
 const W = 150, H = 110;
 const KEY = 'instruments.pages.v1';
@@ -37,14 +39,14 @@ const hms = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.f
 
 // ---- drawing helpers (g is a 150x110 CSS-px context) ----
 function cap(g, name, unit) {
-  g.textBaseline = 'top'; g.textAlign = 'left'; g.fillStyle = C.dim; g.font = `600 10px ${MONO}`; g.fillText(name, 8, 6);
-  if (unit) { g.textAlign = 'right'; g.fillText(unit, W - 8, 6); }
+  g.textBaseline = 'top'; g.textAlign = 'left'; g.fillStyle = C.dim; g.font = `600 10px ${MONO}`; g.fillText(tr(name), 8, 6);   // cap() and small() translate what they draw
+  if (unit) { g.textAlign = 'right'; g.fillText(tr(unit), W - 8, 6); }
 }
 function big(g, s, x, y, size, col = C.fg, align = 'center') {
   g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.font = `700 ${size}px ${MONO}`; g.fillText(s, x, y);
 }
 function small(g, s, x, y, col = C.dim, align = 'left', size = 11) {
-  g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.font = `600 ${size}px ${MONO}`; g.fillText(s, x, y);
+  g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.font = `600 ${size}px ${MONO}`; g.fillText(tr(s), x, y);
 }
 function spark(g, arr, x, y, w, h, col, lo, hi, wrapRef) { // line chart of ring-array samples (NaN gaps skipped)
   const v = arr.filter(ok); if (v.length < 2) { small(g, 'collecting…', x + w / 2, y + h / 2, C.dim, 'center', 10); return; }
@@ -81,7 +83,7 @@ function bar(g, frac, x, y, w, h, col, centered) { // frac 0..1 or -1..1 when ce
   if (centered) { const f = Math.max(-1, Math.min(1, frac)); g.fillRect(x + w / 2 + Math.min(0, f) * w / 2, y, Math.abs(f) * w / 2, h); g.fillStyle = C.fg; g.fillRect(x + w / 2 - .5, y - 2, 1, h + 4); }
   else g.fillRect(x, y, Math.max(0, Math.min(1, frac)) * w, h);
 }
-const side = a => (a >= 0 ? 'S' : 'P'); // starboard / port
+const side = a => tr(a >= 0 ? 'S|side' : 'P|side'); // starboard / port
 
 // ---- pages: draw(g, d, s) where s = derived state (sog, cog, history, trip, flash) ----
 const PAGES = [
@@ -116,7 +118,7 @@ const PAGES = [
   { id: 'stw', name: 'BOAT SPEED', draw(g, d, s) {
     cap(g, 'STW', 'kn');
     big(g, fmt(kn(d.speed ?? d.T?.speed)), W / 2, 44, 46);
-    small(g, 'SOG', 8, 72, C.dim); small(g, fmt(s.sog * KN) + ' kn', W - 8, 72, C.am, 'right', 13);
+    small(g, 'SOG', 8, 72, C.dim); small(g, fmt(s.sog * KN) + ' ' + tr('kn'), W - 8, 72, C.am, 'right', 13);
     spark(g, s.hSpd, 8, 82, W - 16, 22, C.cy, 0);
   } },
   { id: 'hdg', name: 'HEADING', draw(g, d, s) {
@@ -179,36 +181,36 @@ const PAGES = [
     big(g, ok(r) ? Math.abs(Math.round(r / D2R)) + '°' + (Math.round(r / D2R) === 0 ? '' : side(r)) : '—', W / 2, 46, 40, C.fg);
     const MAX = 35 * D2R; // controls.rudder*35 in main.js HUD
     if (ok(r)) bar(g, r / MAX, 12, 84, W - 24, 10, r < 0 ? C.red : C.gr, true);
-    small(g, 'P', 8, 99, C.red, 'left', 9); small(g, 'S', W - 8, 99, C.gr, 'right', 9);
+    small(g, 'P|side', 8, 99, C.red, 'left', 9); small(g, 'S|side', W - 8, 99, C.gr, 'right', 9);
   } },
   { id: 'sails', name: 'SAILS / ENGINE', draw(g, d) {
     const T = d.T || {}, e = d.engine || {}; cap(g, 'SAILS / ENG');
-    const reef = ['Full', 'Reef 1', 'Reef 2', 'Down'][Math.max(0, Math.min(3, Math.round(T.mainReef)))] ?? '—';
+    const reef = [tr('Full'), tr('Reef 1'), tr('Reef 2'), tr('Down')][Math.max(0, Math.min(3, Math.round(T.mainReef)))] ?? '—';
     const sp = !ok(T.spin) ? '—' : T.spin < 0.005 ? 'down' : T.spin < 0.995 ? 'hoist' : T.spinCollapsed > 0.5 ? 'collapse' : 'drawing';
     const row = (y, k, v, col = C.fg) => { small(g, k, 8, y, C.dim); small(g, v, W - 8, y, col, 'right', 12); };
-    row(24, 'MAIN', ok(T.mainReef) ? reef + (ok(T.vang) ? ' vang ' + Math.round(T.vang * 100) + '%' : '') : '—'); const jc = T.jibCar, car = !ok(jc) ? '' : Math.abs(jc) < 0.05 ? ' car mid' : ' car ' + (jc < 0 ? 'F' : 'A') + Math.round(Math.abs(jc) * 5);
-    row(41, 'JIB', ok(T.jibFurl) ? Math.round(T.jibFurl * 100) + '%' + car : '—');
+    row(24, 'MAIN', ok(T.mainReef) ? reef + (ok(T.vang) ? ' ' + tr('vang {0}%', Math.round(T.vang * 100)) : '') : '—'); const jc = T.jibCar, car = !ok(jc) ? '' : ' ' + (Math.abs(jc) < 0.05 ? tr('car mid') : tr(jc < 0 ? 'car F{0}' : 'car A{0}', Math.round(Math.abs(jc) * 5)));
+    row(41, 'JIB|ins', ok(T.jibFurl) ? Math.round(T.jibFurl * 100) + '%' + car : '—');
     row(58, 'SPIN', sp, sp === 'collapse' ? C.am : C.fg);
-    row(77, 'ENGINE', e.on == null ? '—' : !e.on ? 'OFF' : !e.running ? 'STARTING' : Math.round(e.rpm / 10) * 10 + ' rpm', e.on ? C.gr : C.fg);
-    const th = e.throttle; row(94, 'THROTTLE', ok(th) ? (th > 0.005 ? 'F ' : th < -0.005 ? 'R ' : 'N ') + Math.abs(Math.round(th * 100)) + '%' : '—');
+    row(77, 'ENGINE', e.on == null ? '—' : !e.on ? 'OFF' : !e.running ? 'STARTING' : Math.round(e.rpm / 10) * 10 + ' ' + tr('rpm'), e.on ? C.gr : C.fg);
+    const th = e.throttle; row(94, 'THROTTLE', ok(th) ? tr(th > 0.005 ? 'F|gear' : th < -0.005 ? 'R|gear' : 'N|gear') + ' ' + Math.abs(Math.round(th * 100)) + '%' : '—');
   } },
   { id: 'race', name: 'RACE', draw(g, d, s) {
     cap(g, 'RACE'); const r = d.race, m = d.nextMark, p = ok(d.x) && ok(d.z);
     if (!r || r.state === 'setup') { big(g, '—', W / 2, 52, 40, C.dim); small(g, 'no race (B)', W / 2, 90, C.dim, 'center'); return; }
     small(g, r.state === 'countdown' ? 'START' : r.state === 'finished' ? 'FINISH' : 'TIME', 8, 24, C.am);
     big(g, r.timeText || '—', W / 2, 46, r.timeText && r.timeText.length > 6 ? 28 : 34, r.state === 'countdown' ? C.am : C.fg);
-    small(g, r.legText ? 'LEG ' + r.legText : '', W - 8, 24, C.dim, 'right');
+    small(g, r.legText ? tr('LEG {0}', r.legText) : '', W - 8, 24, C.dim, 'right');
     if (m && p) {
       const dx = m.x - d.x, dz = m.z - d.z, dist = Math.hypot(dx, dz), brg = Math.atan2(dx, -dz);
       small(g, 'BRG', 8, 76, C.dim); small(g, b3(brg) + '°', W - 8, 76, C.cy, 'right', 14);
-      small(g, 'DTM', 8, 96, C.dim); small(g, dist >= 1852 ? (dist / NM).toFixed(2) + ' nm' : Math.round(dist) + ' m', W - 8, 96, C.fg, 'right', 14);
+      small(g, 'DTM', 8, 96, C.dim); small(g, dist >= 1852 ? (dist / NM).toFixed(2) + ' ' + tr('nm') : Math.round(dist) + ' ' + tr('m'), W - 8, 96, C.fg, 'right', 14);
     } else small(g, r.state === 'finished' ? 'finished' : '—', W / 2, 86, C.dim, 'center');
   } },
   { id: 'trip', name: 'TRIP / LOG', draw(g, d, s) {
     cap(g, 'TRIP', 'nm');
     big(g, (s.dist / NM).toFixed(2), W / 2, 36, 34);
     const row = (y, k, v) => { small(g, k, 8, y, C.dim); small(g, v, W - 8, y, C.fg, 'right', 12); };
-    row(66, 'TIME', hms(s.time)); row(82, 'AVG', (s.time > 1 ? s.dist / s.time * KN : 0).toFixed(1) + ' kn'); row(98, 'MAX', (s.max * KN).toFixed(1) + ' kn');
+    row(66, 'TIME', hms(s.time)); row(82, 'AVG', (s.time > 1 ? s.dist / s.time * KN : 0).toFixed(1) + ' ' + tr('kn')); row(98, 'MAX', (s.max * KN).toFixed(1) + ' ' + tr('kn'));
   } },
 ];
 const DEFAULTS = ['wind', 'stw', 'hdg', 'depth'];

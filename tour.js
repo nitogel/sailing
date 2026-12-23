@@ -3,6 +3,8 @@
 //   tour.open(); tour.first()   // first(): only for somebody who has not seen it yet
 // Where there is room every label shows at once, each placed as near its element as it fits. On a phone (or a small window) they come one at a time.
 
+import { tr } from './i18n.js';
+
 // ---- layout maths. Rects are {x, y, w, h}, lines [x1, y1, x2, y2]
 const hits = (a, b, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
 const crosses = (l, r, m = 3) => { const n = Math.ceil(Math.hypot(l[2] - l[0], l[3] - l[1]) / 5);
@@ -33,22 +35,23 @@ export function layout(labels, taken, W, H) {
 // ---- what to point at: [selector or function -> point, title, text]. Whatever is not on the screen is left out.
 const k = s => `<kbd>${s}</kbd>`;
 const items = (m, telltale) => [   // in the order a beginner needs them
-  ['.tc[title^="Rudder"]', 'Rudder', 'Hold to steer left or right.'],
-  ['.tc[title^="Steer"]', 'Tilt', 'Steer by turning the phone like a wheel.'],
-  ['.tc[title^="Sheet"], .tc[title^="Ease"]', 'Sheets', 'IN pulls the sails in, EASE lets them out. Sail towards the wind: pull in. Away from it: let out.'],
-  [telltale, 'Telltales', `Ribbons that show the wind on the sail. Streaming straight back: good. Lifting or drooping: ${m ? 'use IN / EASE' : `use ${k('W')} ${k('S')}`} or steer a little.`],
-  ['#instruments .ins', 'Instruments', `Wind, boat speed${m ? '' : ', heading, depth'}. On the wind dial, orange is the wind you feel: you cannot sail straight into it. ${m ? 'Tap' : 'Click'} a display to change it.`],
+  ['.tc[data-tc^="Rudder"]', 'Rudder', 'Hold to steer left or right.'],
+  ['.tc[data-tc^="Steer"]', 'Tilt', 'Steer by turning the phone like a wheel.'],
+  ['.tc[data-tc^="Sheet"], .tc[data-tc^="Ease"]', 'Sheets', 'IN pulls the sails in, EASE lets them out. Sail towards the wind: pull in. Away from it: let out.'],
+  [telltale, 'Telltales', tr('Ribbons that show the wind on the sail. Streaming straight back: good. Lifting or drooping: use {0} or steer a little.', m ? tr('IN / EASE') : `${k('W')} ${k('S')}`)],
+  ['#instruments .ins', 'Instruments', m ? 'Wind and boat speed. On the wind dial, orange is the wind you feel: you cannot sail straight into it. Tap a display to change it.'
+    : 'Wind, boat speed, heading, depth. On the wind dial, orange is the wind you feel: you cannot sail straight into it. Click a display to change it.'],
   ['#hud', 'Status', 'Wind strength, time, players online. SHEET is how far the sails are let out.'],
   ['#race', 'Races', 'Shows the way to the start. CALL RACE starts one for everybody online.'],
   ['#raceMark', 'Next mark', 'The way to the start line or the next buoy, and how far.'],
-  ['#minimap', 'Chart', `You, the race marks and the depths. ⤢ makes it big${m ? '' : ', + and − zoom'}.`],
+  ['#minimap', 'Chart', m ? 'You, the race marks and the depths. ⤢ makes it big.' : 'You, the race marks and the depths. ⤢ makes it big, + and − zoom.'],
   ['#compass', 'Compass', 'The way your bow points.'],
   ['#sailp', 'Sails', 'Make the mainsail smaller in strong wind, roll the jib away, hoist the spinnaker. STOW takes everything down.'],
-  ['.tc[title^="Sail"]', 'Sails and engine', 'Swaps the displays for the sail buttons and the engine lever.'],
-  ['#thr', 'Engine', `Tap the top to start it. Lever up: ahead, down: astern.`],
+  ['.tc[data-tc^="Sail"]', 'Sails and engine', 'Swaps the displays for the sail buttons and the engine lever.'],
+  ['#thr', 'Engine', 'Tap the top to start it. Lever up: ahead, down: astern.'],
   ['#auxp', 'Lights and horn', 'Hold HORN to sound it.'],
   ['#watch', 'Day and night', 'Sun by day, moon by night. A whole day takes 48 minutes.'],
-  ['#dock', 'Buttons', [...document.querySelectorAll('#dock button')].map(b => `<span class="r">${b.querySelector('svg')?.outerHTML || ''}${DOCK[b.id || b.dataset.panel]}</span>`).join('')],
+  ['#dock', 'Buttons', [...document.querySelectorAll('#dock button')].map(b => `<span class="r">${b.querySelector('svg')?.outerHTML || ''}${tr(DOCK[b.id || b.dataset.panel])}</span>`).join('')],
   ['#tr > #micBtn', 'Microphone', 'Talk to the boats near you.'],
   ['#mBtn', 'Menu', 'Races, sound, radio, marina, anchor, your name and yacht, photos and this help.'],
 ];
@@ -70,7 +73,7 @@ body.m #tour button{min-height:44px;padding:0 16px}`;
 
 export function createTour({ telltale, race, keys }) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-  const ov = document.createElement('div'); ov.id = 'tour'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'What is on the screen'); document.body.appendChild(ov);
+  const ov = document.createElement('div'); ov.id = 'tour'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', tr('What is on the screen')); document.body.appendChild(ov);
   let on = false, step = -1, list = [], shown = [];   // step -1: everything at once (or the welcome card on a phone)
   const phone = () => document.body.classList.contains('m');
 
@@ -81,13 +84,13 @@ export function createTour({ telltale, race, keys }) {
       a = Math.min(a, r.left); b = Math.min(b, r.top); c = Math.max(c, r.right); d = Math.max(d, r.bottom); }
     return c > a && c > 0 && a < innerWidth ? { x: a - 3, y: b - 3, w: c - a + 6, h: d - b + 6 } : null;
   };
-  const tip = (title, text, btns = '') => { const e = document.createElement('div'); e.className = 'tip' + (btns ? ' wide' : ''); e.innerHTML = `<b>${title}</b>${text}${btns && `<div class="btns">${btns}</div>`}`; ov.appendChild(e); return e; };
+  const tip = (title, text, btns = '') => { const e = document.createElement('div'); e.className = 'tip' + (btns ? ' wide' : ''); e.innerHTML = `<b>${tr(title)}</b>${tr(text)}${btns && `<div class="btns">${btns}</div>`}`; ov.appendChild(e); return e; };
   const put = (e, s) => { e.style.transform = `translate(${s.x}px,${s.y}px)`; };
   const box = r => { const q = Math.min(9, r.w / 2, r.h / 2), a = `a${q} ${q} 0 0 1 `; return `M${r.x + q} ${r.y}h${r.w - 2 * q}${a}${q} ${q}v${r.h - 2 * q}${a}${-q} ${q}h${2 * q - r.w}${a}${-q} ${-q}v${2 * q - r.h}${a}${q} ${-q}z`; };
 
   const WELCOME = () => phone() ? 'Hold the arrows to steer. IN pulls the sails in, EASE lets them out. Drag to look around.'
-    : `Steer with ${k('A')} ${k('D')}. Pull the sails in with ${k('W')}, let them out with ${k('S')}. Drag to look around, scroll to zoom.`;
-  const MORE = () => `<button data-do="race">HOW TO RACE</button>${phone() ? '' : '<button data-do="keys">ALL KEYS</button>'}`;
+    : tr('Steer with {0} {1}. Pull the sails in with {2}, let them out with {3}. Drag to look around, scroll to zoom.', k('A'), k('D'), k('W'), k('S'));
+  const MORE = () => `<button data-do="race">${tr('HOW TO RACE')}</button>${phone() ? '' : `<button data-do="keys">${tr('ALL KEYS')}</button>`}`;
 
   function build() {
     ov.innerHTML = '<svg aria-hidden="true"><path class="dim"/><path class="ln"/></svg>'; shown = [];
@@ -96,7 +99,7 @@ export function createTour({ telltale, race, keys }) {
     if (step < 0 && !phone()) {   // all at once
       const rects = list.map(i => i.r);
       for (const p of document.querySelectorAll('#side > .panel, #warn')) { const r = rectOf('#' + p.id); if (r) rects.push(r); }
-      const card = tip('Welcome aboard', WELCOME(), '<button class="go" data-do="close">SET OFF</button>' + MORE()), top = { x: W / 2, y: 0, w: 0, h: 0 };
+      const card = tip('Welcome aboard', WELCOME(), `<button class="go" data-do="close">${tr('SET OFF')}</button>` + MORE()), top = { x: W / 2, y: 0, w: 0, h: 0 };
       const at = place(card.offsetWidth, card.offsetHeight, top, rects, [], W, H, 0);
       if (at) {
         const tips = list.map(i => tip(i.title, i.text)), spots = layout(list.map((i, n) => ({ w: tips[n].offsetWidth, h: tips[n].offsetHeight, r: i.r })), [...rects, at], W, H);
@@ -104,9 +107,9 @@ export function createTour({ telltale, race, keys }) {
       }
       ov.querySelectorAll('.tip').forEach(e => e.remove());
     }
-    if (step < 0) { const e = tip('Welcome aboard', WELCOME(), '<button class="go" data-do="next">SHOW ME</button><button data-do="close">SKIP</button>'); put(e, { x: (W - e.offsetWidth) / 2, y: (H - e.offsetHeight) / 2 }); return; }
+    if (step < 0) { const e = tip('Welcome aboard', WELCOME(), `<button class="go" data-do="next">${tr('SHOW ME')}</button><button data-do="close">${tr('SKIP')}</button>`); put(e, { x: (W - e.offsetWidth) / 2, y: (H - e.offsetHeight) / 2 }); return; }
     const i = list[Math.min(step, list.length - 1)], last = step >= list.length - 1;
-    const e = tip(i.title, i.text, `<i>${step + 1} / ${list.length}</i>` + (last ? '<button data-do="race">HOW TO RACE</button><button class="go" data-do="close">DONE</button>' : '<button data-do="close">SKIP</button><button class="go" data-do="next">NEXT</button>'));
+    const e = tip(i.title, i.text, `<i>${step + 1} / ${list.length}</i>` + (last ? `<button data-do="race">${tr('HOW TO RACE')}</button><button class="go" data-do="close">${tr('DONE')}</button>` : `<button data-do="close">${tr('SKIP')}</button><button class="go" data-do="next">${tr('NEXT')}</button>`));
     const s = place(e.offsetWidth, e.offsetHeight, i.r, [i.r], [], W, H) || { x: (W - e.offsetWidth) / 2, y: (H - e.offsetHeight) / 2, w: e.offsetWidth, h: e.offsetHeight };
     put(e, s); shown.push({ target: i.target, s });
   }

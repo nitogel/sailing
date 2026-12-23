@@ -3,6 +3,7 @@
 //   rig.frozen: photo mode offline pauses the world (online it keeps running: the others must not see the boat stop).
 import * as THREE from 'three';
 import { HULL } from './yacht.js';
+import { tr, localize } from './i18n.js';
 
 const KN = 1.943844, D2R = Math.PI / 180;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -117,14 +118,14 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
   if (matchMedia('(max-width: 700px), (max-height: 500px)').matches) ui.className = 'min';   // phones: just save and close until PHOTO is tapped
   const range = (id, name, min, max, step) => `<label data-row="${id}">${name}<input type="range" data-id="${id}" min="${min}" max="${max}" step="${step}"><output></output></label>`;
   ui.innerHTML = `<header>${CAM}<span>PHOTO</span><button data-id="exit" title="Back to sailing (Esc)" aria-label="Close photo mode">${X}</button></header>`
-    + range('focal', 'Lens', 14, 200, 1) + range('ev', 'Exposure', -2, 2, 0.1) + range('tilt', 'Tilt', -30, 30, 0.5) + range('tod', 'Time', 0, 23.9, 0.1)
+    + range('focal', 'Lens', 14, 200, 1) + range('ev', 'Exposure', -2, 2, 0.1) + range('tilt', tr('Tilt|photo'), -30, 30, 0.5) + range('tod', 'Time', 0, 23.9, 0.1)
     + `<label class="chk"><input type="checkbox" data-id="drops">Water on the lens</label><label class="chk"><input type="checkbox" data-id="shake">Camera shake while sailing</label>`
     + `<button class="save" data-id="save">${CAM}SAVE PHOTO</button><small data-id="state"></small><small>Drag to look, WASD / arrows to move, Q / E down / up, wheel to zoom. Enter saves, Esc returns.</small>`;
-  document.body.appendChild(ui);
+  localize(ui); document.body.appendChild(ui);
   const q = id => ui.querySelector(`[data-id="${id}"]`);
   const out = (id, s) => { q(id).nextElementSibling.textContent = s; };
   function sync() {
-    q('focal').value = focal; out('focal', Math.round(focal) + ' mm');
+    q('focal').value = focal; out('focal', Math.round(focal) + ' ' + tr('mm'));
     q('ev').value = ev; out('ev', (ev > 0 ? '+' : '') + ev.toFixed(1) + ' EV');
     q('tilt').value = roll / D2R; out('tilt', (roll / D2R).toFixed(1) + '°');
   }
@@ -256,7 +257,7 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
       const frozen = api.frozen;
       if (on) {
         const dn = getDn(); if (net.connected) dn.hold = null;
-        q('tod').disabled = net.connected; q('state').textContent = frozen ? 'The world is paused.' : 'Live: your boat keeps sailing.';
+        q('tod').disabled = net.connected; q('state').textContent = tr(frozen ? 'The world is paused.' : 'Live: your boat keeps sailing.');
         follow(dt, t);   // keeps the sailing view up to date underneath
         freeCam(dt, t);
         getPost()?.lens.update(frozen ? 0 : dt, drops ? getRain() : 0, !drops);

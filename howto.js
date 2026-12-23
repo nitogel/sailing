@@ -1,5 +1,6 @@
 // "HOW TO RACE" overlay. createHowTo() -> { open(), close(), isOpen }.
 // While open, key events are captured (capture phase, stopped) so the sim never sees them; Esc closes.
+import { localize } from './i18n.js';
 const CSS = `
 #howto{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(5,10,18,.45);font-family:inherit;color:var(--fg)}
 #howto.open{display:flex}
@@ -27,7 +28,7 @@ Late arrivals can still start: once the gun has gone, cross the line correctly (
 
 export function createHowTo() {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-  const ov = document.createElement('div'); ov.id = 'howto'; ov.innerHTML = '<div class="card">' + BODY + '</div>'; document.body.appendChild(ov);
+  const ov = document.createElement('div'); ov.id = 'howto'; ov.innerHTML = '<div class="card" data-i18n="howto">' + BODY + '</div>'; localize(ov); document.body.appendChild(ov);
   let isOpen = false;
   const close = () => { isOpen = false; ov.classList.remove('open'); };
   const open = () => { dispatchEvent(new Event('blur')); isOpen = true; ov.classList.add('open'); };  // blur: main.js releases held keys

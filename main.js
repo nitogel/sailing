@@ -37,6 +37,7 @@ import { createCrew } from './crew.js';
 import { createHarbour } from './harbour.js';
 import { createCameraRig } from './camera.js';
 import { createRigSound } from './rigsound.js';
+import { tr } from './i18n.js';
 const horn = createHorn();
 
 const KN = 1.943844, D2R = Math.PI / 180;
@@ -109,6 +110,15 @@ function setBoat(id) { const u = new URL(location.href); u.searchParams.set('boa
 boatSel.value = yacht.id;
 boatSel.addEventListener('change', () => setBoat(boatSel.value));
 boatSel.addEventListener('keydown', e => { e.preventDefault(); boatSel.blur(); }); // keep the sim keys (E, A, D ...) from type-selecting a boat
+// language selectors: the start screen's reloads back to it, the in-game one goes on sailing
+for (const s of document.querySelectorAll('.lang')) {
+  s.value = document.documentElement.lang;
+  s.addEventListener('change', () => { try { localStorage.setItem('lang', s.value); } catch {}
+    if (s.id) return setBoat(yacht.id);
+    const n = document.getElementById('startName').value.trim(); if (n) try { localStorage.setItem('mp.name', n); } catch {}
+    location.reload(); });
+  if (s.id) s.addEventListener('keydown', e => { e.preventDefault(); s.blur(); });
+}
 // ---- multiplayer (single-player still works when /ws is unreachable) ----
 let myName = ''; try { myName = localStorage.getItem('mp.name') || ''; } catch {}
 if (!myName) { myName = 'Sailor-' + (1000 + Math.floor(Math.random() * 9000)); try { localStorage.setItem('mp.name', myName); } catch {} }
@@ -138,12 +148,12 @@ const onRace = r => {
     finishers: raceSnap ? raceSnap.e.filter(e => e.f).sort((a, b) => a.f - b.f).map(e => ({ n: e.n, ms: e.f, me: e.i === net.id })) : [] });
 };
 net.on('welcome', m => onRace(m.race));
-net.on('race', m => { if (m.op === 'deny') race.note(m.reason, true); else onRace(m.race); });
+net.on('race', m => { if (m.op === 'deny') race.note(tr(m.reason), true); else onRace(m.race); });
 net.on('status', c => { if (!c) onRace(null); });   // lost the server: the race becomes local/idle
 function callRace() {
   if (!net.connected) return race.setup();
-  if (raceSnap && raceSnap.state !== 'finished') return race.note('Race in progress - join at the start', true);
-  const pr = race.plan(); if (!pr) return race.note('No deep water for a course here - sail away from the islands, press B', true);
+  if (raceSnap && raceSnap.state !== 'finished') return race.note(tr('Race in progress - join at the start'), true);
+  const pr = race.plan(); if (!pr) return race.note(tr('No deep water for a course here - sail away from the islands, press B'), true);
   net.sendRace({ op: 'call', course: pr });
 }
 const howto = createHowTo(), board = createLeaderboard($('rBoard'));
@@ -170,12 +180,12 @@ function raceMarks() { // minimap marker list from the live course (positions fo
   const nt = race.nextType, line = nt === 'start' || nt === 'finish';
   const P = (f, o) => f?.obj?.position ?? o;
   return [
-    { ...xz(P(c.fWind, c.wind)), label: 'W', kind: 'mark', next: nt === 'mark' },
+    { ...xz(P(c.fWind, c.wind)), label: tr('W|mark'), kind: 'mark', next: nt === 'mark' },
     { ...xz(P(c.fOff, c.off)), label: '', kind: 'mark', next: false },
-    { ...xz(P(c.fG1, c.g1)), label: 'G', kind: 'gate', next: nt === 'gate' },
-    { ...xz(P(c.fG2, c.g2)), label: 'G', kind: 'gate', next: nt === 'gate' },
-    { ...xz(P(c.fPin, c.pin)), label: 'Pin', kind: 'pin', next: line },
-    { ...xz(P(c.fCom, c.com)), label: 'RC', kind: 'committee', next: false },
+    { ...xz(P(c.fG1, c.g1)), label: tr('G|mark'), kind: 'gate', next: nt === 'gate' },
+    { ...xz(P(c.fG2, c.g2)), label: tr('G|mark'), kind: 'gate', next: nt === 'gate' },
+    { ...xz(P(c.fPin, c.pin)), label: tr('Pin'), kind: 'pin', next: line },
+    { ...xz(P(c.fCom, c.com)), label: tr('RC'), kind: 'committee', next: false },
   ];
 }
 const xz = p => ({ x: p.x, z: p.z });
@@ -245,9 +255,9 @@ function setMute(k, m) {
   mute[k] = !!m; try { localStorage.setItem('snd.mute', JSON.stringify(mute)); } catch {}
   if (k === 'wind') windSound.setMuted(mute.wind); else if (k === 'water') { waterSound.setMuted(mute.water); dolphins.setMuted(mute.water); }
   else if (mute.yacht) { horn.set(false); if (au) au.master.gain.setTargetAtTime(0, au.ctx.currentTime, 0.05); }
-  if (sndBtn[k]) { sndBtn[k].classList.toggle('muted', mute[k]); sndBtn[k].title = (mute[k] ? 'Unmute ' : 'Mute ') + sndBtn[k].dataset.name; }
+  if (sndBtn[k]) { sndBtn[k].classList.toggle('muted', mute[k]); sndBtn[k].title = tr(mute[k] ? 'Unmute {0}' : 'Mute {0}', sndBtn[k].dataset.name); }
 }
-for (const [k, name, label] of [['wind', 'wind sound', 'Wind'], ['water', 'water sound', 'Water'], ['yacht', 'yacht sounds (engine, horn)', 'Boat']]) {
+for (const [k, name, label] of [['wind', tr('wind sound'), tr('Wind')], ['water', tr('water sound'), tr('Water')], ['yacht', tr('yacht sounds (engine, horn)'), tr('Boat')]]) {
   const b = sndBtn[k] = document.createElement('button'); b.className = 'sndBtn'; b.dataset.name = name;
   b.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${k === 'yacht' ? 'horn' : k}"/></svg>${label}`;
   b.addEventListener('click', () => { windSound.start(); waterSound.start(); setMute(k, !mute[k]); b.blur(); });
@@ -346,10 +356,10 @@ function updateHud(t) { // speed, heading, wind, heel, rudder, sails, engine liv
   const T = yacht.telemetry;
   const bf = BFT_KN.filter(k => k <= (T.tws ?? wind.speed) * KN).length;
   const slide = Math.abs(T.leeway), over = Math.abs(T.heel) > 0.56 || (slide > 0.5 && slide < 2.2 && T.speed > 0.8 && T.aws > 8 && T.mainReef < 3);   // laid over, or stalled and sliding sideways
-  setText(el.sea, `Bft ${bf} ${BFT_NAME[bf]}`);
-  const warn = yacht.aground ? 'AGROUND' : over ? 'EASE (S) / REEF (1)' : '';
+  setText(el.sea, `Bft ${bf} ${tr(BFT_NAME[bf])}`);
+  const warn = yacht.aground ? tr('AGROUND') : over ? tr('EASE (S) / REEF (1)') : '';
   if (el.warn.textContent !== warn) { el.warn.innerHTML = warn && `<svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg>${warn}`; el.warn.classList.toggle('bad', !!yacht.aground); }
-  setText(el.online, net.connected ? '\u25CF ' + (net.peers.size + 1) + ' online' : 'offline');
+  setText(el.online, net.connected ? tr('● {0} online', net.peers.size + 1) : tr('offline'));
   $('race').classList.toggle('idle', race.state === 'setup');   // no race on: only the headline, the start line and the buttons
   const sheet = (controls.sheet * 100).toFixed(0) + '%';
   if (el.sheetv.textContent !== sheet) { el.sheetv.textContent = sheet; el.sheetbar.style.cssText = `left:0;width:${sheet}`; }
@@ -540,12 +550,12 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
   };
   const el = $('start'), list = el.querySelector('.boats'), nameIn = $('startName'), note = $('startNote');
   let pick = yacht.id;
-  list.innerHTML = BOATS.map(b => `<button class="boat" role="radio" data-id="${b.id}">${svg(b)}<b>${b.name}</b><div class="spec">${b.spec}</div><div class="desc">${b.desc}</div></button>`).join('');
+  list.innerHTML = BOATS.map(b => `<button class="boat" role="radio" data-id="${b.id}">${svg(b)}<b>${tr(b.name)}</b><div class="spec">${tr(b.spec)}</div><div class="desc">${tr(b.desc)}</div></button>`).join('');
   const cards = [...list.children];
   const select = (id) => {
     pick = id;
     for (const c of cards) { const on = c.dataset.id === id; c.setAttribute('aria-checked', on); c.tabIndex = on ? 0 : -1; }
-    note.textContent = id === yacht.id ? '' : 'The game reloads to switch yachts.';
+    note.textContent = id === yacht.id ? '' : tr('The game reloads to switch yachts.');
   };
   cards.forEach((c, i) => {
     c.onclick = () => select(c.dataset.id);
@@ -569,7 +579,7 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
   for (const t of ['keydown', 'keyup']) addEventListener(t, (e) => {
     if (!open) return;
     e.stopImmediatePropagation();
-    if (t === 'keydown' && e.key === 'Enter' && !e.target.closest?.('.boat')) { e.preventDefault(); go(); }
+    if (t === 'keydown' && e.key === 'Enter' && !e.target.closest?.('.boat, a, select')) { e.preventDefault(); go(); }
   }, true);
   // 3D miniatures of the real boat models (remote.js builds them), rendered once in a throwaway renderer, replacing the SVG sketches
   function renderMinis() {
