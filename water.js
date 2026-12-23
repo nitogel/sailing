@@ -470,6 +470,7 @@ void main() {
     vec2 ruv = c2.xy / max(c2.w, 1e-4);
     float farA = sqrt(uFarRough * smoothstep(60.0, 700.0, dist)) * tr / (tr + dist) * (1.0 - mirror);   // slopes too small to resolve out there
     vec4 pr = texture(uReflMap, vec2(clamp(ruv.x, 0.002, 0.998), ruv.y), min(6.0, ${REFL_FAR_BLUR.toFixed(1)} * farA));
+    if (!(pr.r + pr.g + pr.b + pr.a < 1.0e6)) pr = vec4(0.0);   // a NaN / inf pixel spreads through the mips: the sky's reflection instead of a white flash (post.js does the same)
     // off the sides of the mirror the edge column is stretched outwards: falling back to the sky there left vertical bands
     float pe = step(0.0, min(c1.w, c2.w)) * smoothstep(0.0, 0.05, min(ruv.y, 1.0 - ruv.y));
     refl = min(pr.rgb, vec3(${PLANAR_CLAMP.toFixed(1)})) * pe + refl * (1.0 - pr.a * pe);

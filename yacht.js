@@ -440,6 +440,7 @@ float sFold(vec2 q, float R, float n, float k) {   // soft ridges radiating from
   return sin(a * n + 1.7 * sin(r * 0.9 / k + a * 3.0)) * min(r, R) * smoothstep(0.08 * k, 0.5 * k, r) * exp(-r / R);
 }
 float sCrease(float x, float h, float L) {
+  x = max(x, 0.0); L = max(L, 0.01);   // seen edge-on, pixels next to the cloth read far outside it: exp(-x) overflowed there, 0 * inf = NaN, and one such pixel in the mirror flashed the whole sea white
   float H = uSail.x, k = uSail.w, y = h - uCr.w, hard = uCr.x, soft = uCr.y, slack = uCr.z, taut = 1.0 - uFl.x;
   float fine = 1.0 - smoothstep(0.04, 0.12, (fwidth(x) + fwidth(h)) / k);   // fade what the pixels can't hold
   // fans from clew, tack and head; a harder sheet draws them further into the sail
