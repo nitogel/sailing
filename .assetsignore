@@ -31,3 +31,6 @@ promo
 i18n.test.mjs
 lee.test.mjs
 pace.test.mjs
+movie.test.mjs
+resume.test.mjs
+course.test.mjs

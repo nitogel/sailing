@@ -24,7 +24,7 @@ export function calmAt(x, z) {
 }
 export const inMarinaZone = (x, z) => x > 330 && x < 620 && z > -545 && z < -270;
 const BREAK = [[346, -509, 354, -346], [346, -509, 446, -501], [346, -354, 397, -346]];   // breakwater boxes [x0,z0,x1,z1]: west mole, north mole, south hook
-const DEPTH = -7;                                                                         // dredged depth (Endeavour draws 4.5 m)
+const DEPTH = -8;                                                                         // dredged depth (Comanche draws 6.5 m)
 const rmask = (x, z, x0, z0, x1, z1, f) => { const d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); return d >= f ? 0 : 1 - ss(0, f, d); };
 export function marinaGround(x, z, h) {
   if (!inMarinaZone(x, z)) return h;
@@ -63,7 +63,7 @@ const BERTHS = [
     cleats: [[369.7, -459], [374.7, -459], [369.7, -454], [374.7, -454]] },
   { id: 'Q1', name: 'Fuel / visitor quay (alongside)', type: 'quay', cx: 437.9, cz: -384, ax: 0, az: -1, tA: 3.5, tC: 1.7, hx: 2.1, hz: 7, boats: ['sloop', 'hanse460'], alignTol: 20,
     cleats: [[441, -390], [441, -384], [441, -378]] },
-  { id: 'Q2', name: 'Superyacht quay (alongside)', type: 'quay', cx: 436.75, cz: -421, ax: 0, az: -1, tA: 5, tC: 2.2, hx: 3.25, hz: 25, boats: ['sloop', 'hanse460', 'endeavour'], alignTol: 20,
+  { id: 'Q2', name: 'Superyacht quay (alongside)', type: 'quay', cx: 436.75, cz: -421, ax: 0, az: -1, tA: 5, tC: 2.2, hx: 3.25, hz: 25, boats: ['sloop', 'hanse460', 'comanche', 'endeavour'], alignTol: 20,
     cleats: [-444, -436, -428, -420, -412, -404, -398].map(z => [441, z]) },
 ];
 

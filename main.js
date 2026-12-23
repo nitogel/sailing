@@ -40,6 +40,7 @@ import { createCameraRig } from './camera.js';
 import { createRigSound } from './rigsound.js';
 import { tr } from './i18n.js';
 import { createPace } from './pace.js';
+import { resume } from './resume.js';
 const horn = createHorn();
 
 const KN = 1.943844, D2R = Math.PI / 180;
@@ -86,8 +87,9 @@ scene.add(hemi);
 // ---- world ----
 const ocean = createOcean(scene, renderer);
 if (ocean.mesh.material.uniforms?.sunDir) ocean.mesh.material.uniforms.sunDir.value.copy(sun);
-const wind = new Wind({ speed: 7, dir: Math.PI * 0.25 });
-let baseSpeed = 7, baseDir = Math.PI * 0.25;
+let last = resume((() => { try { return localStorage.getItem('boat.last'); } catch { return null; } })());   // where the boat was when the page closed (saveBoat)
+let baseSpeed = last.wind?.speed ?? 7, baseDir = last.wind?.dir ?? Math.PI * 0.25;
+const wind = new Wind({ speed: baseSpeed, dir: baseDir });
 ocean.mesh.material.uniforms.skyHorizon?.value.copy(scene.fog.color);
 const clouds = createClouds(scene, sun);
 ocean.onMirrorCamera = (cam, rt) => clouds.prepare(renderer, cam, 'refl', rt); // half-res clouds for the water reflection
@@ -101,8 +103,11 @@ const nav = createNavLights({ id: yacht.id, bowZ: HULL.bowZ, sternZ: HULL.sternZ
 // multiplayer: spawn at a random open-water spot near the start so players don't stack on top of each other
 // AIS targets for the chart: other players with speed; 'lost' when no report for 3 s
 const aisTargets = () => { const now = performance.now() / 1000; return remotes.list().map(q => { const p = net.peers.get(q.id); return { ...q, sog: p?.s?.v || 0, lost: !p || now - (p.ts || 0) > 3 }; }); };
-const spawn = () => { for (let i = 0; i < 20; i++) { const x = (Math.random() - 0.5) * 300, z = (Math.random() - 0.5) * 200; if (groundHeight(x, z) < -6) return { x, z }; } return {}; };
-yacht.reset(spawn());
+const spawn = () => { for (let i = 0; i < 20; i++) { const x = (Math.random() - 0.5) * 300, z = (Math.random() - 0.5) * 200; if (groundHeight(x, z) < -Math.max(6, yacht.dims.draft + 1.5)) return { x, z }; } return {}; };
+// back to where she was, unless another yacht was picked since and doesn't fit there: too deep for the spot, or a berth that isn't hers
+if (last.at && (groundHeight(last.at.x, last.at.z) > -(last.boat === yacht.id ? 0.6 : 1.1) * yacht.dims.draft || (last.boat !== yacht.id && inMarinaZone(last.at.x, last.at.z)))) last.at = null;
+if (!last.at) last = resume(null);
+yacht.reset(last.at || spawn());
 const LOA = yacht.dims.loa, BK = LOA / 10;          // boat-size scale vs the 10 m sloop (camera, streak heights)
 ocean.setBoat(yacht.dims.wake);
 { const b = new THREE.Box3(); yacht.group.updateMatrixWorld(true);   // only what reaches down to the waterline goes into the water's depth pass
@@ -130,7 +135,7 @@ const net = createNet({ name: myName, boat: yacht.id });
 const remotes = createRemotes(scene, ocean, net); // builds hidden template boats now so the warm-up below compiles their shaders
 let wndDirty = false, wndT = 0, stT = 0;
 const applyWind = m => { if (m && Number.isFinite(m.dir) && Number.isFinite(m.speed)) { baseDir = m.dir; baseSpeed = clamp(m.speed, 0, 33); } }; // no echo: sendWind only from the keys
-net.on('wind', applyWind); net.on('welcome', m => applyWind(m.wind));
+net.on('wind', applyWind); net.on('welcome', m => { if (m.wind) applyWind(m.wind); else wndDirty = true; });   // a server that has no wind yet takes ours
 const r3 = (v, k = 1000) => Math.round((v || 0) * k) / k;
 function sendState() {
   const T = yacht.telemetry, p = yacht.group.position, S = yacht.sails;
@@ -142,10 +147,12 @@ const $ = id => document.getElementById(id);
 const noMarina = (x, z) => inMarinaZone(x, z) ? 5 : groundHeight(x, z);   // race courses + dolphins treat the marina area as land
 const race = createRace({ scene, ocean, islands: Object.assign({}, islands, { groundHeight: noMarina }), yacht, wind });
 // ---- shared race: server owns the lifecycle; clients rebuild the course from params and report progress ----
-let raceSnap = null;                                  // last server snapshot (null = idle / offline)
+let raceSnap = null;                                  // last server snapshot (null = idle / offline / we left it)
+let srvRace = null, left = 0;                         // the snapshot as it came; id of the race this boat has left by a reset
 race.clockNow = () => net.clock.now();
 race.onEvent = ev => net.sendRace(ev);
 const onRace = r => {
+  srvRace = r; if (r && r.id === left) r = null;
   raceSnap = r && r.state !== 'idle' ? r : null; race.apply(raceSnap);
   const c = raceSnap?.course; Object.assign(_vhfRace, { by: raceSnap?.by || '', bearing: c ? Math.round(((Math.atan2(-Math.sin(c.d + c.rot * D2R), -Math.cos(c.d + c.rot * D2R)) * 180 / Math.PI) % 360 + 360) % 360) : -1,
     finishers: raceSnap ? raceSnap.e.filter(e => e.f).sort((a, b) => a.f - b.f).map(e => ({ n: e.n, ms: e.f, me: e.i === net.id })) : [] });
@@ -153,14 +160,20 @@ const onRace = r => {
 net.on('welcome', m => onRace(m.race));
 net.on('race', m => { if (m.op === 'deny') race.note(tr(m.reason), true); else onRace(m.race); });
 net.on('status', c => { if (!c) onRace(null); });   // lost the server: the race becomes local/idle
+function leaveRace() {   // no race for this boat: the server drops her from the shared one, the others sail on; a new course is laid here
+  if (raceSnap) { left = raceSnap.id; net.sendRace({ op: 'leave' }); onRace(srvRace); }
+  race.setup(false);
+}
 function callRace() {
   if (!net.connected) return race.setup();
+  if (srvRace?.id === left && srvRace.state !== 'finished') { left = 0; onRace(srvRace); }   // it is still on: back in, from the start line
   if (raceSnap && raceSnap.state !== 'finished') return race.note(tr('Race in progress - join at the start'), true);
   const pr = race.plan(); if (!pr) return race.note(tr('No deep water for a course here - sail away from the islands, press B'), true);
   net.sendRace({ op: 'call', course: pr });
 }
 const howto = createHowTo(), board = createLeaderboard($('rBoard'));
 $('rCall').onclick = e => { callRace(); e.currentTarget.blur(); }; $('rHow').onclick = e => { howto.open(); e.currentTarget.blur(); };
+$('rReset').onclick = e => { pressKey('KeyR'); e.currentTarget.blur(); };   // a key press: the marina casts off on it too
 const tour = createTour({ race: howto.open, keys: () => toggleHelp(false), telltale() {   // the first ribbon in view, as a point on the screen
   const a = yacht._ttMesh.geometry.attributes.position, n = a.count / yacht._tt.length, v = new THREE.Vector3();
   for (let i = n >> 1; i < a.count; i += n) {
@@ -175,7 +188,7 @@ const chartItems = { buildings: islands.houses, solid: [] };   // the marina add
 const minimap = createMinimap(groundHeight, islands.places, chartItems), compass = createCompass(), instruments = createInstruments(), radio = createRadio(), vhf = createVHF(); // vhf after radio: it docks under #radio
 const voice = createVoice({ net, camera, getPeerPos: id => remotes.pos(id), vhf }); // shout (3D, open mic) + VHF ch16 PTT
 const _vhfPlaces = islands.places.filter(p => p.kind !== 'sea').map(p => p.name), _vhfRace = { state: '', timeText: '', legText: '', nextType: '', ocs: false };
-const _vhf = { windDirFrom: 0, windSpeed: 0, bft: 0, bftName: '', heading: 0, speed: 0, vesselName: { endeavour: 'Endeavour', hanse460: 'Hanse 460' }[yacht.id] || 'Sloop', aground: false, race: _vhfRace, places: _vhfPlaces };
+const _vhf = { windDirFrom: 0, windSpeed: 0, bft: 0, bftName: '', heading: 0, speed: 0, vesselName: { endeavour: 'Endeavour', hanse460: 'Hanse 460', comanche: 'Comanche' }[yacht.id] || 'Sloop', aground: false, race: _vhfRace, places: _vhfPlaces };
 const lighthouse = createLighthouse(scene, groundHeight);
 const lhMark = { x: lighthouse.position.x, z: lighthouse.position.z, label: 'Fl(2)10s', kind: 'lighthouse', next: false };
 function raceMarks() { // minimap marker list from the live course (positions follow the floating buoys)
@@ -203,7 +216,7 @@ function nextMark() { // reused object: next leg's target (gate = midpoint of bu
 
 // ---- input ----
 const keys = new Set();
-let stowed = null; // settings saved by the '0' stow-all toggle
+let stowed = last.trim.mainReef === 3 && last.trim.jibFurl === 1 ? { main: 0, jib: 0 } : null; // settings saved by the '0' stow-all toggle
 const windSound = createWindSound(); // own AudioContext: engine-off suspend must not mute the wind
 const rigSound = createRigSound();  // creaks, halyards, winches; shares the wind's context, muted with the yacht sounds
 const waterSound = createWaterSound(), bowWave = createBowWave(scene, yacht, ocean);
@@ -214,12 +227,10 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') { const m = !windSound.muted; setMute('wind', m); setMute('water', m); }
   if (e.code === 'KeyH' && !e.repeat) horn.set(!mute.yacht);
   keys.add(e.code);
-  if (e.code === 'KeyR') {
-    yacht.reset(spawn()); controls.spinnaker = false;
-  }
   if (!e.repeat) {
+    if (e.code === 'KeyR') freshStart();
     if (e.code === 'KeyB') callRace();
-    if (e.code === 'KeyY') setBoat({ sloop: 'hanse460', hanse460: 'endeavour' }[yacht.id] || 'sloop');
+    if (e.code === 'KeyY') setBoat({ sloop: 'hanse460', hanse460: 'comanche', comanche: 'endeavour' }[yacht.id] || 'sloop');
     if (e.code === 'KeyN') minimap.toggle();
     if (e.code === 'Digit7' || e.code === 'Numpad7') dn.cycleMode();   // time of day: auto / day / night
     if (e.code === 'KeyF') minimap.toggleSize();
@@ -243,12 +254,27 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyH') horn.set(false); });
 addEventListener('blur', () => keys.clear());
 const down = (...c) => c.some(k => keys.has(k));
-const controls = { rudder: 0, sheet: 0.5, mainReef: 0, jibFurl: 0, jibCar: 0, vang: 0.5, spinnaker: false, engineOn: false, throttle: 0 };
+const START = { rudder: 0, sheet: 0.5, mainReef: 0, jibFurl: 0, jibCar: 0, vang: 0.5, spinnaker: false, engineOn: false, throttle: 0 };
+const controls = { ...START, ...last.trim };
+yacht.reefM = controls.mainReef; yacht.jibF = controls.jibFurl;   // the sails as they were, not being lowered again
+function freshStart() {   // R or the RESET button: open water, everything as at the first start, no race. The wind stays as the players set it
+  if (controls.engineOn) engineSound(false);
+  Object.assign(controls, START); stowed = null; yacht.reset(spawn()); leaveRace();
+}
 // on-screen helm: sail buttons (left of the instruments) and engine lever (right); buttons reuse the keyboard actions
 const pressKey = code => { dispatchEvent(new KeyboardEvent('keydown', { code })); dispatchEvent(new KeyboardEvent('keyup', { code })); };
 const throttleUI = createThrottle(controls, () => pressKey('KeyI')), sailUI = createSailPanel(controls, pressKey);
 let navOn = (() => { try { return localStorage.getItem('nav.on') !== '0'; } catch { return true; } })();   // nav lights switch, remembered
 const auxUI = createAuxPanel(() => navOn, v => { navOn = v; try { localStorage.setItem('nav.on', v ? '1' : '0'); } catch {} }, on => horn.set(on && !mute.yacht));
+
+// ---- WIND panel: the same shared wind as Q E Z X, for a mouse or a finger. Direction = where it blows from; the arrow points where it goes, north up ----
+{ const dirty = e => { wndDirty = true; if (e.type === 'change') e.target.blur(); };   // blur: the arrow keys go back to the helm
+  $('wSpd').oninput = e => { baseSpeed = e.target.value / KN; dirty(e); }; $('wDir').oninput = e => { baseDir = (e.target.value - 180) * D2R; dirty(e); };
+  $('wSpd').onchange = $('wDir').onchange = dirty; }
+function showWind() {   // also when the keys or another player change it
+  const kn = Math.round(baseSpeed * KN), from = (Math.round((baseDir / D2R + 180) / 5) * 5 % 360 + 360) % 360;
+  $('wSpd').value = kn; $('wDir').value = from; setText($('wSpdV'), `${kn} ${tr('kn')}`); setText($('wDirV'), `${from}°`); $('wArrow').style.transform = `rotate(${from}deg)`;
+}
 
 // ---- sound mute buttons (wind / water / yacht = engine + horn), in the SOUND panel; remembered per browser ----
 const mute = (() => { try { return { wind: false, water: false, yacht: false, ...JSON.parse(localStorage.getItem('snd.mute') || '{}') }; } catch { return { wind: false, water: false, yacht: false }; } })();
@@ -270,6 +296,15 @@ for (const [k, name, label] of [['wind', tr('wind sound'), tr('Wind')], ['water'
 const marina = createMarina({ scene, yacht, groundHeight, controls, pressKey, isMuted: () => mute.water, camera }); // before the shader warm-up
 chartItems.buildings.push(...marina.houses); chartItems.solid.push(...marina.solid);
 const anchor = createAnchor({ scene, yacht, groundHeight, controls, pressKey, leaveBerth: () => { if (marina.state.moored) marina.throwLines(); } });
+if (last.fenders) marina.setFenders(true);
+if (last.moored) { marina.throwLines(); $('marCard').style.display = 'none'; }   // the same lines again, without the score
+if (last.anchor) Object.assign(anchor.tackle, last.anchor);
+function saveBoat() {
+  const p = yacht.pos, { sheet, mainReef, jibFurl, jibCar, vang, spinnaker } = controls, { L, x, z, down, set } = anchor.tackle;
+  try { localStorage.setItem('boat.last', JSON.stringify({ boat: yacht.id, at: { x: p.x, z: p.z, heading: yacht.heading, speed: yacht.telemetry.speed }, trim: { sheet, mainReef, jibFurl, jibCar, vang, spinnaker },
+    wind: { dir: baseDir, speed: baseSpeed }, moored: !!marina.state.moored, fenders: marina.state.fenders, anchor: L ? { L, x, z, down, set } : null })); } catch {}
+}
+addEventListener('pagehide', saveBoat); setInterval(saveBoat, 2000);   // the interval: a phone may drop the page without a word
 const harbour = createHarbour({ scene, ocean, camera, yacht, marina, wind, groundHeight, now: () => rig.now() });   // moored boats, people, gulls, flags, small craft
 
 // ---- engine sound (WebAudio): firing-rate saw + sub + filtered noise; created on the first ignition key press ----
@@ -300,7 +335,7 @@ function updateEngineSound(T) {
   au.master.gain.setTargetAtTime(mute.yacht || rig.frozen ? 0 : T.engineRunning ? 0.025 + 0.035 * Math.max(0, (rpm - 800) / 2200) : 0.02, now, 0.08);   // hushed (~-9 dB)
 }
 
-// ---- camera: views, handheld motion, photo mode (camera.js) ----
+// ---- camera: views, handheld motion, movie and photo mode (camera.js) ----
 const rig = createCameraRig({ camera, renderer, scene, yacht, ocean, groundHeight, net, race,
   getDn: () => dn, getPost: () => post, getRain: () => weather.now.rain });
 
@@ -359,6 +394,7 @@ function updateHud(t) { // speed, heading, wind, heel, rudder, sails, engine liv
   const T = yacht.telemetry;
   const bf = BFT_KN.filter(k => k <= (T.tws ?? wind.speed) * KN).length;
   const slide = Math.abs(T.leeway), over = Math.abs(T.heel) > 0.56 || (slide > 0.5 && slide < 2.2 && T.speed > 0.8 && T.aws > 8 && T.mainReef < 3);   // laid over, or stalled and sliding sideways
+  if (!$('windp').classList.contains('shut')) showWind();
   setText(el.sea, `Bft ${bf} ${tr(BFT_NAME[bf])}`);
   const warn = T.capsized ? tr('CAPSIZED') : yacht.aground ? tr('AGROUND') : Math.abs(T.heel) > 0.35 && T.sheet < 0.7 && T.rudder * Math.sign(T.twa) < -0.3 ? tr('LET THE SHEET OUT (S) TO TURN AWAY')   // the main holds her bow up: with the sheets out even Endeavour turns
     : over ? tr('EASE (S) / REEF (1)') : '';
@@ -424,7 +460,7 @@ function frame(now) {
   for (const q of remotes.list()) {
     const s = net.peers.get(q.id)?.s; if (!s || (s.mh ?? 1) < 0.1 && (s.jF ?? 0) > 0.9 && (s.sF ?? 0) < 0.1) continue;
     const ax = Math.sin(wind.dir) * wind.speed - Math.sin(q.heading) * (s.v || 0), az = -Math.cos(wind.dir) * wind.speed + Math.cos(q.heading) * (s.v || 0), a = Math.hypot(ax, az) || 1;
-    wind.boats.push({ x: q.x, z: q.z, ux: ax / a, uz: az / a, h: { hanse460: 22, endeavour: 51 }[q.boat] ?? 14 });
+    wind.boats.push({ x: q.x, z: q.z, ux: ax / a, uz: az / a, h: { hanse460: 22, comanche: 47, endeavour: 51 }[q.boat] ?? 14 });
   }
   weather.update(dt, camera, rig.now(), dn.dark);
   dn.update(real, yacht.group.position, camera); renderer.toneMappingExposure *= rig.exposure;   // sun/moon/sky/fog/env before anything reads them
@@ -444,7 +480,7 @@ function frame(now) {
   rig.update(real, t, bw);
   yacht.setViewer(camera);
   crew.update(dt, t, controls, camera, rig.helm); yacht.bimini.visible = !rig.helm;   // it would hide the sea from the helm
-  race.update(dt, t, camera);
+  race.update(dt, t, camera, dn.dark, crew.storm);
   if ((boardT -= dt) <= 0) { boardT = 0.25; const p = yacht.group.position;
     board.update(raceSnap, net.id, e => { if (e.i === net.id) return race.distTo(e.l, p.x, p.z); const s = net.peers.get(e.i)?.s; return s ? race.distTo(e.l, s.x, s.z) : Infinity; }, race.legCount); }
   lighthouse.update(t, camera);
@@ -462,12 +498,12 @@ function frame(now) {
       cogVel: _cog, aws: T.aws, awa: T.awa, tws: T.tws, twd: (T.heading || 0) + T.twa,
       windDir: wind.dir + Math.PI, windSpeed: wind.speed,
       nextMark: _nm, optTwaUp: 43 * Math.PI / 180, optTwaDown: 145 * Math.PI / 180,
-      T, depth: -groundHeight(p.x, p.z),
+      T, depth: -groundHeight(p.x, p.z), draft: yacht.dims.draft,
       race: { state: race.state, timeText: el.rTime.textContent, legText: el.rLeg.textContent },
       engine: { on: controls.engineOn, running: T.engineRunning, rpm: T.rpm, throttle: controls.throttle } });
     compass.update(dt, { heading: T.heading || 0, heel: T.heel || 0, pitch: T.pitch || 0 }); }
   clouds.update(dt, camera, wind.dir, wind.speed, clamp(0.25 + wind.speed / 33 * 0.7, 0, 0.95)); // fair-weather cumulus -> storm overcast
-  updateStreaks(dt); streaks.visible = !rig.photo;
+  updateStreaks(dt); streaks.visible = !rig.photo && !rig.movie;
   updateHud(t);
   sndHit = Math.max(sndHit, bw.slamHit);   // a slam lasts one frame: keep it until the sounds next look
   if (quiet !== rig.frozen) {   // a paused world is silent; the mute buttons' own choice comes back afterwards
@@ -542,6 +578,8 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
       hull: '#f4f6f8', L: [18, 102], mast: 58, H: 50, boom: 34, jib: 0.85 },
     { id: 'hanse460', name: 'Hanse 460', spec: '14 m · 4.8 m beam', desc: 'Modern cruiser-racer. More power and momentum, still easy to handle.',
       hull: '#e9edf1', L: [12, 108], mast: 60, H: 58, boom: 40, jib: 0.9 },
+    { id: 'comanche', name: 'Comanche', spec: '30.5 m · 7.8 m beam', desc: 'Record-breaking ocean racer. Swings her keel to windward and planes at over 20 knots.',
+      hull: '#c3141b', L: [8, 112], mast: 57, H: 67, boom: 48, jib: 0.97 },
     { id: 'endeavour', name: 'Endeavour J-class', spec: '39.6 m · 6.0 m beam', desc: 'Classic 1934 racer. Huge sails, long overhangs, slow to turn.',
       hull: '#1b2f4a', L: [4, 116], mast: 64, H: 68, boom: 46, jib: 0.8 },
   ];

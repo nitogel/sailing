@@ -5,7 +5,7 @@ const MAX_PER_IP = 10, MAX_PENDING = 20, HELLO_MS = 10000;   // sockets per addr
 const IDLE_MS = 180000;                                     // silent players are dropped (clients ping every 8 s, background tabs about once a minute)
 const MAX_PEERS = 40, MAX_TEXT = 2048, MAX_BIN = 4096, SHOUT_R = 500;
 const STATE_RATE = 20, BIN_RATE = 60;                       // per peer, per second (token bucket, burst = 1 s)
-const BOATS = new Set(['sloop', 'hanse460', 'endeavour']);
+const BOATS = new Set(['sloop', 'hanse460', 'comanche', 'endeavour']);
 // whitelisted state keys -> max abs value (position is big, angles/fractions small)
 const STATE_KEYS = { x: 1e6, z: 1e6, h: 100, hl: 10, p: 10, v: 100, mt: 10, mf: 2, ma: 10, jt: 10, jf: 2, ja: 10, st: 10, sf: 2, sa: 10, mh: 2, jF: 2, sF: 2 };
 
@@ -219,6 +219,13 @@ export class Session {
       this.race = { id: startAt, state: 'countdown', course, startAt, by: p.name, firstFin: 0, endedAt: 0, e: {} };
       this.raceSave(); this.raceBroadcast(); return;
     }
+    if (m.op === 'leave') {                                 // a reset: as if she had never been in it (a finish stays). Nobody left who could sail it: it is over
+      if (!r || r.state === 'finished' || !take(p, 'rp', 4, now)) return;
+      if (!r.e[p.id]?.f) delete r.e[p.id];
+      (r.out ||= {})[p.id] = 1; if (this.deserted()) this.race = null;
+      if (!this.raceStep(now)) { this.raceSave(); this.raceBroadcast(); }
+      return;
+    }
     if (!r || r.state !== 'racing' || !take(p, 'rp', 4, now)) return;
     const last = 2 * r.course.laps;
     let e = r.e[p.id];
@@ -229,7 +236,7 @@ export class Session {
       if (!e) { if (l > 1 && !this.dbg) return; if (l < 1 && !o) return; if (l && !this.dbg && !plausible(r.course, 0, now - r.startAt, p.s)) return; e = r.e[p.id] = { n: p.name, l: 0, o: 0, p: 0, f: 0, x: 0 }; }
       if (l > e.l && !this.dbg && (l > e.l + 1 || !plausible(r.course, l - 1, now - r.startAt, p.s))) return;   // one leg at a time, and she was there
       if (e.l === l && e.o === o && e.p === pn) return;
-      e.l = l; e.o = o; e.p = pn;
+      e.l = l; e.o = o; e.p = pn; if (r.out) delete r.out[p.id];   // back in after a reset
     } else if (m.op === 'finish') {
       if (!e || e.f || e.l < last || typeof m.ms !== 'number' || !Number.isFinite(m.ms)) return;
       const at = now - r.startAt, ms = Math.max(at - LAG_MS, Math.min(at, Math.round(m.ms)));   // server clock; the client only corrects its own network lag
@@ -239,12 +246,13 @@ export class Session {
     if (!this.raceStep(now)) { this.raceSave(); this.raceBroadcast(); }
   }
 
+  deserted() { return ![...this.peers.values()].some(q => q.ready && !this.race.out?.[q.id]); }   // everybody has gone or left the race
   drop(ws) {
     const p = this.peers.get(ws); if (!p) return;
     this.peers.delete(ws);
     if (this.race) {
       const r = this.race, e = r.e[p.id];
-      if (![...this.peers.values()].some(q => q.ready)) { this.race = null; this.raceSave(); }   // everyone left: reset
+      if (this.deserted()) { this.race = null; this.raceSave(); this.raceBroadcast(); }
       else if (e && !e.f && !e.x) { e.x = 1; this.raceStep(Date.now()); this.raceSave(); this.raceBroadcast(); }
     }
     if (p.ready) this.others(ws, JSON.stringify({ t: 'leave', id: p.id }));

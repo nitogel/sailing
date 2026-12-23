@@ -16,14 +16,14 @@ const M = new THREE.Matrix4(), M2 = new THREE.Matrix4(), Q = new THREE.Quaternio
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const compose = (m, x, y, z, rx, ry, rz, s = 1) => m.compose(P.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S.set(s, s, s));
 // one geometry out of coloured pieces
-function tint(g, hex) {
+export function tint(g, hex) {
   if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv');
   const c = lin(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g;
 }
-const box = (w, h, l, x, y, z, hex) => tint(new THREE.BoxGeometry(w, h, l).translate(x, y, z), hex);
-const rod = (a, b, r, hex, seg = 6) => {
+export const box = (w, h, l, x, y, z, hex) => tint(new THREE.BoxGeometry(w, h, l).translate(x, y, z), hex);
+export const rod = (a, b, r, hex, seg = 6) => {
   D.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const l = D.length(), g = new THREE.CylinderGeometry(r, r, l, seg);
   g.applyQuaternion(Q.setFromUnitVectors(UP, D.normalize())).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); return tint(g, hex);
 };
@@ -185,24 +185,24 @@ const THROUGH = `#include <emissivemap_fragment>
 #if NUM_DIR_LIGHTS > 0
 totalEmissiveRadiance += diffuseColor.rgb * directionalLights[0].color * 0.13 * max(-dot(normal, directionalLights[0].direction), 0.0);
 #endif`;
-function createFlags(list) {   // list: [{ w, h, row, pennant }]
+export function createFlags(list, map = flagTexture(), rows = 4, centre = new THREE.Vector3(CX + 20, 8, CZ), radius = 130) {   // list: [{ w, h, row, pennant }]; map: one flag per row, `rows` of them
   const geo = new THREE.PlaneGeometry(1, 1, 12, 4).translate(0.5, -0.5, 0), look = new Float32Array(list.length * 4);
   list.forEach((f, i) => look.set([f.row, f.pennant ? 1 : 0, i * 1.9, f.w], i * 4));
   geo.setAttribute('hLook', new THREE.InstancedBufferAttribute(look, 4));
-  const U = { uHbT: { value: 0 }, uHbFly: { value: 0 } }, mat = new THREE.MeshStandardMaterial({ map: flagTexture(), roughness: 0.8, side: THREE.DoubleSide });
+  const U = { uHbT: { value: 0 }, uHbFly: { value: 0 }, uHbRows: { value: rows }, uHbLamp: { value: 0 } }, mat = new THREE.MeshStandardMaterial({ map, roughness: 0.8, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 hLook; uniform float uHbT, uHbFly;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vec2(uv.x, (uv.y + 3.0 - hLook.x) * 0.25);')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 hLook; uniform float uHbT, uHbFly, uHbRows;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vec2(uv.x, (uv.y + uHbRows - 1.0 - hLook.x) / uHbRows);')
       .replace('#include <beginnormal_vertex>', `float fu = position.x, fk = uHbFly, fa = fu * 8.0 - uHbT * (4.0 + 7.0 * fk) + hLook.z, amp = 0.09 * (0.35 + 0.65 * fk);
 vec3 fP = vec3(fu * (0.25 + 0.75 * fk), position.y * (1.0 - hLook.y * fu * 0.9) - hLook.y * fu * 0.45, 0.0);
 fP.y -= (1.0 - fk) * fu * hLook.w * 0.8 / max(hLook.w, 1.0) + 0.04 * fu * sin(fa * 0.7);   // hangs in light air
 fP.z = amp * fu * sin(fa + position.y * 2.0) + 0.05 * fk * fu * sin(fa * 2.1 - position.y * 5.0);
 vec3 objectNormal = normalize(vec3(-amp * (sin(fa + position.y * 2.0) + fu * 8.0 * cos(fa + position.y * 2.0)), 0.0, 1.0));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = fP;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', THROUGH);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uHbLamp;').replace('#include <emissivemap_fragment>', THROUGH + '\ntotalEmissiveRadiance += diffuseColor.rgb * uHbLamp;');   // uHbLamp: floodlit
   };
-  const mesh = instanced(geo, mat, list.length, 'harbourFlags', new THREE.Vector3(CX + 20, 8, CZ), 130);
+  const mesh = instanced(geo, mat, list.length, 'flags', centre, radius);
   list.forEach((f, i) => f.i = i);
   return { mesh, U };
 }
@@ -241,7 +241,7 @@ function foamTexture(rnd) {
   for (let i = 0; i < 1500; i++) { const x = rnd() * 128, y = rnd() * 128, r = 0.7 + rnd() ** 3 * 3.5; g.fillStyle = `rgba(255,255,255,${0.15 + rnd() * 0.5})`; for (const dx of [-128, 0, 128]) for (const dy of [-128, 0, 128]) { g.beginPath(); g.arc(x + dx, y + dy, r, 0, TAU); g.fill(); } }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
-const glowTexture = () => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); };
+export const glowTexture = () => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); };
 
 // ================================================================
 export function createHarbour({ scene, ocean, camera, yacht, marina, wind, groundHeight, now }) {

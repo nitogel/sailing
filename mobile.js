@@ -17,7 +17,7 @@ $('tc').appendChild($('marToast'));
 $('dock').prepend($('micBtn'));
 
 // ---- dock: each button shows / hides its panel ----
-const HIDE = { soundp: 'shut', profile: 'shut', radio: 'shut', vhf: 'shut', marina: 'col', anchor: 'col' };
+const HIDE = { windp: 'shut', soundp: 'shut', profile: 'shut', radio: 'shut', vhf: 'shut', marina: 'col', anchor: 'col' };
 const open = load('hud.open', {}), isOpen = id => !$(id).classList.contains(HIDE[id]), show = (id, on) => $(id).classList.toggle(HIDE[id], !on);
 for (const b of $('dock').querySelectorAll('[data-panel]')) {
   const id = b.dataset.panel, p = $(id);
@@ -34,7 +34,7 @@ for (const b of $('dock').querySelectorAll('[data-panel]')) {
     if (e.detail) b.blur();   // pointer: give the keys back to the helm; keyboard: keep the focus
   });
 }
-for (const id of ['soundp', 'profile', 'radio', 'vhf']) $(id).querySelector('.mh')?.addEventListener('click', () => { open[id] = false; show(id, false); save('hud.open', open); });
+for (const id of ['windp', 'soundp', 'profile', 'radio', 'vhf']) $(id).querySelector('.mh')?.addEventListener('click', () => { open[id] = false; show(id, false); save('hud.open', open); });
 
 // radio / VHF hotkeys: peek at the set for a few seconds if it is closed
 const PEEK = { KeyK: 'radio', BracketLeft: 'radio', BracketRight: 'radio', Semicolon: 'radio', Quote: 'radio', KeyU: 'vhf', Comma: 'vhf', Period: 'vhf' }, peek = {};

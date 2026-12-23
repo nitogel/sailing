@@ -32,7 +32,11 @@ World axes: Y up. Compass heading 0 = north = -Z, increasing clockwise (east = +
 | `harbour.js`, `harbourpaths.js` | `createHarbour({...})`: moored boats, walkers, gulls, small boats, all from shared time; paths and `giveWay()` (local) run in node |
 | `crew.js`, `crewbody.js`, `crewpose.js` | `createCrew(yacht, {...})`: one skinned mesh for everybody aboard; `crewStatic(spec)` for other players' boats; two-bone IK and steps run in node |
 | `camera.js` | `createCameraRig({...})`: views, handheld motion, lens drops, photo mode. `rig.frozen` pauses the world (offline only) |
+| `resume.js` | reads what the browser remembers of the boat (`boat.last`, written by `saveBoat` in main.js): place, trim, lines, anchor, wind. Pure, `resume.test.mjs` |
+| `movie.js` | movie mode: the list of shots, when it starts (`IDLE` seconds without input) and cuts. Pure, `movie.test.mjs` |
 | `rigsound.js` | `createRigSound()`: rigging and hull noises, synthesised as they happen |
+| `course.js` | pure: `layoutCourse(...)` (also run by the server), `signals(state, cd, ocs, last)` = flags on the committee boat, `segSeg(...)` = distance between two hulls. `course.test.mjs` |
+| `committee.js` | `createCommittee({mobile})` → `{group, beam, bow, stern, board(), update()}`: the committee boat. Her origin is the signal mast, where the start line ends. `race.js` moves her and makes her solid |
 | `wind.js` | `class Wind` |
 | `lee.js` | `createLee(height?)`, `sailShadow(boats, x, z)`: what land and other sails do to wind and waves (pure, `lee.test.mjs`) |
 | `yacht.js` | `class Yacht` |
@@ -86,6 +90,8 @@ Physics (rigid body, semi-implicit Euler, substep to dt<=1/120):
 - **Buoyancy**: ~24 hull sample points (two rows along length, plus keel bulb ballast low). Each point: submerged depth d = ocean.getHeight(x,z,t) - y; force = rho*g*V_i*clamp(d/h,0,1) up, applied at point → natural heave/pitch/roll on waves. Plus damping relative to `ocean.getVelocity`.
 - **Waves push sideways too**: the slope of the water, averaged over the hull, accelerates the boat as it does the water (`-g * slope`), and keel and rudder see the hull-averaged orbital velocity. Without the first the helm goes dead in a gale.
 - **Waves cost speed**: added resistance from towing-tank measurements on yacht hulls, summed over a Pierson-Moskowitz sea; nothing from seas astern.
+- **Planing** (Comanche, `C.plane`): above hull speed the wave drag stops climbing with the 7th power and grows only in step with speed.
+- **Canting keel** (Comanche, `C.cant`, `_ballast`): with heel the bulb swings up to 35 deg to windward at 2.8 deg/s and takes the water ballast and crew along; it swings back when she tacks.
 - **Wind grows with height** (`(y / 10 m)^0.11`): each sail gets the wind at its own centre of effort, the set wind is the one at 10 m.
 - **Shelter** (`lee.js`): behind land the wind is weaker and the waves are lower, because they grow with the open water upwind. A 40 m grid over the map, solved in one sweep when the wind changes; `Wind.sample`, `calmAt` and the ocean shaders all read it.
 - **Wind shadows of sails**: other players' boats take the wind downwind of their apparent wind; running, the main takes half of the jib's wind.

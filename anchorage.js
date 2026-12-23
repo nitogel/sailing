@@ -22,6 +22,7 @@ export const bottomAt = (x, z) => Math.hypot(x - BAY.x, z - BAY.z) < BAY.R + 60 
 export const TACKLE = {
   sloop: { w: 12, hold: 6000, max: 60 },            // 8 mm chain, 15 kg anchor
   hanse460: { w: 20, hold: 12000, max: 80 },        // 10 mm, 25 kg
+  comanche: { w: 45, hold: 40000, max: 120 },       // 14 mm, 100 kg: a racer carries the least the rules allow
   endeavour: { w: 110, hold: 90000, max: 150 },     // 24 mm, 300 kg
 };
 const SNUB = 2.2, SET_LEN = 10;                     // snubber stiffness per kg of boat (N/m); metres of dragging that bury the anchor completely

@@ -1,6 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>measuring...</title>
 <!-- Measures the real yacht.js and prints the tables kept in .claude/rules/physics.md, plus checks: helm in a gale, no gybing back and forth dead downwind, waves cost speed, coming up again after a knockdown and a capsize.
-     Serve the project root and open /tools/physics.html?boat=sloop | hanse460 | endeavour. The title says "done" (or "FAIL") at the end. -->
+     Serve the project root and open /tools/physics.html?boat=sloop | hanse460 | comanche | endeavour. The title says "done" (or "FAIL") at the end. -->
 <pre id="o"></pre>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 <script type="module">
@@ -9,7 +9,7 @@ import { Yacht, _C as C, BOAT } from '../yacht.js';
 import { Wind } from '../wind.js';
 import { createOcean } from '../water.js';
 
-const KN = 1.943844, D = Math.PI / 180, DT = 0.1, slow = { sloop: 1, hanse460: 1.5, endeavour: 3 }[BOAT];   // slow: how much longer the bigger boats take to settle
+const KN = 1.943844, D = Math.PI / 180, DT = 0.1, slow = { sloop: 1, hanse460: 1.5, comanche: 2.5, endeavour: 3 }[BOAT];   // slow: how much longer the bigger boats take to settle
 const say = (s) => { document.getElementById('o').textContent += s + '\n'; }, rest = () => new Promise((r) => setTimeout(r)), f1 = (x) => x.toFixed(1), W = C.mass * C.g;
 const still = new THREE.Vector3(), flat = { getHeight: () => 0, getVelocity: () => still }, scene = new THREE.Scene(), sea = createOcean(scene, null);
 const y = new Yacht(scene, flat), T = y.telemetry, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -92,6 +92,7 @@ check(`wave check: the 38 kn sea costs ${f1(loss.at(-1))} kn upwind`, loss.at(-1
 { rough(38, 1); const c = { mainReef: 2, jibFurl: 0.4, sheet: 0.3 }; let off = 0, away = 0;
   start({ z: 6000, heading: -50 * D, speed: 3 * Math.sqrt(slow) }, c);
   for (let i = 0; i < 600 * slow; i++) { tick(c, helm(50)); if (i > 100 && Math.abs(wrap(T.twa - 50 * D)) > 20 * D) off++; }
+  if (BOAT === 'comanche') c.sheet = 0.7;   // with the sheets left in she reaches 20 kn, broaches at about 90 deg and comes back up: the crew has to ease
   while (Math.abs(T.twa) < 100 * D && away < 60) { tick(c, -1); away += DT; }
   check(`gale check: off course by over 20 deg for ${f1(off * DT)} s of ${60 * slow}, bears away to 100 deg in ${f1(away)} s`, off < 30 * slow && away < 10 * slow); }
 // laid flat she comes up by herself, upside down only when the sea has rolled her back

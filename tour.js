@@ -53,9 +53,9 @@ const items = (m, telltale) => [   // in the order a beginner needs them
   ['#watch', 'Day and night', 'Sun by day, moon by night. A whole day takes 48 minutes.'],
   ['#dock', 'Buttons', [...document.querySelectorAll('#dock button')].map(b => `<span class="r">${b.querySelector('svg')?.outerHTML || ''}${tr(DOCK[b.id || b.dataset.panel])}</span>`).join('')],
   ['#tr > #micBtn', 'Microphone', 'Talk to the boats near you.'],
-  ['#mBtn', 'Menu', 'Races, sound, radio, marina, anchor, your name and yacht, photos and this help.'],
+  ['#mBtn', 'Menu', 'Races, reset, wind, sound, radio, marina, anchor, your name and yacht, photos and this help.'],
 ];
-const DOCK = { micBtn: 'Microphone: talk to boats near you', soundp: 'Sounds on and off', radio: 'Music radio', vhf: 'VHF: talk to everybody', marina: 'Marina: berths, lines, fenders', anchor: 'Anchor',
+const DOCK = { windp: 'Wind: strength and direction', micBtn: 'Microphone: talk to boats near you', soundp: 'Sounds on and off', radio: 'Music radio', vhf: 'VHF: talk to everybody', marina: 'Marina: berths, lines, fenders', anchor: 'Anchor',
   profile: 'Your name and yacht', photoBtn: 'Photo mode', helpBtn: 'This help' };
 
 const CSS = `#tour{position:fixed;inset:0;z-index:55;display:none;color:var(--fg);cursor:pointer;user-select:none;-webkit-user-select:none}

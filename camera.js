@@ -1,8 +1,9 @@
-// camera.js - the views (chase -> helm -> cinema), handheld motion, water on the lens triggers and photo mode (Enter).
+// camera.js - the views (chase -> helm -> cinema), handheld motion, water on the lens triggers, movie mode (movie.js) and photo mode (Enter).
 //   const rig = createCameraRig({...}); rig.update(dt, t, bw) once a frame, after the boat has moved.
 //   rig.frozen: photo mode offline pauses the world (online it keeps running: the others must not see the boat stop).
 import * as THREE from 'three';
 import { HULL } from './yacht.js';
+import { createMovie } from './movie.js';
 import { tr, localize } from './i18n.js';
 
 const KN = 1.943844, D2R = Math.PI / 180;
@@ -16,6 +17,13 @@ const tremor = (t, p) => 0.55 * Math.sin(t * 1.7 + p) + 0.3 * Math.sin(t * 3.9 +
 const svg = d => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const CAM = svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'), X = svg('<path d="M6 6l12 12M18 6L6 18"/>');
 const CSS = `
+body.movie > *:not(#movie):not(.view3d) { display: none !important; }
+body.movie .view3d { cursor: none; }
+#movie { display: none; position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+body.movie #movie { display: block; }
+#movie::before, #movie::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 11vh; background: #000; transform-origin: top; animation: movie-bar 1.2s ease-out; }
+#movie::after { top: auto; bottom: 0; transform-origin: bottom; }
+@keyframes movie-bar { from { transform: scaleY(0); } }
 body.photo > *:not(#photo):not(.view3d) { display: none !important; }
 body.photo .view3d { cursor: grab; touch-action: none; }
 #photo { position: fixed; right: 16px; bottom: 16px; width: 252px; max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; padding: 12px 14px; z-index: 40; color: #eef4fa; font: 300 12px/1.4 system-ui, -apple-system, sans-serif; letter-spacing: .04em;
@@ -43,7 +51,17 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
   // ---- views ----
   let view = 0, cineT = 0, orbYaw = 0, orbPitch = Math.atan2(2, 14), orbDist = Math.hypot(14, 2) * BK ** 0.8, camHeading = 0, init = false, baseY = 0, lift = 0;   // 1.4 x LOA behind (a big yacht rather closer, else her crew are dots), low: water flow past the hull reads as speed
   const off = new THREE.Vector3(), trail = new THREE.Vector3(), _tgt = new THREE.Vector3(), _want = new THREE.Vector3(), _eye = new THREE.Vector3(), _v = new THREE.Vector3();
-  const setFov = (want, dt) => { if (Math.abs(camera.fov - want) > 0.05) { camera.fov += (want - camera.fov) * ease(2, dt); camera.updateProjectionMatrix(); } };
+  let snap = false;   // back from movie or photo mode: take the view's own lens at once
+  const setFov = (want, dt) => { if (Math.abs(camera.fov - want) > 0.05) { camera.fov += (want - camera.fov) * (snap ? 1 : ease(2, dt)); camera.updateProjectionMatrix(); } snap = false; };
+  // land between the boat (from height y0) and a camera at that offset: how far it has to rise to see her over it
+  function landRise(x0, y0, z0, dx, dy, dz) {
+    let need = 0;
+    for (let i = 2; i <= 8; i++) {
+      const f = i / 8, g = groundHeight(x0 + dx * f, z0 + dz * f);
+      if (g > 0.3) need = Math.max(need, (g + 6 - y0 - dy * f) / f);
+    }
+    return need;
+  }
 
   function follow(dt, t) {
     const T = yacht.telemetry, h = T.heading || 0, p = yacht.group.position;
@@ -69,11 +87,7 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
     const lag = _v.sub(trail).multiplyScalar(-0.35);
     const tgt = _tgt.set(p.x, baseY, p.z);
     // never through land or the quay: rise until the whole line back to the camera clears the ground
-    let need = 0;
-    for (let i = 2; i <= 8; i++) {
-      const f = i / 8, g = groundHeight(p.x + off.x * f, p.z + off.z * f);
-      if (g > 0.3) need = Math.max(need, (g + 6 - baseY - off.y * f) / f);
-    }
+    const need = landRise(p.x, baseY, p.z, off.x, off.y, off.z);
     lift += (need - lift) * ease(need > lift ? 5 : 1.2, dt);
     const c = camera.position.copy(tgt).add(off).addScaledVector(lag, 0.6);
     c.y += lift;
@@ -109,8 +123,43 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
     L.update(dt, camera.position.y > 0 ? getRain() : 0);
   }
 
+  // ---- movie mode: nobody at the controls, so the camera flies round her (movie.js has the shots) ----
+  const me = { x: 0, z: 0, h: 0, vx: 0, vz: 0 }, bars = document.createElement('div'); bars.id = 'movie'; document.body.appendChild(bars);
+  const movie = createMovie({ loa: LOA,
+    busy: () => !!document.querySelector('#start:not(.hide), #tour.open, #howto.open') || race.state === 'countdown' || (race.state === 'racing' && race.nextType !== 'start'),   // a race this boat isn't sailing in doesn't count
+    blocked: (x, y, z) => { const p = yacht.group.position; return landRise(p.x, 3 * BK, p.z, x - p.x, y - 3 * BK, z - p.z); } });
+  let playing = false, seaY = 0, up = 0, mt = 0;
+  function play(m) {   // the page follows: panels away, black bars in
+    if (m === playing) return;
+    playing = m; snap = !m; document.body.classList.toggle('movie', m); names(!m);
+  }
+  function film(m, dt, t) {
+    const p = yacht.group.position, c = camera.position; camera.up.set(0, 1, 0);
+    if (m.cut) seaY = p.y; seaY += (p.y - seaY) * ease(1.5, dt);   // she rides the waves, the camera doesn't
+    c.set(m.x, seaY + m.y, m.z);
+    // over the land in the way and clear of the wave tops
+    const need = Math.max(landRise(p.x, seaY + 3 * BK, p.z, c.x - p.x, c.y - seaY - 3 * BK, c.z - p.z), ocean.getHeight(c.x, c.z, t) + 0.6 + 0.02 * LOA - c.y, 0);
+    up = m.cut ? need : up + (need - up) * ease(need > up ? 5 : 1.2, dt);
+    c.y = Math.max(c.y + up, ocean.getHeight(c.x, c.z, t) + 0.4, groundHeight(c.x, c.z) + 1.5);
+    camera.lookAt(_tgt.set(m.tx, seaY + m.ty, m.tz));
+    camera.fov = 2 * Math.atan(Math.tan(m.fov * D2R / 2) * Math.max(1, 1.4 / camera.aspect) ** 0.4) / D2R; camera.updateProjectionMatrix();   // a wider lens on an upright phone
+    if (++mt % 30 === 0) names(false);   // a boat that joined meanwhile
+  }
+  // Any input ends it, and still does what it always does. Capture phase, before photo mode's keys below.
+  const fingers = new Set(); let mx = null, my = 0, tilt = 0, woke = false;
+  const wake = () => { if (movie.touch()) play(false); };
+  addEventListener('keydown', () => { woke = false; wake(); }, true);
+  addEventListener('wheel', wake, { capture: true, passive: true });
+  addEventListener('pointerdown', e => { if (e.button === 0) fingers.add(e.pointerId); woke = playing; wake(); }, true);
+  for (const k of ['pointerup', 'pointercancel']) addEventListener(k, e => fingers.delete(e.pointerId), true);
+  addEventListener('click', e => { if (woke) { woke = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);   // the tap that ends it must not press the button that comes back under the finger
+  addEventListener('pointermove', e => {   // browsers also send a move when the page changes under a mouse that lies still
+    if (mx !== null && Math.hypot(e.screenX - mx, e.screenY - my) < 4) return;
+    if (mx !== null) wake(); mx = e.screenX; my = e.screenY;
+  }, true);
+
   // ---- photo mode ----
-  let on = false, held = 0, lag = 0, shot = false, drops = false, fov0 = 55, yaw = 0, pitch = 0, roll = 0, focal = 24, ev = 0, tick = 0;
+  let on = false, held = 0, lag = 0, shot = false, drops = false, yaw = 0, pitch = 0, roll = 0, focal = 24, ev = 0, tick = 0;
   const free = new THREE.Vector3(), moves = new Set();
   dom.classList.add('view3d');
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
@@ -138,14 +187,13 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
     on = want; ui.hidden = !on; document.body.classList.toggle('photo', on); moves.clear();
     const dn = getDn();
     if (on) {
-      fov0 = camera.fov; _eye.setFromMatrixColumn(camera.matrixWorld, 2);
       free.copy(camera.position).sub(yacht.group.position);
       const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); pitch = e.x; yaw = e.y; roll = e.z;
       focal = 12 / Math.tan(camera.fov * D2R / 2); ev = 0; drops = false;   // 24 mm tall sensor
       q('drops').checked = false; q('shake').checked = shake; q('tod').value = dn.tod; showTime(dn.tod);
       sync(); names(false);
     } else {
-      camera.fov = fov0; camera.updateProjectionMatrix(); dn.hold = null; names(true);
+      snap = true; dn.hold = null; names(true);
     }
   }
 
@@ -226,10 +274,11 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
 
   const api = {
     toggle,
-    get helm() { return VIEWS[view] === 'helm' && !api.photo; },   // the camera stands where the helmsman does
+    get helm() { return VIEWS[view] === 'helm' && !api.photo && !playing; },   // the camera stands where the helmsman does
     cycle: () => { view = (view + 1) % VIEWS.length; cineT = 0; },
     yawRel: heading => wrapPi(camHeading + orbYaw - heading),
     get photo() { return on; },
+    get movie() { return playing; },
     // offline, and no race clock running: the world can stand still
     get frozen() { return on && !net.connected && race.state !== 'countdown' && race.state !== 'racing'; },
     // the harbour's and the weather's clock. Offline it stands still in a pause and carries on from there afterwards
@@ -262,7 +311,13 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
         freeCam(dt, t);
         getPost()?.lens.update(frozen ? 0 : dt, drops ? getRain() : 0, !drops);
       } else {
-        follow(dt, t); handheld(dt, bw.slamHit); lens(dt, bw.slamHit);
+        follow(dt, t);
+        const p = yacht.group.position, tl = window.tiltSteer ?? 0;
+        if (fingers.size || Math.abs(tl - tilt) > 0.06) { tilt = tl; wake(); }   // a button held down, or steering by tilt
+        me.x = p.x; me.z = p.z; me.h = camHeading; me.vx = yacht.vel.x; me.vz = yacht.vel.z;
+        const m = movie.update(dt, me); play(!!m);
+        if (m) film(m, dt, t);
+        handheld(dt, m ? 0 : bw.slamHit); lens(dt, bw.slamHit);
       }
     },
   };

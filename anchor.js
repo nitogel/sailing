@@ -35,7 +35,7 @@ export function createAnchor({ scene, yacht, groundHeight, controls, pressKey, l
       links.setMatrixAt(n++, m4.compose(a.lerp(b, 0.5), q, ONE)); a.copy(b);
     }
     links.count = n; links.instanceMatrix.needsUpdate = true;
-    anchor.visible = !T.down;
+    anchor.visible = !T.down && (T.L > 0 || yacht.id !== 'comanche');   // the racer keeps hers below
     if (!T.L) { anchor.quaternion.copy(yacht.group.quaternion).multiply(stowQ); anchor.position.copy(bow); }                 // housed on the roller
     else if (anchor.visible) { anchor.quaternion.identity(); anchor.position.set(bow.x, bow.y - T.L, bow.z); }
   }

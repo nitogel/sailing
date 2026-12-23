@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { layoutCourse } from './course.js';
+import { layoutCourse, signals, segSeg } from './course.js';
+import { createCommittee } from './committee.js';
 import { tr } from './i18n.js';
 
 // Windward-leeward race: buoys, committee boat, start sequence, mark roundings, penalties, HUD.
@@ -82,14 +83,14 @@ const hms = s => { const m = Math.floor(s / 60); return m + ':' + (s - m * 60).t
 export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
   const cfg = { ups: laps };            // number of windward roundings (2 = up, down, up)
   const loa = yacht.dims?.loa ?? 10, dB = (yacht.dims?.beam ?? 3.24) / 2 - 1.62;   // sloop: BOW 4.7, STERN -1, mark radius 2.6; scaled with the boat
-  const BOW = 0.47 * loa, STERN = -0.1 * loa, HIT = 2.6 + dB;
+  const BOW = 0.47 * loa, STERN = -0.1 * loa, HIT = 2.6 + dB, HALF = (yacht.dims?.beam ?? 3.24) / 2;
   const $ = id => document.getElementById(id), el = { st: $('rState'), nx: $('rNext'), leg: $('rLeg'), tm: $('rTime'), msg: $('rMsg'), res: $('rRes'), best: $('rBest'), mark: $('raceMark') };
   const shown = {};
   const setT = (k, v) => { if (shown[k] !== v) { shown[k] = v; el[k].textContent = v; } };
 
   // shared geometry / materials
   const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55 });
-  const M = { orange: mat(0xff5a00), yellow: mat(0xffd400), white: mat(0xf4f4f0), dark: mat(0x333a40), navy: mat(0x1d3557), rope: mat(0x2b2b2b),
+  const M = { orange: mat(0xff5a00), yellow: mat(0xffd400), white: mat(0xf4f4f0), dark: mat(0x333a40), rope: mat(0x2b2b2b),
     flagO: new THREE.MeshStandardMaterial({ color: 0xff6a00, roughness: 0.8, side: THREE.DoubleSide }),
     flagY: new THREE.MeshStandardMaterial({ color: 0xffe14a, roughness: 0.8, side: THREE.DoubleSide }) };
   const G = {
@@ -97,14 +98,6 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     band: new THREE.CylinderGeometry(0.615, 0.615, 0.3, 20), whip: new THREE.CylinderGeometry(0.012, 0.02, 1.4, 6),
     flag: new THREE.PlaneGeometry(0.4, 0.28).translate(0.2, 0, 0), line: new THREE.CylinderGeometry(0.012, 0.012, 6, 4),
   };
-  const boardCv = document.createElement('canvas'); boardCv.width = 256; boardCv.height = 176;
-  const boardTex = new THREE.CanvasTexture(boardCv); boardTex.colorSpace = THREE.SRGBColorSpace;
-  function drawBoard() { const g = boardCv.getContext('2d');
-    g.fillStyle = '#f6f6f2'; g.fillRect(0, 0, 256, 176); g.fillStyle = '#ff5a00'; g.fillRect(0, 0, 256, 34);
-    g.fillStyle = '#111'; g.font = 'bold 80px sans-serif'; g.textAlign = 'center'; g.fillText('W/L', 128, 120); g.font = 'bold 30px sans-serif'; g.fillText('x' + cfg.ups, 128, 164);
-    boardTex.needsUpdate = true; }
-  drawBoard();
-
   function buoy(body, flag, scale, bandMat = M.white) {
     const g = new THREE.Group(), s = new THREE.Group(); s.scale.setScalar(scale); g.add(s);
     const m = (geo, mt, y) => { const o = new THREE.Mesh(geo, mt); o.position.y = y; s.add(o); return o; };
@@ -112,19 +105,7 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     const fp = new THREE.Group(); fp.position.y = 2.6; s.add(fp); fp.add(new THREE.Mesh(G.flag, flag));
     return { g, flag: fp };
   }
-  function committeeBoat() {
-    const g = new THREE.Group(), sh = new THREE.Shape();
-    sh.moveTo(-1.4, -4.2); sh.lineTo(1.4, -4.2); sh.lineTo(1.6, 0.5); sh.lineTo(0, 5); sh.lineTo(-1.6, 0.5); sh.closePath();
-    const hg = new THREE.ExtrudeGeometry(sh, { depth: 1.0, bevelEnabled: false }); hg.rotateX(-Math.PI / 2); hg.translate(0, -0.4, 0);
-    const add = (geo, mt, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mt); o.position.set(x, y, z); g.add(o); return o; };
-    add(hg, M.white); add(new THREE.BoxGeometry(2.0, 1.1, 2.2), M.white, 0, 1.15, 0.8); add(new THREE.BoxGeometry(2.05, 0.25, 2.25), M.navy, 0, 0.7, 0.8);
-    add(new THREE.CylinderGeometry(0.04, 0.05, 3.5, 6), M.dark, 0, 3.45, 0.8);
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.75).translate(0.55, 0, 0), M.flagO); fl.rotation.y = Math.PI / 2; fl.position.set(0, 4.9, 0.85); g.add(fl);
-    add(new THREE.CylinderGeometry(0.03, 0.03, 1.8, 6), M.dark, 0, 1.5, 3.1);
-    const bd = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.1), new THREE.MeshBasicMaterial({ map: boardTex, side: THREE.DoubleSide })); bd.position.set(0, 2.9, 3.1); g.add(bd);
-    add(G.line, M.rope, 0, -3.4, -4);
-    return { g, flag: fl };
-  }
+  const rc = createCommittee({ mobile: matchMedia('(pointer: coarse)').matches });
 
   // ---- state (preallocated scratch) ----
   let course = null, grp = null, floaters = [], legs = [], legIdx = 0, state = 'setup', cd = 0, raceT = 0, ocs = false, finishT = 0, hasPrev = false;
@@ -158,19 +139,21 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
   // ---- floaters ----
   function floater(obj, x, z, o = {}) {
     const f = { obj, ax: x, az: z, ox: 0, oz: 0, y: ocean.getHeight(x, z, 0), nx: 0, ny: 1, nz: 0, yaw: o.yaw || 0, kT: o.kT ?? 2.0, kY: o.kY ?? 6, ph: Math.random() * 6.28,
-      flag: o.flag, flagBase: o.flagBase || 0, R: o.R ?? HIT, push: o.push ?? true, yOff: o.yOff || 0 };
+      flag: o.flag, flagBase: o.flagBase || 0, R: o.R ?? HIT, push: o.push ?? true, e: o.e };
     obj.position.set(x, f.y, z); grp.add(obj); floaters.push(f); return f;
   }
   function stepFloater(f, t, dt) {
-    const x = f.ax + f.ox, z = f.az + f.oz, h = ocean.getHeight(x, z, t);
-    const tx = -(ocean.getHeight(x + E, z, t) - h) / E, tz = -(ocean.getHeight(x, z + E, t) - h) / E;
+    const x = f.ax + f.ox, z = f.az + f.oz, H = (dx, dz) => ocean.getHeight(x + dx, z + dz, t), e = f.e;
+    let h = H(0, 0), tx, tz;
+    if (e) { const a = H(e, 0), b = H(-e, 0), c = H(0, e), d = H(0, -e); tx = (b - a) / (2 * e); tz = (d - c) / (2 * e); h = (h + a + b + c + d) / 5; }   // a hull long enough to bridge the small waves
+    else { tx = -(H(E, 0) - h) / E; tz = -(H(0, E) - h) / E; }
     const k = 1 - Math.exp(-dt * f.kT), ky = 1 - Math.exp(-dt * f.kY);
     f.nx += (tx - f.nx) * k; f.nz += (tz - f.nz) * k; f.ny = 1;
     const l = Math.hypot(f.nx, 1, f.nz); // normalise (f.ny stays 1 before)
     qT.setFromUnitVectors(UP, vP.set(f.nx / l, 1 / l, f.nz / l));
     qY.setFromAxisAngle(UP, -(f.yaw + (f.push ? 0 : Math.sin(t * 0.25 + f.ph) * 0.06)));
     f.y += (h - f.y) * ky;
-    f.obj.position.set(x, f.y + f.yOff + Math.sin(t * 1.7 + f.ph) * 0.03, z);
+    f.obj.position.set(x, f.y + Math.sin(t * 1.7 + f.ph) * 0.03, z);
     f.obj.quaternion.copy(qT).multiply(qY);
     if (f.flag) f.flag.rotation.y = f.flagBase + Math.sin(t * 7 + f.ph) * 0.12;
     const m = Math.exp(-dt * 0.12); f.ox *= m; f.oz *= m; // mooring pulls it back
@@ -187,7 +170,7 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
   function build(pr) { // lay buoys + legs from params; leaves state 'setup'
     if (grp) { scene.remove(grp); grp.traverse(o => { if (o.isLine) o.geometry.dispose(); }); }
     floaters = []; line = null; hasPrev = false; penalty = false; pen.reset(); ocs = false; params = pr;
-    if (cfg.ups !== pr.laps) { cfg.ups = pr.laps; drawBoard(); }
+    cfg.ups = pr.laps;
     const d = pr.d; wind0 = d;
     course = layoutCourse(pr.bx, pr.bz, d, pr.s, pr.rot * Math.PI / 180); course.scale = pr.s; course.rot = pr.rot;
     const c = course; grp = new THREE.Group(); scene.add(grp);
@@ -196,7 +179,8 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     c.fWind = mk(c.wind, M.orange, M.flagO, 2.4, M.white); c.fOff = mk(c.off, M.orange, M.flagO, 1.7); // ponytail: ~2x real size so marks read from far away
     c.fG1 = mk(c.g1, M.yellow, M.flagY, 1.9); c.fG2 = mk(c.g2, M.yellow, M.flagY, 1.9);
     c.fPin = mk(c.pin, M.orange, M.flagO, 1.4);
-    const cb = committeeBoat(); c.fCom = floater(cb.g, c.com.x, c.com.z, { yaw: c.heading, flag: cb.flag, flagBase: Math.PI / 2, kT: 0.9, kY: 2.5, R: 3.5 + dB, push: false });
+    c.fCom = floater(rc.group, c.com.x, c.com.z, { yaw: wind.dir + Math.PI, kT: 0.9, kY: 2.5, R: rc.beam / 2 + HALF, push: false, e: 3 });
+    rc.board(cfg.ups, c.heading * 180 / Math.PI + 360, Math.hypot(c.wind.x - c.cx, c.wind.z - c.cz));
     // faint start line between the flag mast and the pin
     const lg = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
     line = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 })); line.frustumCulled = false; grp.add(line);
@@ -252,7 +236,25 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
   }
   function advance(text) { legIdx++; for (const l of legs) { l.tr?.reset(); l.tr2?.reset(); } msg(text); }
 
-  function update(dt, t, camera) {
+  // the committee boat: swings to the wind at her anchor, shows the flags and the time, and is solid
+  const hit = {};
+  function touchRc(p, fx, fz) {   // each hull is a line as thick as her beam with round ends: distance between the two lines, closest points in `hit`
+    const f = course.fCom, sx = Math.sin(f.yaw), sz = -Math.cos(f.yaw), x = f.ax, z = f.az, a = 0.44 * loa - HALF, b = BOW - HALF, c = rc.stern - rc.beam / 2 + 0.6, d = rc.bow - rc.beam / 2;   // 0.6: her bathing platform
+    return segSeg(p.x - fx * a, p.z - fz * a, p.x + fx * b, p.z + fz * b, x - sx * c, z - sz * c, x + sx * d, z + sz * d, hit);
+  }
+  function stepRc(dt, t, camera, dark, storm, p, fx, fz) {
+    const f = course.fCom; f.yaw += wrapPi(wind.dir + Math.PI - f.yaw) * (1 - Math.exp(-dt / 25));
+    const s = state === 'racing' ? raceT : state === 'finished' ? finishT || raceT : state === 'countdown' ? Math.ceil(cd) : 180;
+    rc.update(dt, t, { up: signals(state, cd, ocs, legIdx === legs.length - 1), clock: Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'), wind, yaw: f.yaw, dark, storm, camera });
+    const pen = f.R - touchRc(p, fx, fz); if (pen <= 0) return false;
+    let nx = hit.px - hit.qx, nz = hit.pz - hit.qz, l = Math.hypot(nx, nz);
+    if (l < 1e-3) { nx = p.x - f.ax; nz = p.z - f.az; l = Math.hypot(nx, nz) || 1; }   // right across her: out the way she came
+    nx /= l; nz /= l; const k = Math.min(pen, 4 * dt), v = yacht.vel, vn = v.x * nx + v.z * nz;
+    yacht.pos.x += nx * k; yacht.pos.z += nz * k; if (vn < 0) { v.x -= 1.2 * vn * nx; v.z -= 1.2 * vn * nz; } yacht._syncGroup();
+    return true;
+  }
+
+  function update(dt, t, camera, dark = 0, storm = false) {
     if (!course || !grp) { hudTick(dt, camera); return; }
     const c = course, T = yacht.telemetry, p = yacht.group.position, h = T.heading || 0, fx = Math.sin(h), fz = -Math.cos(h);
     for (const f of floaters) stepFloater(f, t, dt);
@@ -262,10 +264,11 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     const bx = p.x + fx * BOW, bz = p.z + fz * BOW;
     if (!hasPrev) { bxP = bx; bzP = bz; hasPrev = true; }
 
+    const bumped = stepRc(dt, t, camera, dark, storm, p, fx, fz);
     // collisions: hull centreline segment vs each obstacle
     if (state === 'countdown' || state === 'racing') for (const f of floaters) {
       const ox = f.ax + f.ox, oz = f.az + f.oz;
-      if (segDist(ox, oz, p.x + fx * STERN, p.z + fz * STERN, bx, bz) < f.R) {
+      if (f === c.fCom ? bumped : segDist(ox, oz, p.x + fx * STERN, p.z + fz * STERN, bx, bz) < f.R) {
         if (f.push) { const dx = ox - p.x, dz = oz - p.z, l = Math.hypot(dx, dz) || 1; f.ox += dx / l * 0.5; f.oz += dz / l * 0.5; const r = Math.hypot(f.ox, f.oz); if (r > 6) { f.ox *= 6 / r; f.oz *= 6 / r; } }
         if (!penalty) { penalty = true; pen.reset(); msg(tr('Touched mark - do a 360 turn'), true); horn(0.25); }
       }
@@ -318,7 +321,7 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
     const dx = tgtX - p.x, dz = tgtZ - p.z, dist = Math.hypot(dx, dz);
     const tt = performance.now() / 1000;
     // ring + screen marker
-    const r = 5 + dist * 0.012, k = 0.5 + 0.5 * Math.sin(tt * 3);
+    const r = (tgtF === course.fCom ? 9 : 5) + dist * 0.012, k = 0.5 + 0.5 * Math.sin(tt * 3);
     ring.visible = true; ring.scale.setScalar(r * (0.85 + 0.25 * k)); ring.material.opacity = 0.12 + 0.18 * (1 - k);
     ring.position.set(tgtF.ax, tgtF.y + 0.2, tgtF.az);
     vP.set(tgtX, tgtF.y + 4, tgtZ).project(camera);

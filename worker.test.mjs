@@ -37,6 +37,19 @@ const fin = (S, w, ms) => say(S, w, { t: 'race', op: 'finish', ms });
   const { S, w, e } = await start();
   now += 1000; at(S, w, L); leg(S, w, 1); now += 1000; at(S, w, W); leg(S, w, 2); assert.equal(e().l, 1);
 }
+{ // a reset leaves the race: the others sail on, she may start again, and with nobody left in it the race is gone
+  const { S, w, other } = await start(), leave = x => { now += 1000; say(S, x, { t: 'race', op: 'leave' }); }, id = w.out[0].id;
+  now += 3000; at(S, w, L); leg(S, w, 1); assert.ok(S.race.e[id]);
+  leave(w); assert.equal(S.race.state, 'racing'); assert.equal(S.race.e[id], undefined, 'not on the board');
+  leg(S, w, 1); assert.ok(S.race.e[id], 'back in from the start line'); leave(other); assert.ok(S.race, 'she is still racing');
+  leave(w); assert.equal(S.race, null); assert.equal(other.out.at(-1).race, null, 'and everybody hears it');
+  now += 5000; say(S, w, { t: 'race', op: 'call', course }); assert.equal(S.race.state, 'countdown', 'a new one can be called at once');
+  leave(w); S.webSocketClose(other, 1000); assert.equal(S.race, null, 'the last one in it closed the page');
+}
+{ // a finish stays on the board
+  const { S, w, other } = await start(), id = w.out[0].id; S.race.e[id] = { n: 'x', l: 4, o: 0, p: 0, f: 300000, x: 0 }; S.race.e[99] = { n: 'y', l: 2, o: 0, p: 0, f: 0, x: 0 };
+  say(S, w, { t: 'race', op: 'leave' }); assert.equal(S.race.e[id].f, 300000);
+}
 for (const s of [.3, .4, 1]) { // a parked boat can never be at two neighbouring marks; one rounding at 60 m and reporting 5 s late at 9 m/s always counts
   const k = { ...course, s }, q = layoutCourse(k.bx, k.bz, k.d, s, k.rot * Math.PI / 180), T = 1e7, P = d => ({ x: q.cx + q.ux * d, z: q.cz + q.uz * d });
   for (let d = -400; d <= 1000; d += 2) { const n = [0, 1, 2].map(i => plausible(k, i, T, P(d))); assert.ok(!(n[1] && (n[0] || n[2])), `s ${s}: both ends from ${d} m`); }

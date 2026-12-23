@@ -141,7 +141,7 @@ const PAGES = [
     small(g, 'COG', 8, 102, C.dim); small(g, ok(s.cog) ? b3(s.cog) + '°' : '—', W - 8, 102, C.am, 'right', 13);
   } },
   { id: 'depth', name: 'DEPTH', draw(g, d, s) {
-    const dp = d.depth, ok_ = ok(dp), alarm = ok_ && dp < SHALLOW;
+    const dp = d.depth, ok_ = ok(dp), alarm = ok_ && dp < Math.max(SHALLOW, (d.draft ?? 0) + 1);
     cap(g, 'DEPTH', 'm');
     if (alarm && s.flash) { g.fillStyle = 'rgba(255,40,40,.35)'; g.fillRect(0, 0, W, H); }
     big(g, !ok_ ? '—' : dp >= DEPTH_CAP - 0.05 ? `>${DEPTH_CAP}` : dp.toFixed(dp < 10 ? 1 : 0), W / 2, 42, 42, alarm ? C.red : C.fg);
