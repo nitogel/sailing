@@ -43,11 +43,11 @@ Water 1025 kg/m3, air 1.225 kg/m3, g 9.81.
 | Other boats (`sailShadow`) | up to 45 % lost along her apparent wind, fading over 4 mast heights, 0.25 mast + 12 % of the distance wide. 40 m behind a sloop: 25 % less wind |
 | On her side | sails give nothing from 80 to 100 deg of heel, and dragging them through the water slows the roll |
 | Trim gauge | 0 = 9.7 deg angle of attack, -1 luffing, +1 stalled |
-| Boom / jib limit | main 5 + 85 * sheet deg (stopped by the shrouds), jib 9 + 45 * sheet deg, both + `sailGive` 0.08 deg per Pa * (1 - sheet)^2, at most 20 |
+| Boom / jib limit | main 5 + 85 * sheet deg (stopped by the shrouds), jib 9 + 45 * sheet deg, or more when it would stall: the crew eases it to 17.8 deg angle of attack, no further than 5 + 85 * sheet and 54 (on a reach a jib tied to its own range stalled and cost up to 0.4 kn). Both + `sailGive` 0.08 deg per Pa * (1 - sheet)^2, at most 20 |
 | Running (over 149 deg AWA) | the boom stays out on its side until the wind is 15 deg by the lee, then it gybes. Without that margin it swung across 95 times in 75 s dead downwind |
 | Crew eases the jib only | past 0.5 rad (29 deg) of heel, or when sliding sideways. The main moves only with the wind and the player's sheet and vang |
 | Keel, rudder (`_foil`) | q = 1/2 * 1025 * flow^2 * area, flow = relative to the water. Rudder range 35 deg, but it stalls at 20.6 |
-| Hull drag | (hullFriction + foldDrag) u^2 + waveDrag (u / hullSpeed)^7, all * (1 + heelDragK * heel^2) |
+| Hull drag | (hullFriction + foldDrag) u^2 + waveDrag (u / hullSpeed)^7, all * (1 + heelDragK * heel^2). Friction of hull, keel, rudder and folded prop together: 40 / 69 / 405 u^2 N, a clean hull by the ITTC line has 41 / 70 / 350. **The keel area includes the side of the hull, so its cd0 is only the fin (0.004).** At 0.008 the friction was counted twice |
 | Buoyancy | per point: 1025 g * area * min(depth, buoyH), straight up |
 | Wave slope | acceleration = -g * slope of the water, averaged over the hull (Froude-Krylov), times the wet share of the hull |
 | Added resistance in waves | 8.4e-5 * 1025 g * LWL^3 head on, * on^2 * exp(-1.25 (1.6 LWL on / longest wave)^2), on = cosine to the wave; averaged over the directions of the eight waves, pushing the way each runs. Grows with u up to Froude number 0.325. Nothing from astern |
@@ -71,12 +71,12 @@ Yaw moment of the rudder at stall, N m: 1350 u^2 / 4010 u^2 / 51900 u^2. It grow
 | reserve buoyancy, x weight | 2.6 | 1.8 | 2.5 |
 | period roll / pitch / heave, s | 3.1 / 1.8 / 2.1 | 3.9 / 2.0 / 2.4 | 4.8 / 4.5 / 3.1 |
 | hull speed, kn | 7.2 | 8.8 | 12.6 |
-| hull drag at hull speed, N (upright, folded prop) | 1270 | 3640 | 29400 |
-| engine at 25 / 50 / 75 / 100 %, kn | 4.8 / 5.7 / 6.1 / 6.5 | 5.8 / 6.8 / 7.4 / 7.7 | 6.4 / 8.1 / 9.0 / 9.6 |
-| engine full astern (-0.6), kn | 4.5 | 5.5 | 6.4 |
-| coasting from hull speed to 1 kn | 138 s, 154 m | 280 s, 329 m | 511 s, 694 m |
-| full astern from hull speed to a stop | 12 s, 19 m | 19 s, 37 m | 50 s, 129 m |
-| full circle at 60 % throttle, helm hard over | 18 s, 13 m | 25 s, 22 m | 58 s, 48 m |
+| hull drag at hull speed, N (upright, folded prop) | 1160 | 3640 | 29400 |
+| engine at 25 / 50 / 75 / 100 %, kn | 5.1 / 5.9 / 6.4 / 6.7 | 5.9 / 6.9 / 7.4 / 7.8 | 6.9 / 8.5 / 9.4 / 10.0 |
+| engine full astern (-0.6), kn | 4.8 | 5.7 | 6.8 |
+| coasting from hull speed to 1 kn | 186 s, 206 m | 311 s, 365 m | 620 s, 841 m |
+| full astern from hull speed to a stop | 12 s, 20 m | 20 s, 38 m | 52 s, 137 m |
+| full circle at 60 % throttle, helm hard over | 18 s, 13 m | 25 s, 22 m | 57 s, 49 m |
 | tack at 12 kn, s | 8 | 10 | 22 |
 
 Righting arm (m) against heel. Below zero she stays upside down.
@@ -100,79 +100,92 @@ Sloop:
 
 | TWA | TWS 6 | TWS 10 | TWS 14 | TWS 20 |
 |---|---|---|---|---|
-| 40 | 3.2 / 3 / 0 | 4.9 / 9 / 0 | 5.9 / 15 / 0 | 6.5 / 23 / 0 |
-| 45 | 3.5 / 3 / 0 | 5.3 / 9 / 0 | 6.3 / 16 / 0 | 6.8 / 28 / 0 |
-| 52 | 3.9 / 3 / 10 | 5.7 / 9 / 10 | 6.7 / 15 / 10 | 7.3 / 25 / 10 |
-| 60 | 4.1 / 3 / 10 | 6.0 / 8 / 10 | 6.9 / 13 / 20 | 7.6 / 23 / 20 |
-| 75 | 4.3 / 2 / 30 | 6.1 / 6 / 30 | 7.1 / 10 / 30 | 7.9 / 16 / 30 |
-| 90 | 4.1 / 1 / 40 | 6.0 / 4 / 40 | 7.0 / 7 / 40 | 8.1 / 12 / 50 |
-| 110 | 3.8 / 1 / 60 | 5.8 / 2 / 60 | 6.8 / 3 / 70 | 8.1 / 6 / 70 |
-| 135 | 3.2 / 0 / 100 | 4.9 / 1 / 70 | 6.2 / 2 / 70 | 7.5 / 3 / 80 |
-| 150 | 2.8 / 0 / 100 | 4.5 / 0 / 100 | 5.9 / 1 / 100 | 7.3 / 1 / 100 |
-| 180 | 2.3 / 0 / 100 | 3.7 / 0 / 100 | 5.0 / 1 / 100 | 6.5 / 2 / 100 |
+| 40 | 3.7 / 4 / 0 | 5.4 / 9 / 0 | 6.2 / 15 / 0 | 6.8 / 23 / 0 |
+| 45 | 4.1 / 4 / 0 | 5.8 / 9 / 0 | 6.6 / 16 / 0 | 7.1 / 28 / 0 |
+| 52 | 4.3 / 3 / 10 | 6.0 / 9 / 10 | 6.9 / 15 / 10 | 7.5 / 25 / 10 |
+| 60 | 4.8 / 4 / 10 | 6.4 / 9 / 10 | 7.1 / 13 / 10 | 7.8 / 21 / 20 |
+| 75 | 5.1 / 3 / 20 | 6.6 / 7 / 20 | 7.5 / 11 / 30 | 8.3 / 19 / 30 |
+| 90 | 5.1 / 2 / 30 | 6.6 / 4 / 40 | 7.6 / 8 / 40 | 8.5 / 12 / 50 |
+| 110 | 4.6 / 1 / 50 | 6.3 / 2 / 60 | 7.3 / 3 / 60 | 8.2 / 5 / 70 |
+| 135 | 3.6 / 0 / 100 | 5.5 / 0 / 100 | 6.6 / 2 / 60 | 7.8 / 3 / 70 |
+| 150 | 3.1 / 0 / 70 | 4.9 / 0 / 80 | 6.2 / 1 / 80 | 7.5 / 2 / 80 |
+| 180 | 2.5 / 0 / 90 | 4.0 / 0 / 90 | 5.3 / 1 / 90 | 6.7 / 2 / 90 |
 
 Hanse 460:
 
 | TWA | TWS 6 | TWS 10 | TWS 14 | TWS 20 |
 |---|---|---|---|---|
-| 40 | 4.0 / 4 / 0 | 5.9 / 10 / 0 | 6.9 / 16 / 0 | 7.6 / 24 / 0 |
-| 45 | 4.6 / 5 / 0 | 6.5 / 11 / 0 | 7.4 / 19 / 0 | 7.9 / 29 / 0 |
-| 52 | 5.0 / 5 / 0 | 7.0 / 11 / 0 | 7.9 / 19 / 0 | 8.4 / 26 / 10 |
-| 60 | 5.4 / 4 / 10 | 7.4 / 11 / 10 | 8.3 / 19 / 10 | 8.8 / 24 / 20 |
-| 75 | 5.8 / 4 / 20 | 7.7 / 9 / 20 | 8.5 / 12 / 30 | 9.3 / 21 / 30 |
-| 90 | 5.6 / 3 / 30 | 7.3 / 5 / 30 | 8.5 / 9 / 40 | 9.4 / 14 / 40 |
-| 110 | 4.9 / 1 / 50 | 7.2 / 3 / 50 | 8.5 / 4 / 100 | 9.4 / 7 / 70 |
-| 135 | 3.9 / 0 / 90 | 6.1 / 1 / 90 | 7.5 / 2 / 100 | 9.0 / 4 / 100 |
-| 150 | 3.5 / 0 / 100 | 5.5 / 1 / 100 | 7.0 / 1 / 100 | 8.5 / 4 / 100 |
-| 180 | 2.6 / 0 / 100 | 4.1 / 1 / 100 | 5.6 / 2 / 100 | 7.2 / 4 / 100 |
+| 40 | 4.2 / 4 / 0 | 6.1 / 10 / 0 | 7.1 / 16 / 0 | 7.6 / 24 / 0 |
+| 45 | 4.8 / 5 / 0 | 6.7 / 11 / 0 | 7.5 / 19 / 0 | 8.0 / 29 / 0 |
+| 52 | 5.3 / 5 / 0 | 7.1 / 12 / 0 | 8.0 / 19 / 0 | 8.5 / 26 / 10 |
+| 60 | 5.6 / 4 / 10 | 7.5 / 11 / 10 | 8.4 / 19 / 10 | 8.9 / 22 / 20 |
+| 75 | 5.9 / 4 / 20 | 7.9 / 9 / 20 | 8.7 / 13 / 20 | 9.5 / 21 / 30 |
+| 90 | 5.9 / 3 / 30 | 7.9 / 7 / 30 | 8.8 / 9 / 40 | 9.8 / 14 / 40 |
+| 110 | 5.4 / 2 / 40 | 7.6 / 3 / 50 | 8.7 / 4 / 60 | 9.5 / 5 / 70 |
+| 135 | 4.1 / 0 / 50 | 6.2 / 1 / 50 | 7.6 / 2 / 60 | 9.1 / 4 / 70 |
+| 150 | 3.6 / 0 / 70 | 5.7 / 1 / 70 | 7.1 / 1 / 70 | 8.6 / 4 / 70 |
+| 180 | 2.7 / 0 / 70 | 4.3 / 1 / 70 | 5.7 / 2 / 70 | 7.3 / 4 / 70 |
 
 Endeavour:
 
 | TWA | TWS 6 | TWS 10 | TWS 14 | TWS 20 |
 |---|---|---|---|---|
-| 40 | 5.2 / 5 / 0 | 7.9 / 12 / 0 | 9.3 / 18 / 0 | 10.1 / 24 / 0 |
-| 45 | 6.0 / 6 / 0 | 8.8 / 14 / 0 | 10.2 / 22 / 0 | 11.0 / 29 / 0 |
-| 52 | 6.9 / 8 / 0 | 9.8 / 17 / 0 | 11.1 / 26 / 0 | 11.8 / 26 / 10 |
-| 60 | 7.7 / 9 / 0 | 10.6 / 19 / 0 | 11.7 / 29 / 0 | 12.5 / 30 / 10 |
-| 75 | 8.3 / 7 / 10 | 11.4 / 17 / 10 | 12.8 / 26 / 10 | 13.6 / 26 / 30 |
-| 90 | 8.3 / 5 / 20 | 11.6 / 13 / 20 | 12.9 / 16 / 30 | 14.1 / 25 / 30 |
-| 110 | 6.9 / 2 / 40 | 10.4 / 5 / 40 | 12.2 / 8 / 40 | 14.3 / 13 / 50 |
-| 135 | 5.3 / 0 / 70 | 8.7 / 1 / 70 | 10.9 / 2 / 80 | 13.3 / 3 / 90 |
-| 150 | 4.3 / 0 / 70 | 7.0 / 1 / 70 | 9.4 / 1 / 80 | 12.1 / 1 / 100 |
-| 180 | 3.3 / 0 / 100 | 5.5 / 0 / 100 | 7.6 / 1 / 100 | 10.3 / 2 / 100 |
+| 40 | 5.7 / 5 / 0 | 8.3 / 12 / 0 | 9.7 / 18 / 0 | 10.5 / 23 / 0 |
+| 45 | 6.5 / 6 / 0 | 9.2 / 14 / 0 | 10.6 / 21 / 0 | 11.3 / 28 / 0 |
+| 52 | 7.4 / 8 / 0 | 10.2 / 17 / 0 | 11.4 / 26 / 0 | 12.1 / 25 / 10 |
+| 60 | 8.3 / 9 / 0 | 11.0 / 20 / 0 | 12.0 / 29 / 0 | 12.7 / 30 / 10 |
+| 75 | 8.8 / 7 / 10 | 11.7 / 17 / 10 | 13.0 / 27 / 10 | 13.8 / 30 / 20 |
+| 90 | 8.7 / 5 / 20 | 11.9 / 13 / 20 | 13.3 / 18 / 20 | 14.6 / 28 / 30 |
+| 110 | 8.3 / 3 / 30 | 11.6 / 8 / 30 | 13.3 / 11 / 40 | 15.0 / 14 / 50 |
+| 135 | 6.2 / 1 / 60 | 9.0 / 1 / 70 | 11.2 / 2 / 70 | 13.5 / 2 / 100 |
+| 150 | 4.7 / 0 / 60 | 7.6 / 1 / 60 | 10.0 / 1 / 70 | 12.5 / 2 / 70 |
+| 180 | 3.5 / 0 / 90 | 5.8 / 0 / 90 | 8.0 / 1 / 90 | 10.6 / 2 / 90 |
 
 Best speed made good to windward, TWA deg / VMG kn:
 
 | | TWS 6 | TWS 10 | TWS 14 | TWS 20 |
 |---|---|---|---|---|
-| sloop | 42 / 2.5 | 42 / 3.8 | 42 / 4.5 | 39 / 5.0 |
-| hanse460 | 45 / 3.2 | 45 / 4.6 | 42 / 5.3 | 39 / 5.8 |
-| endeavour | 48 / 4.3 | 45 / 6.2 | 45 / 7.2 | 42 / 7.8 |
+| sloop | 45 / 2.9 | 42 / 4.1 | 39 / 4.8 | 39 / 5.2 |
+| hanse460 | 45 / 3.4 | 42 / 4.7 | 42 / 5.4 | 39 / 5.9 |
+| endeavour | 48 / 4.6 | 45 / 6.5 | 42 / 7.5 | 42 / 8.1 |
 
 With the spinnaker up, boat speed kn at TWS 6 / 10 / 14. It fades in between 65 and 85 deg AWA.
 
 | TWA | sloop | hanse460 | endeavour |
 |---|---|---|---|
-| 90 | 3.9 / 5.9 / 6.9 | 5.4 / 7.1 / 8.4 | 8.0 / 11.3 / 12.7 |
-| 110 | 4.0 / 6.2 / 7.8 | 4.8 / 7.2 / 8.9 | 6.7 / 10.3 / 12.1 |
-| 135 | 4.6 / 6.6 / 7.7 | 5.3 / 7.8 / 9.1 | 6.1 / 9.9 / 12.7 |
-| 150 | 3.6 / 5.6 / 7.0 | 4.7 / 6.9 / 8.3 | 5.7 / 9.2 / 11.4 |
-| 180 | 2.7 / 4.5 / 5.9 | 3.2 / 5.2 / 6.8 | 3.8 / 6.3 / 8.6 |
+| 90 | 4.8 / 6.5 / 7.5 | 5.7 / 7.8 / 8.7 | 8.5 / 11.7 / 13.0 |
+| 110 | 4.6 / 6.5 / 8.0 | 5.4 / 7.6 / 9.0 | 8.1 / 11.0 / 13.2 |
+| 135 | 4.8 / 6.8 / 7.9 | 5.4 / 7.9 / 9.2 | 6.6 / 10.2 / 13.1 |
+| 150 | 4.1 / 6.0 / 7.2 | 4.9 / 7.0 / 8.4 | 6.1 / 9.5 / 11.9 |
+| 180 | 3.0 / 4.8 / 6.1 | 3.3 / 5.3 / 6.9 | 3.9 / 6.5 / 8.9 |
 
 Upwind at TWA 50, flat water / in the sea of that wind, kn (added resistance along her track, N):
 
 | TWS, sails | sloop | hanse460 | endeavour |
 |---|---|---|---|
-| 10, full, sheet 10 % | 5.5 / 5.3 (120) | 6.6 / 6.5 (249) | 8.7 / 8.7 (223) |
-| 15, full, sheet 10 % | 6.7 / 6.5 (186) | 7.8 / 7.5 (554) | 10.7 / 10.2 (2748) |
-| 20, full, sheet 20 % | 7.0 / 6.8 (197) | 8.0 / 7.8 (626) | 10.4 / 9.9 (4456) |
-| 25, one reef, sheet 20 % | 7.2 / 7.1 (200) | 8.3 / 8.1 (648) | 10.8 / 10.3 (5313) |
-| 38, two reefs, jib 60 %, sheet 30 % | 6.5 / 6.3 (197) | 7.4 / 7.1 (618) | 8.6 / 7.6 (3878) |
+| 10, full, sheet 10 % | 5.9 / 5.7 (129) | 6.7 / 6.7 (254) | 9.1 / 9.1 (233) |
+| 15, full, sheet 10 % | 6.9 / 6.8 (186) | 7.9 / 7.6 (554) | 11.0 / 10.5 (2780) |
+| 20, full, sheet 20 % | 7.2 / 7.0 (197) | 8.1 / 7.9 (626) | 10.7 / 10.2 (4563) |
+| 25, one reef, sheet 20 % | 7.4 / 7.3 (200) | 8.4 / 8.2 (648) | 11.0 / 10.5 (5364) |
+| 38, two reefs, jib 60 %, sheet 30 % | 6.5 / 6.3 (198) | 7.4 / 6.9 (608) | 8.9 / 7.6 (3894) |
 
 Where the wave drag comes from: tank tests of two yacht hulls (Bordogna, TU Delft 2013, fig. 4.7 to 4.10, Fn 0.325, head seas) gave force / (rho g LWL A^2) = 0.205, 0.265, 0.278, 0.184, 0.097 at wave length / LWL = 1.17, 1.32, 1.46, 1.75, 2.05 (mean of both hulls). Fit: 0.28 exp(-(ln(x / 1.42) / 0.36)^2), summed over a Pierson-Moskowitz sea.
 Two versions were tried and dropped: damping power of the hull (too strong in waves shorter than the hull: the sloop lost 1.3 kn at 10 kn) and the curve on the eight waves one by one (almost no loss from 10 to 25 kn, they leave gaps in the sea).
 
-Real Hanse 460 for comparison: about 7.5 kn in 12 to 14 kn on a flat sea at just under 30 deg AWA (Yachting Monthly, estimated by the tester because the log under-read), just over 7 kn in 16 to 20 kn and high waves (YACHT). Here at 13 kn flat: 6.8 / 7.0 / 7.3 kn at TWA 40 / 42.5 / 45 (AWA 25 to 28), and 7.1 at 18 kn in waves.
+Certified speeds (ORC velocity prediction, keelindex.com, read 2026-12-23), kn at TWS 6 / 10 / 14 / 20. Racing sails and crew; the two Firsts are the sloop's size (4.8 t and 3.75 t, LWL 8.7 and 8.8 m) but carry bigger genoas. Compare 110 deg and more with the spinnaker table.
+
+| TWA | First 33.7 | First 31.7 | Hanse 460 |
+|---|---|---|---|
+| 52 | 4.9 / 6.4 / 7.0 / 7.1 | 4.8 / 6.3 / 6.9 / 7.0 | 6.1 / 7.8 / 8.3 / 8.4 |
+| 60 | 5.1 / 6.6 / 7.1 / 7.3 | 5.1 / 6.5 / 7.0 / 7.2 | 6.5 / 8.1 / 8.5 / 8.7 |
+| 75 | 5.3 / 6.7 / 7.3 / 7.7 | 5.2 / 6.7 / 7.2 / 7.6 | 6.7 / 8.3 / 8.8 / 9.2 |
+| 90 | 5.2 / 6.8 / 7.3 / 7.9 | 5.3 / 6.9 / 7.5 / 7.9 | 6.6 / 8.3 / 9.0 / 9.6 |
+| 110 | 5.3 / 7.0 / 7.7 / 8.3 | 5.2 / 6.9 / 7.7 / 8.8 | 6.3 / 8.3 / 9.3 / 10.1 |
+| 135 | 4.6 / 6.5 / 7.4 / 8.6 | 4.5 / 6.5 / 7.4 / 8.8 | 5.4 / 7.7 / 8.8 / 10.3 |
+| 150 | 3.9 / 5.9 / 7.1 / 8.1 | 3.8 / 5.8 / 7.0 / 8.2 | 4.5 / 6.8 / 8.3 / 9.5 |
+
+Until 2026-12-23 the sloop was about 20 % slow at 6 kn of wind and about 10 % at 10 kn. No such figures were found for Endeavour.
+Real Hanse 460, tests: about 7.5 kn in 12 to 14 kn on a flat sea at just under 30 deg AWA (Yachting Monthly, estimated by the tester because the log under-read), just over 7 kn in 16 to 20 kn and high waves (YACHT). Here at 13 kn flat: 6.9 / 7.1 / 7.4 kn at TWA 40 / 42.5 / 45 (AWA 25 to 28).
 Waterline 13.05 m, 12.6 t, main 64 m2 and jib about 50 m2 are the builder's figures. Hull lines, keel, rudder and rig follow the builder's profile drawing, the outline from above the deck plan; the hull's volume and stability come out as before (GM 1.79 m).
 
 ## Wind and sea
@@ -198,9 +211,11 @@ Waterline 13.05 m, 12.6 t, main 64 m2 and jib about 50 m2 are the builder's figu
 ## Handling in a gale (38 kn, full sea, gusts, holding TWA 50)
 
 - **Keep the wave slope force.** Until 2026-12-23 the hull was dragged by the orbital flow but not pushed by the slope that causes it. The flow over the rudder then swung by the whole orbital speed, and the sloop rounded up, stalled and was knocked down in a loop, reefed or not.
-- Sloop: with the sheets at 30 % or more she holds course and bears away in 3 to 4 s. At 15 % under full sail she is off course 14 % of the time; hard in she is overpowered, which is meant to be so.
-- Hanse: holds course from 15 % sheet up. Full sail at 15 % bears away in 17 to 25 s, at 30 % in 5 to 7 s.
-- Endeavour: holds course, but under full sail with the sheets at 20 to 30 % she will not bear away. **Let the sheets out to 70 % or more and she turns in 10 to 15 s, under any sail plan.** Two reefs and 40 % of the jib rolled: 21 to 23 s at 30 % sheet, 11 to 12 s at 80 %.
+- Sloop: with the sheets at 20 to 30 % she holds course and bears away in 3 s. At 15 % under full sail she is off course 10 % of the time; hard in she is overpowered, which is meant to be so.
+- Hanse: holds course from 15 % sheet up. Full sail at 15 % bears away in 19 s, at 20 % in 14 s, at 30 % in 6 s.
+- Endeavour: holds course, but under full sail with the sheets at 15 to 30 % she will not bear away. **Put the helm over and let the sheets out to 70 %: she turns in 10 s, under any sail plan** (sloop 3 s, Hanse 4 s). Two reefs and 40 % of the jib rolled: 26 s at 30 % sheet.
+- Sheets already at 70 % while close-hauled: the sails flap, she slows to half speed and answers late (Endeavour 11 to 20 s).
+- Tried and dropped: a jib that always opens as far as the main. It flapped upwind in a gale and cost 1 to 2 kn at 30 % sheet.
 - The HUD says so: `LET THE SHEET OUT (S) TO TURN AWAY` when the helm is hard away from the wind, heel over 20 deg and sheet under 70 %. Otherwise `EASE (S) / REEF (1)`.
 - Tried and not worth it: stopping the rudder at its stall angle, less helm from heel, and no jib dumping. None of them restored control.
 - `reset()` leaves the sail sides unknown and `_sail` picks the leeward one. Before that a boat put down close-hauled could sail on with the jib backed, 1.4 kn slow. A normal tack brings the jib over by itself in 7 to 15 s.

@@ -34,14 +34,14 @@ const C0 = {
   restWL: 0.08,                        // model-y of the waterline at rest
 
   // hull resistance
-  hullFriction: 36,                    // N/(m/s)^2 (hull skin + form; keel/rudder drag come from the foils)
+  hullFriction: 28,                    // N/(m/s)^2 (hull skin + form; keel/rudder drag come from the foils)
   hullSpeed: 3.7,                      // m/s (1.34*sqrt(LWL ft))
   waveDrag: 750, wavePow: 7,           // N * (u/hullSpeed)^pow
   heelDragK: 1.5,                      // extra resistance factor per rad^2 of heel
   hullDragY: -0.3,
 
-  // keel foil (includes hull lateral resistance)
-  keel: { pos: [0, -1.1, -0.9], area: 3.6, slope: 2.7, stall: 0.30, cd0: 0.008, AR: 3.0, clPost: 1.0, cdPlate: 1.2 },
+  // keel foil (its area includes the side of the hull; cd0 is the fin's friction alone, the hull's is in hullFriction)
+  keel: { pos: [0, -1.1, -0.9], area: 3.6, slope: 2.7, stall: 0.30, cd0: 0.004, AR: 3.0, clPost: 1.0, cdPlate: 1.2 },
   // rudder foil
   rudder: { pos: [0, -0.8, 4.55], area: 0.5, slope: 3.8, stall: 0.36, cd0: 0.012, AR: 3.5, clPost: 1.0, cdPlate: 1.2, maxAngle: 35 * Math.PI / 180 },
   foilRamp: 0.45,                      // depth over which foils reach full immersion
@@ -1357,7 +1357,10 @@ export class Yacht {
     const give = Math.min(C.sailGiveMax, C.sailGive * 0.5 * C.rhoA * sp2) * (1 - sheet) ** 2 + (key === 'main' ? 0
       : C.slideEase * Math.min(1, sp2 / 200) * smooth(0.25, 0.6, Math.atan2(Math.abs(wl_vL.x), Math.abs(wl_vL.z))) * smooth(0.3, 0.8, Math.abs(wl_vL.x))   // keel stalled, sliding sideways: eased until she gathers way
       + clamp((Math.abs(this.heel) - C.dumpHeel) * C.dumpGain, 0, 45));   // knocked down: the crew lets the sheet run until she is back up
-    let lim = (S.limBase + sheet * S.limRange + give) * Math.PI / 180;
+    let open = S.limBase + sheet * S.limRange;
+    // one sheet for both sails, but the jib opens less than the main and would stall on a reach: the crew eases it until it draws, no further than the main
+    if (key === 'jib') open = Math.max(open, Math.min(S.limBase + S.limRange, C.main.limBase + sheet * C.main.limRange, (Math.abs(phi) - C.sailStall) * 180 / Math.PI));
+    let lim = (open + give) * Math.PI / 180;
     // too slow for the rudder and the helm hard over: the crew helps her head up by letting the jib fly
     const slow = 1 - smooth(1, 1.8, -wl_vL.z), assist = slow * smooth(0.2, 0.5, Math.abs(this.rudderAngle));
     if (assist && key === 'jib' && this.rudderAngle * phi < 0) lim += (1.1 - lim) * assist;
