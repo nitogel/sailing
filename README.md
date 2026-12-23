@@ -4,7 +4,7 @@ A 3D sailing simulator that runs in the browser. Trim the sails, race other peop
 
 **Play: [sail.mtrkt.com](https://sail.mtrkt.com)** (free, nothing to install)
 
-![A J-class yacht under full sail](og.jpg)
+![The J-class yacht Endeavour under spinnaker in front of the old town of Hvar](og.jpg)
 
 ## What's in it
 
