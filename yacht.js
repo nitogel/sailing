@@ -49,6 +49,7 @@ const C0 = {
 
   // damping / helm
   yawDamp: 5000, yawDamp2: 12000,      // N m s/rad, N m s^2/rad^2 (hull swept sideways through the water)
+  yawDampU: 4000,                      // N m s/rad per m/s ahead: a long hull under way keeps going where it points. Slender hull 1/4 rhoW pi T^2 (L/2)^2, long keel 1/2 rhoW slope area l^2 / 12
   rollDamp: 9000, rollDamp2: 6000,
   pitchDamp: 40000,
   helmHeel: 520,                       // N m s^2/m^2 per rad heel : weather helm from heel
@@ -82,7 +83,7 @@ const C0 = {
   },
 
   // safety
-  maxSpeed: 25, maxOmega: 4, capsizeHeel: 100 * Math.PI / 180,
+  maxSpeed: 25, maxOmega: 4, capsizeHeel: 100 * Math.PI / 180, turtle: 12,   // s she lies upside down before a wave rolls her back
 
   // ---- size / look / geometry (cosmetic + sizes other modules read through yacht.dims) ----
   dims: { loa: 10, beam: 3.24, draft: 2.1, wake: [4, 4.5, 1] },   // wake = [Kelvin source ahead of origin, stern foam behind it, width scale] (m)
@@ -124,7 +125,7 @@ const ENDEAVOUR = {
   hullFriction: 210, hullSpeed: 6.5, waveDrag: 18000, heelDragK: 0.6, hullDragY: -1.2,
   keel: { pos: [0, -2.7, -0.5], area: 48, slope: 2.2, AR: 2.4 },
   rudder: { pos: [0, -2.0, 15.3], area: 6, slope: 3.4, AR: 2.3 },
-  yawDamp: 1.1e6, yawDamp2: 5.3e6, rollDamp: 1.0e6, rollDamp2: 7e5, pitchDamp: 1.0e7, helmHeel: 25000,
+  yawDamp: 1.1e6, yawDamp2: 5.3e6, yawDampU: 1.4e6, rollDamp: 1.0e6, rollDamp2: 7e5, pitchDamp: 1.0e7, helmHeel: 25000,
   main: { area: 700, AR: 4, ceY: 18, ceBoom: 7, rate: 0.9 },   // ceBoom ~ foot/3 of the 19.5 m boom
   jib: { area: 400, AR: 4.5, ceY: 16.9, ceZ: -13.6, rate: 0.9 },
   spin: { area: 1000, ceY: 21.5, ceZ: -13.7, rate: 0.5, wn: 2, hoist: 20, douse: 10, tack: [0, 2.0, -24.0], head: [0, 47.5, -3.5], bulge: 4, chord: 29, spritLen: 4.4, spritR: 0.1 },
@@ -161,23 +162,23 @@ const ENDEAVOUR = {
     lifelines: { SZ: Array.from({ length: 17 }, (_, i) => -16.8 + i * 2.2), HT: 0.75 },   // stanchions + two wires, as sailed today
   },
 };
-// Hanse 460 (2020s cruiser): LOA 14.0 m (hull 13.75), LWL ~12.4, beam 4.48, draft 2.2 (T-keel: thin fin + lead bulb), ~11.5 t / 3.5 t ballast,
-// 21 m mast, main ~61 m2 + self-tacking jib ~49 m2 + ~150 m2 gennaker, 55 kW saildrive, twin rudders + twin wheels. Mostly the 10 m sloop scaled by 1.4
+// Hanse 460 (2020s cruiser): LOA 14.0 m (hull 13.75), LWL 13.05, beam 4.48, draft 2.2 (T-keel: thin fin + lead bulb), 12.6 t / 3.5 t ballast,
+// 21 m mast, main 64 m2 + self-tacking jib 50 m2 (waterline, weight and sails from the builder's specification) + ~150 m2 gennaker, 55 kW saildrive, twin rudders + twin wheels. Mostly the 10 m sloop scaled by 1.4
 // (L^3 mass, L^2 areas, L^4 stiffness / damping) with the published displacement, ballast, rig and appendage numbers.
 const HANSE460 = {
-  mass: 11500,
+  mass: 12600,
   com: [0, -1.1, 0.1],                 // B (buoyancy points, y -0.7) sits 0.4 m ABOVE G: lead bulb at -2.0 m + wide form give GM ~1.5 m (heel ~8/17/22 deg at TWS 8/12/16 upwind)
   box: [4.2, 3.4, 12.8],
-  buoyStations: 14, buoyZ0: -6.3, buoyZ1: 4.9, buoyAreaTotal: 14.4, buoyY: -0.7,   // z range puts the trimmed COM at ~+0.7 m like the sloop
+  buoyStations: 14, buoyZ0: -6.3, buoyZ1: 4.9, buoyAreaTotal: 15.77, buoyY: -0.7,   // z range puts the trimmed COM at ~+0.7 m like the sloop
   buoyH: 1.4, heaveDamp: 1600,
   wlHull: true, squat: 3.7,
-  hullFriction: 50, hullSpeed: 4.4, waveDrag: 2300, heelDragK: 1.5, hullDragY: -0.4,
+  hullFriction: 50, hullSpeed: 4.51, waveDrag: 2520, heelDragK: 1.5, hullDragY: -0.4,
   keel: { pos: [0, -1.25, -1.3], area: 4.2, slope: 2.6, AR: 2.4 },
   rudder: { pos: [0, -1.25, 6.3], area: 0.4, slope: 3.8, AR: 3.5 },   // ONE blade; rudders[] below places two of them
   rudders: [{ x: -0.92, wash: 0.55 }, { x: 0.92, wash: 0.55 }],
-  yawDamp: 16000, yawDamp2: 50000, rollDamp: 33000, rollDamp2: 30000, pitchDamp: 150000, helmHeel: 1300,
-  main: { area: 61, AR: 4.3, ceY: 8.0, ceBoom: 2.2, rate: 2.4 },
-  jib: { area: 49, AR: 4.5, ceY: 6.8, ceZ: -3.6, rate: 2.4 },
+  yawDamp: 16000, yawDamp2: 50000, yawDampU: 10000, rollDamp: 33000, rollDamp2: 30000, pitchDamp: 150000, helmHeel: 1300,
+  main: { area: 64, AR: 4.3, ceY: 8.0, ceBoom: 2.2, rate: 2.4 },
+  jib: { area: 50, AR: 4.5, ceY: 6.8, ceZ: -3.6, rate: 2.4 },
   spin: { area: 150, ceY: 9.4, ceZ: -5.0, rate: 0.9, wn: 3.2, hoist: 4.5, douse: 3, tack: [0, 1.55, -8.5], head: [0, 19.8, -1.6], bulge: 1.6, chord: 11.4, spritLen: 1.6, spritR: 0.045 },
   mastZ: -1.0,
   windageCdA: 3.5, windageY: 3.2,
@@ -217,6 +218,8 @@ const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const MAIN_TWIST = 0.32;  // main twist with the vang at half
 const JIB_TWIST = 0.4;   // jib twist with the car mid-track
+const GYBE = 0.26;       // rad by the lee at which an eased sail gybes (~15 deg)
+const aloft = (y) => Math.pow(Math.max(y, 0.5) / 10, 0.11);   // wind y metres above the sea as a share of the set wind, which is the one at 10 m (usual power law over open sea)
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 // Shared foil/sail coefficient model: linear to stall, flat-plate beyond.
@@ -1138,8 +1141,9 @@ export class Yacht {
     const wh = this.ocean.getHeight(x, z, 0);
     this.pos.set(x, wh - C.restWL + this.com.y, z);
     this.vel.set(Math.sin(heading), 0, -Math.cos(heading)).multiplyScalar(speed);
-    this.w.set(0, 0, 0); this.spinF = 0;
+    this.w.set(0, 0, 0); this.spinF = 0; this.dry = 1; this.over = 0;
     for (const s of Object.values(this.sails)) { s.theta = 0; s.alpha = 0; s.flap = 0; s.trim = 0; }
+    this.sails.main.side = this.sails.jib.side = 0;    // unknown: _sail takes the leeward side. A jib left on the old side would stay backed close-hauled
     this._syncGroup();
   }
 
@@ -1164,6 +1168,7 @@ export class Yacht {
       const a = C.buoyAreaTotal * bs[i] / bsum;
       this.pts.push({ a, r: new THREE.Vector3(sx * C.buoyRowFrac * bs[i], C.buoyY, zs[i]).sub(this.com) });
     }
+    this.ptA = this.pts.reduce((s, p) => s + p.a, 0); this.ptXX = this.pts.reduce((s, p) => s + p.a * p.r.x ** 2, 0); this.ptZZ = this.pts.reduce((s, p) => s + p.a * p.r.z ** 2, 0);
   }
 
   // ----- physics ----------------------------------------------------------
@@ -1204,7 +1209,7 @@ export class Yacht {
     if (dt > 0) {
       const n = Math.ceil(dt / C.maxSubstep), h = dt / n, t0 = t - dt;
       for (let i = 0; i < n; i++) this._step(h, t0 + (i + 1) * h, wind, sheet);
-      if (!this._finite() || Math.abs(this.heel) > C.capsizeHeel) {
+      if (!this._finite()) {
         this.reset({ x: Number.isFinite(this.pos.x) ? this.pos.x : 0, z: Number.isFinite(this.pos.z) ? this.pos.z : 0, heading: Number.isFinite(this.heading) ? this.heading : 0 });
       }
     }
@@ -1266,8 +1271,8 @@ export class Yacht {
     else { mx = 0; my = S.ceY * (1 - 0.08 * this.jibCar); mz = C.reef.jibLuffZ + (S.ceZ - C.reef.jibLuffZ) * (1 - this.jibF); }
     const rx = mx - com.x, ry = my - com.y, rz = mz - com.z;
     // apparent wind at CE in body frame (mast axis component ignored)
-    const wx = _WL.x - (wl_vL.x + (w.y * rz - w.z * ry));
-    const wz = _WL.z - (wl_vL.z + (w.x * ry - w.y * rx));
+    const k = aloft(my * Math.cos(this.heel)), wx = _WL.x * k - (wl_vL.x + (w.y * rz - w.z * ry));
+    const wz = _WL.z * k - (wl_vL.z + (w.x * ry - w.y * rx));
     const sp2 = wx * wx + wz * wz;
     if (sp2 < 1e-4) return;
     const sp = Math.sqrt(sp2), fx = wx / sp, fz = wz / sp;
@@ -1284,8 +1289,8 @@ export class Yacht {
     if (key === 'main') lim = Math.min(lim, SHR.boom(1 - this.mainFrac));
     sl.lim = lim;
     // boom/sheet kinematics: sail weathervanes to leeward, limited by the sheet
-    let target;
-    if (Math.abs(phi) > 2.6) { if (Math.abs(fx) > 0.03) sl.side = fx < 0 ? -1 : 1; target = sl.side * lim; }
+    let target; sl.side ||= phi < 0 ? -1 : 1;
+    if (Math.abs(phi) > 2.6) { if (sl.side * fx < -Math.sin(Math.min(lim, GYBE))) sl.side = -sl.side; target = sl.side * lim; }   // running: stays out on her side until the wind gets behind the cloth
     else if (key === 'jib') {
       // one working sheet: through a tack the old sheet stays made fast, so the jib backs and pushes the bow onto the new tack;
       // the crew lets it fly (switches sides) once the wind is ~31 deg onto the new side
@@ -1296,7 +1301,7 @@ export class Yacht {
       if (irons) sl.side = -Math.sign(this.rudderAngle);
       target = ws === sl.side && !irons ? clamp(phi, -lim, lim) : sl.side * Math.min(lim, 15 * Math.PI / 180);   // backed: clew held near the shrouds
     }
-    else target = clamp(phi, -lim, lim);
+    else { sl.side = phi < 0 ? -1 : 1; target = clamp(phi, -lim, lim); }
     const dmax = S.rate * h;
     sl.theta += clamp(target - sl.theta, -dmax, dmax);
     const alpha = wrapPi(sl.theta - phi);
@@ -1304,7 +1309,9 @@ export class Yacht {
     // twist changes the mean angle of attack over the height: car aft or vang eased depowers (and luffs aloft), car forward or vang hard powers up (and stalls sooner)
     const ae = Math.sign(alpha) * Math.max(0, Math.abs(alpha) - 0.08 * (key === 'jib' ? this.jibCar : this.vangOpen));
     const [cl, cd] = coef(ae, C.sailSlope, C.sailStall, C.sailClPost, C.sailCd0, S.AR, C.sailCdPlate);
-    const q = 0.5 * C.rhoA * sp2 * S.area * (key === 'main' ? this.mainFrac : 1 - this.jibF);
+    // running, the jib hangs in the wind shadow of the main
+    const lee = key === 'jib' && this.sails.main.side === sl.side ? 1 - 0.5 * this.mainFrac * smooth(2.3, 2.9, Math.abs(phi)) : 1;
+    const q = 0.5 * C.rhoA * sp2 * lee * lee * S.area * (key === 'main' ? this.mainFrac : 1 - this.jibF) * this.dry;
     this._addL(q * (-cl * fz + cd * fx), 0, q * (cl * fx + cd * fz), rx, ry, rz);
   }
 
@@ -1314,8 +1321,8 @@ export class Yacht {
     const S = C.spin, sl = this.sails.spin, w = this.w, com = this.com, F = this.spinF;
     if (F < 0.005) { sl.snap = true; return; }
     const rx = -com.x, ry = S.ceY - com.y, rz = S.ceZ - com.z;
-    const wx = _WL.x - (wl_vL.x + (w.y * rz - w.z * ry));
-    const wz = _WL.z - (wl_vL.z + (w.x * ry - w.y * rx));
+    const k = aloft(S.ceY * Math.cos(this.heel)), wx = _WL.x * k - (wl_vL.x + (w.y * rz - w.z * ry));
+    const wz = _WL.z * k - (wl_vL.z + (w.x * ry - w.y * rx));
     const sp2 = wx * wx + wz * wz;
     if (sp2 < 1e-4) return;
     const sp = Math.sqrt(sp2), fx = wx / sp, fz = wz / sp;
@@ -1331,7 +1338,7 @@ export class Yacht {
     const d = smooth(1.45, 2.9, awa);                              // dead downwind: less lift, more drag
     const cl = S.clMax * e * (1 - 0.9 * d);
     const cd = S.cd * e * (1 + 0.8 * d) + (1 - e) * 0.12 * (0.6 + 0.4 * Math.sin(t * 19) * Math.sin(t * 7.3));
-    const q = 0.5 * C.rhoA * sp2 * S.area * F;
+    const lee = 1 - 0.2 * this.mainFrac * smooth(2.5, 3, awa), q = 0.5 * C.rhoA * sp2 * lee * lee * S.area * F * this.dry;   // flown ahead of the main, so it loses less
     this._addL(q * (cl * sf * fz + cd * fx), 0, q * (-cl * sf * fx + cd * fz), rx, ry, rz);
     sl.alpha = -sf * S.aoa;
   }
@@ -1342,14 +1349,18 @@ export class Yacht {
     _Fw.set(0, -C.mass * g, 0); _Tw.set(0, 0, 0);
     _w.copy(w).applyQuaternion(q);                     // angular velocity (world)
 
-    // --- buoyancy at sample points ---
+    // --- buoyancy at sample points; on the way, the water's slope and velocity averaged over the hull ---
+    const hang = C.buoyH * Math.max(0, -_ax.set(0, 1, 0).applyQuaternion(q).y);   // m; upside down the hull hangs below the points on its bottom
+    let wet = 0, sx = 0, sz = 0, cx = 0, cy = 0, cz = 0;
     for (const p of this.pts) {
       _r.copy(p.r).applyQuaternion(q);
       const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
-      const d = o.getHeight(px, pz, t) - py;
+      const wy = o.getHeight(px, pz, t), d = wy - py + hang;
+      sx += p.a * p.r.x * wy; sz += p.a * p.r.z * wy;
       if (d <= 0) continue;
       let f = C.rhoW * g * p.a * Math.min(d, C.buoyH);
       const vw = o.getVelocity(px, pz, t);
+      wet += p.a; if (vw) { cx += p.a * vw.x; cy += p.a * vw.y; cz += p.a * vw.z; }
       const pvy = vel.y + (_w.z * _r.x - _w.x * _r.z);
       f += C.heaveDamp * ((vw ? vw.y : 0) - pvy) * Math.min(1, d * 4);
       if (f < 0) f = 0;
@@ -1362,9 +1373,8 @@ export class Yacht {
 
     // --- body-frame kinematics ---
     _vL.copy(vel).applyQuaternion(_qi);
-    const vwc = o.getVelocity(this.pos.x, this.pos.z, t);
     _vrel.copy(_vL);
-    if (vwc) _vrel.sub(_t.copy(vwc).applyQuaternion(_qi));
+    if (wet) _vrel.sub(_t.set(cx, cy, cz).divideScalar(wet).applyQuaternion(_qi));
     _ax.set(0, 1, 0).applyQuaternion(_qi);             // world up in body frame
     const heel = Math.atan2(-_ax.x, _ax.y);
     const uf = -_vrel.z;
@@ -1372,6 +1382,10 @@ export class Yacht {
 
     _Fl.set(0, 0, 0); _Tl.set(0, 0, 0);
     const com = this.com;
+    // the slope of a wave pushes the hull exactly as it pushes the water (Froude-Krylov), so she moves with the orbital flow. Without it the flow
+    // past keel and rudder swings by the full orbital speed (+-2.5 m/s in a gale) and the helm goes dead on every other wave
+    const push = g * wet / this.ptA;
+    _Fl.x -= this.mvec.x * push * sx / this.ptXX; _Fl.z -= this.mvec.z * push * sz / this.ptZZ;
 
     // --- hull resistance ---
     const au = Math.abs(uf);
@@ -1394,21 +1408,36 @@ export class Yacht {
 
     // --- propeller: thrust fades with axial speed, applied at the prop below the hull; prop walk in reverse ---
     if (thr) {
-      const f = clamp(1 - Math.sign(thr) * uf / E.vPitch, -0.3, 1.3);
-      this._addL(0, 0, -thr * E.Tmax * f * (thr < 0 ? 0.6 : 1), E.pos[0] - com.x, E.pos[1] - com.y, E.pos[2] - com.z);
+      const back = thr < 0, f = clamp(1 - Math.sign(thr) * uf / (back ? 0.7 * E.vPitch : E.vPitch), -0.3, 1.3);   // the blades are shaped for going ahead: astern they push less and run out of speed sooner
+      this._addL(0, 0, -thr * E.Tmax * f * (back ? 0.5 : 1), E.pos[0] - com.x, E.pos[1] - com.y, E.pos[2] - com.z);
       if (thr < 0) _Tl.y += E.propWalk * thr;   // negative yaw = bow to starboard, stern to port
     }
 
     // --- sails (true wind in body frame) ---
     wind.sample(this.pos.x, this.pos.z, _WL);
     _WL.applyQuaternion(_qi);
+    // Added resistance: pitching into the sea costs way. The Delft tank measured force / (rho g LWL A^2) = 0.28 at its worst on yacht hulls, for waves 1.42 waterlines
+    // long (Bordogna 2013, fig. 4.7-4.10, Fn 0.325). Summed over a Pierson-Moskowitz sea with this peak that makes 8.4e-5 rho g LWL^3 head on. Not taken from the
+    // eight waves one by one: they leave gaps where a real sea has none. Only their directions are used, each with an eighth of the sea
+    this.waveR = 0;                                    // N, the part straight against her
+    if (o.waves && uf > 0) {
+      const L = (C.hullSpeed / 1.249) ** 2, S = o.waves, n = S.K.length, peak = 2 * Math.PI / S.K[0];
+      const k = 8.4e-5 / n * C.rhoW * g * L ** 3 * o.calmAt(this.pos.x, this.pos.z) ** 2 * Math.min(1, uf / (0.325 * Math.sqrt(g * L)));
+      _t.set(0, 0, 1).applyQuaternion(q);
+      for (let i = 0; i < n; i++) {
+        const on = S.dx[i] * _t.x + S.dz[i] * _t.z;    // 1 = straight on the bow
+        if (on < 0) continue;                          // ponytail: seas from astern cost nothing, there are no measurements here for them
+        const F = k * on * on * Math.exp(-1.25 * (1.6 * L * on / peak) ** 2);
+        _Fw.x += F * S.dx[i]; _Fw.z += F * S.dz[i]; this.waveR += F * on;
+      }
+    }
     this._sail('main', C.main, sheet, _vL, h);
     this._sail('jib', C.jib, sheet, _vL, h);
     this._spin(_vL, h, t);
     (this._awLocal ??= new THREE.Vector3()).set(_WL.x - _vL.x, 0, _WL.z - _vL.z);
     // windage of hull + rigging
     {
-      const wx = _WL.x - _vL.x, wz = _WL.z - _vL.z, sp = Math.hypot(wx, wz);
+      const a = aloft(C.windageY), wx = _WL.x * a - _vL.x, wz = _WL.z * a - _vL.z, sp = Math.hypot(wx, wz);
       const k = 0.5 * C.rhoA * (C.windageCdA + C.reef.windMain * (1 - this.mainFrac) + C.reef.windJib * this.jibF) * sp;
       this._addL(k * wx, 0, k * wz, -com.x, C.windageY - com.y, -com.z);
     }
@@ -1420,10 +1449,11 @@ export class Yacht {
 
     // --- helm from heel, damping ---
     _Tl.y += C.helmHeel * Math.sin(heel) * uf * Math.abs(uf);
-    _Tl.y -= C.yawDamp * w.y + C.yawDamp2 * Math.abs(w.y) * w.y;
+    _Tl.y -= (C.yawDamp + C.yawDampU * Math.abs(uf) + C.yawDamp2 * Math.abs(w.y)) * w.y;
     _Tl.z -= C.rollDamp * w.z + C.rollDamp2 * Math.abs(w.z) * w.z;
     _Tl.x -= C.pitchDamp * w.x;
 
+    if (this.over > C.turtle) _Tl.z += Math.sign(heel) * C.mass * g * 0.2 * C.dims.beam;
     // --- integrate ---
     _t.copy(_Fw).applyQuaternion(_qi); _Fl.add(_t);
     _t.copy(_Tw).applyQuaternion(_qi); _Tl.add(_t);
@@ -1431,6 +1461,11 @@ export class Yacht {
     vel.addScaledVector(_t, h);
     w.x += _Tl.x / this.I.x * h; w.y += _Tl.y / this.I.y * h; w.z += _Tl.z / this.I.z * h;
     const sp = vel.length(); if (sp > C.maxSpeed) vel.multiplyScalar(C.maxSpeed / sp);
+    // on her side: masthead and sails in the water give no drive, and dragging them through it slows the roll (implicit, the drag is stiff)
+    this.dry = 1 - smooth(1.4, 1.75, Math.abs(heel));
+    if (this.dry < 1) w.z /= 1 + (1 - this.dry) * 0.5 * C.rhoW * (C.main.area * this.mainFrac * C.main.ceY ** 3 + C.jib.area * (1 - this.jibF) * C.jib.ceY ** 3) * Math.abs(w.z) * h / this.I.z;
+    // past the point of no return she lies upside down. ponytail: a steady push stands in for the wave that rolls her back up; the real wait depends on the sea
+    this.over = Math.abs(heel) > C.capsizeHeel ? this.over + h : Math.abs(heel) < 1.4 ? 0 : this.over;
     const wm = w.length(); if (wm > C.maxOmega) w.multiplyScalar(C.maxOmega / wm);
     this.pos.addScaledVector(vel, h);
     if (wm > 1e-9) { _dq.setFromAxisAngle(_ax.copy(w).divideScalar(wm), wm * h); q.multiply(_dq).normalize(); }
@@ -1456,6 +1491,7 @@ export class Yacht {
     T.vmg = T.speed * Math.cos(T.twa);                                       // + = toward the wind source
     T.sailAngle = this.sails.main.theta;                                     // + = boom to starboard
     T.leeway = T.speed > 0.3 ? Math.atan2(vx * rx + vz * rz, vx * fx + vz * fz) : 0; // + = drifting to starboard
+    T.capsized = Math.abs(this.heel) > C.capsizeHeel;
     T.luff = Math.max(this.sails.main.flap, this.sails.jib.flap);
     T.rudder = this.rudderAngle; T.sheet = this.sheet;
     T.spin = this.spinF; T.spinCollapsed = this.spinF > 0.005 ? this.sails.spin.flap : 0;

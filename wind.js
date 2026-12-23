@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GUST_MAX } from './forecast.js';
+import { sailShadow } from './lee.js';
 
 // Wind: mean speed/direction with OU gusts (+-30%) and slow direction shifts (+-10 deg),
 // plus a spatial gust field that drifts downwind. dir = compass heading the wind blows TOWARD.
@@ -48,7 +49,10 @@ export class Wind {
     const speed = this.speed * (1 + sp);
     const dd = d + Math.sin(along * 0.06 - cross * 0.04) * SPATIAL_DIR * this.gust;
     const f = this.field?.(x, z);   // squalls (weather.js): { gust 0..1, shift rad }, the same for everyone
-    const v = f ? speed * (1 + GUST_MAX * f.gust) : speed, a = f ? dd + f.shift : dd;
+    const a = f ? dd + f.shift : dd;
+    let v = f ? speed * (1 + GUST_MAX * f.gust) : speed;
+    if (this.lee) v *= 1 - this.lee.wind(x, z);                       // behind the land (lee.js)
+    if (this.boats?.length) v *= 1 - sailShadow(this.boats, x, z);    // behind the sails of the other boats
     return out.set(Math.sin(a) * v, 0, -Math.cos(a) * v);
   }
 }

@@ -92,6 +92,7 @@ npm run deploy
 | `spinnaker.js` | Spinnaker shape, artwork and cloth |
 | `water.js`, `fft.js` | The sea: waves, foam, reflections |
 | `wind.js` | Wind, gusts and shifts |
+| `lee.js` | Shelter: weaker wind and lower waves behind land, wind shadows of other boats |
 | `forecast.js`, `weather.js` | The shared weather schedule, and how it looks and sounds |
 | `crew.js`, `crewbody.js`, `crewpose.js` | The people aboard: what they do, their bodies, their arms and legs |
 | `harbour.js`, `harbourpaths.js` | People, gulls and small boats in the harbour |

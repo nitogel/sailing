@@ -4,6 +4,7 @@ import { createPost } from './post.js';
 import { createShadows } from './atmo.js';   // also patches three's fog / shadow shader chunks: keep it ahead of the modules that build materials
 import { createOcean, QUALITY } from './water.js';
 import { Wind } from './wind.js';
+import { createLee } from './lee.js';
 import { Yacht, HULL, _SHIM } from './yacht.js';
 import { createDayNight } from './daynight.js';
 import { createNavLights } from './navlights.js';
@@ -91,6 +92,7 @@ const clouds = createClouds(scene, sun);
 ocean.onMirrorCamera = (cam, rt) => clouds.prepare(renderer, cam, 'refl', rt); // half-res clouds for the water reflection
 const islands = createIslands(scene, MOBILE);
 const spray = createSpray(scene, MOBILE), _windV = new THREE.Vector3(), _windB = new THREE.Vector3();
+const lee = createLee(); wind.lee = lee; ocean.setLee(lee); wind.boats = [];   // what the land and the other boats keep from us
 const windAt = (x, z) => wind.sample(x, z, _windB);   // local true wind (m/s, blowing toward) for the chart's barbs
 spray.setSun(sun);
 const yacht = new Yacht(scene, ocean);
@@ -357,7 +359,8 @@ function updateHud(t) { // speed, heading, wind, heel, rudder, sails, engine liv
   const bf = BFT_KN.filter(k => k <= (T.tws ?? wind.speed) * KN).length;
   const slide = Math.abs(T.leeway), over = Math.abs(T.heel) > 0.56 || (slide > 0.5 && slide < 2.2 && T.speed > 0.8 && T.aws > 8 && T.mainReef < 3);   // laid over, or stalled and sliding sideways
   setText(el.sea, `Bft ${bf} ${tr(BFT_NAME[bf])}`);
-  const warn = yacht.aground ? tr('AGROUND') : over ? tr('EASE (S) / REEF (1)') : '';
+  const warn = T.capsized ? tr('CAPSIZED') : yacht.aground ? tr('AGROUND') : Math.abs(T.heel) > 0.35 && T.sheet < 0.7 && T.rudder * Math.sign(T.twa) < -0.3 ? tr('LET THE SHEET OUT (S) TO TURN AWAY')   // the main holds her bow up: with the sheets out even Endeavour turns
+    : over ? tr('EASE (S) / REEF (1)') : '';
   if (el.warn.textContent !== warn) { el.warn.innerHTML = warn && `<svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg>${warn}`; el.warn.classList.toggle('bad', !!yacht.aground); }
   setText(el.online, net.connected ? tr('● {0} online', net.peers.size + 1) : tr('offline'));
   $('race').classList.toggle('idle', race.state === 'setup');   // no race on: only the headline, the start line and the buttons
@@ -419,6 +422,13 @@ function frame(now) {
     seaWind.x += (Math.sin(wind.baseDir) * wind.baseSpeed - seaWind.x) * a;
     seaWind.y += (-Math.cos(wind.baseDir) * wind.baseSpeed - seaWind.y) * a;
     ocean.setWind(Math.hypot(seaWind.x, seaWind.y), Math.atan2(seaWind.x, -seaWind.y));
+  }
+  lee.update(dt, wind.baseDir, Math.hypot(seaWind.x, seaWind.y), ocean.hs);
+  wind.boats.length = 0;   // boats with sails up shade the water along their apparent wind
+  for (const q of remotes.list()) {
+    const s = net.peers.get(q.id)?.s; if (!s || (s.mh ?? 1) < 0.1 && (s.jF ?? 0) > 0.9 && (s.sF ?? 0) < 0.1) continue;
+    const ax = Math.sin(wind.dir) * wind.speed - Math.sin(q.heading) * (s.v || 0), az = -Math.cos(wind.dir) * wind.speed + Math.cos(q.heading) * (s.v || 0), a = Math.hypot(ax, az) || 1;
+    wind.boats.push({ x: q.x, z: q.z, ux: ax / a, uz: az / a, h: { hanse460: 21, endeavour: 51 }[q.boat] ?? 14 });
   }
   weather.update(dt, camera, rig.now(), dn.dark);
   dn.update(real, yacht.group.position, camera); renderer.toneMappingExposure *= rig.exposure;   // sun/moon/sky/fog/env before anything reads them

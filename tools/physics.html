@@ -1,0 +1,101 @@
+<!doctype html><meta charset="utf-8"><title>measuring...</title>
+<!-- Measures the real yacht.js and prints the tables kept in .claude/rules/physics.md, plus checks: helm in a gale, no gybing back and forth dead downwind, waves cost speed, coming up again after a knockdown and a capsize.
+     Serve the project root and open /tools/physics.html?boat=sloop | hanse460 | endeavour. The title says "done" (or "FAIL") at the end. -->
+<pre id="o"></pre>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { Yacht, _C as C, BOAT } from '../yacht.js';
+import { Wind } from '../wind.js';
+import { createOcean } from '../water.js';
+
+const KN = 1.943844, D = Math.PI / 180, DT = 0.1, slow = { sloop: 1, hanse460: 1.5, endeavour: 3 }[BOAT];   // slow: how much longer the bigger boats take to settle
+const say = (s) => { document.getElementById('o').textContent += s + '\n'; }, rest = () => new Promise((r) => setTimeout(r)), f1 = (x) => x.toFixed(1), W = C.mass * C.g;
+const still = new THREE.Vector3(), flat = { getHeight: () => 0, getVelocity: () => still }, scene = new THREE.Scene(), sea = createOcean(scene, null);
+const y = new Yacht(scene, flat), T = y.telemetry, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+y._updateVisuals = y._wetHull = y.hullFX.update = () => {};
+let wind; const blow = (kn, gust = 0) => { wind = new Wind({ speed: kn / KN, dir: Math.PI, gust, seed: 3 }); };   // from the north
+const bare = { sheet: 1, mainReef: 3, jibFurl: 1 };
+const start = (o, c) => { y.reset(o); y.reefM = c.mainReef ?? 0; y.jibF = c.jibFurl ?? 0; y.spinF = c.spinnaker ? 1 : 0; y.eng.on = !!c.engineOn; y.eng.start = 9; y._updateTelemetry(wind); };
+let I = 0; const helm = (twa) => { const e = wrap(T.twa - twa * D); I = Math.max(-0.6, Math.min(0.6, I + e * DT * 0.3)); return Math.max(-1, Math.min(1, 2.5 * e + I + 2 * slow * y.w.y)); };
+
+// steady sailing on flat water; averages over the last fifth
+function sail(tws, twa, c) {
+  blow(tws); I = 0; start({ heading: -twa * D, speed: 1.5 * Math.sqrt(slow) }, c);
+  const N = 800 * slow, m = { v: 0, heel: 0, lee: 0, awa: 0, aws: 0 }; let n = 0;
+  for (let i = 0; i < N; i++) {
+    y.update(DT, i * DT, wind, { ...c, rudder: helm(twa) });
+    if (i > N * 0.8) { n++; m.v += T.speed * KN; m.heel += Math.abs(T.heel) / D; m.lee += Math.abs(T.leeway) / D; m.awa += Math.abs(T.awa) / D; m.aws += T.aws * KN; }
+  }
+  for (const k in m) m[k] /= n;
+  return Math.abs(wrap(T.twa - twa * D)) < 4 * D ? m : null;   // null: could not hold the angle
+}
+function best(tws, twa, c = {}) { let b = null; for (let s = 0; s <= 10; s++) { const r = sail(tws, twa, { ...c, sheet: s / 10 }); if (r && (!b || r.v > b.v)) b = { ...r, sheet: s / 10 }; } return b; }
+
+// buoyancy at a heel angle, sunk until it carries the boat: moment about the COM
+function hydro(heel, trim) {
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(trim, 0, -heel, 'YXZ')), v = new THREE.Vector3(), hang = C.buoyH * Math.max(0, -v.set(0, 1, 0).applyQuaternion(q).y); let lo = -9, hi = 9, M, P;
+  for (let k = 0; k < 60; k++) {
+    const h = (lo + hi) / 2; let F = M = P = 0;
+    for (const p of y.pts) { v.copy(p.r).applyQuaternion(q); const f = C.rhoW * C.g * p.a * Math.min(Math.max(0, -h - v.y + hang), C.buoyH); F += f; M += v.x * f; P += v.z * f; }
+    if (F > W) lo = h; else hi = h;
+  }
+  return { M, P: Math.abs(P), y: lo - C.com[1] };
+}
+// free decay in calm air: seconds per oscillation of val()
+function period(init, val) {
+  blow(0); start({}, bare); init(); const c = []; let p = val();
+  for (let i = 1; i < 3000 && c.length < 3; i++) { y.update(0.01, i / 100, wind, bare); const v = val(); if (p * v < 0) c.push(i / 100); p = v; }
+  return c.length < 3 ? 'overdamped' : (c[2] - c[0]).toFixed(1) + ' s';
+}
+const turnTo = (x, z, a) => () => y.q.setFromAxisAngle(new THREE.Vector3(x, 0, z), a);
+function stop(c, end) { blow(0); start({ speed: C.hullSpeed }, c); let t = 0, x = 0; while (t < 900) { y.update(DT, t += DT, wind, c); const u = -y.vel.z; if (u < end) break; x += u * DT; } return `${t.toFixed(0)} s, ${x.toFixed(0)} m`; }
+
+await rest(); say(`# ${BOAT}`);
+say(`inertia (pitch, yaw, roll) ${y.I.toArray().map((v) => v.toPrecision(3)).join(' ')} kg m2; mass with added water (sway, heave, surge) ${y.mvec.toArray().map(Math.round).join(' ')} kg; COM z ${y.com.z.toFixed(2)} m`);
+say(`floats with the waterline at model y ${(-hydro(0, 0).y).toFixed(3)}; reserve buoyancy ${f1(y.ptA * C.buoyH * C.rhoW / C.mass)} x weight; GM ${(hydro(2 * D, 0).M / W / Math.sin(2 * D)).toFixed(2)} m, GM along ${f1(hydro(0, D).P * C.trimStiff / W / Math.sin(D))} m`);
+say('righting arm (m) at heel: ' + [10, 20, 30, 45, 60, 75, 90, 110, 130, 150].map((a) => `${a}: ${(hydro(a * D, 0).M / W).toFixed(2)}`).join(', '));
+say(`periods: roll ${period(turnTo(0, 1, 10 * D), () => y.w.z)}, pitch ${period(turnTo(1, 0, 3 * D), () => y.w.x)}, heave ${period(() => { y.pos.y += 0.2; }, () => y.vel.y)}`);
+say('engine, flat calm (kn): ' + [0.25, 0.5, 0.75, 1, -0.6].map((throttle) => { const c = { ...bare, engineOn: true, throttle }; blow(0); start({}, c); for (let i = 0; i < 1200 * slow; i++) y.update(DT, i * DT, wind, c); return `${throttle}: ${f1(T.speed * KN)}`; }).join(', '));
+say(`from hull speed (${f1(C.hullSpeed * KN)} kn): coasts to 1 kn in ${stop(bare, 0.5)}; full astern stops her in ${stop({ ...bare, engineOn: true, throttle: -0.6 }, 0.05)}`);
+{ const c = { ...bare, engineOn: true, throttle: 0.6 }; blow(0); start({ speed: C.hullSpeed * 0.7 }, c); let t = 0, a = 0, p, r = 0; for (; t < 30 * slow; t += DT) y.update(DT, t, wind, c);
+  const v = T.speed, x = y.pos.x, z = y.pos.z, t0 = t; p = T.heading; while (a < 2 * Math.PI && t - t0 < 400) { y.update(DT, t += DT, wind, { ...c, rudder: 1 }); a += Math.abs(wrap(T.heading - p)); p = T.heading; r = Math.max(r, Math.hypot(y.pos.x - x, y.pos.z - z)); }
+  say(`full circle under engine from ${f1(v * KN)} kn, helm hard over: ${(t - t0).toFixed(0)} s, ${r.toFixed(0)} m across, ${f1(T.speed * KN)} kn at the end`); }
+
+const row = (r) => r ? `${f1(r.v)} / ${r.heel.toFixed(0)} / ${r.sheet * 100}` : 'cannot hold';
+for (const [name, c, list, angles] of [['main + jib', {}, [6, 10, 14, 20], [40, 45, 52, 60, 75, 90, 110, 135, 150, 180]], ['with spinnaker', { spinnaker: true }, [6, 10, 14], [90, 110, 135, 150, 180]]]) {
+  say(`\n${name}: boat speed kn / heel deg / best sheet %\n| TWA | ${list.map((t) => `TWS ${t}`).join(' | ')} |\n|${'---|'.repeat(list.length + 1)}`);
+  for (const a of angles) { const l = []; for (const t of list) { l.push(row(best(t, a, c))); await rest(); } say(`| ${a} | ${l.join(' | ')} |`); }
+}
+say('\nbest speed made good to windward (TWA, kn): '); for (const t of [6, 10, 14, 20]) { let b = [0, 0]; for (let a = 33; a <= 57; a += 3) { const r = best(t, a), v = r ? r.v * Math.cos(a * D) : 0; if (v > b[1]) b = [a, v]; await rest(); } say(`TWS ${t}: ${b[0]} deg, ${f1(b[1])}`); }
+
+// --- in waves, with gusts off so that the flat-water run compares
+let t = 0; const rough = (kn, gust) => { y.ocean = sea; blow(kn, gust); I = 0; sea.setWind(kn / KN, Math.PI); for (let i = 0; i < 400; i++) sea.update(t += DT, null); };
+const tick = (c, rudder) => { for (let i = 0; i < 3; i++) { wind.update(DT / 3); if (y.ocean === sea) sea.update(t += DT / 3, null); else t += DT / 3; y.update(DT / 3, t, wind, { ...c, rudder }); } };
+const upwind = (kn, c) => { start({ z: 6000, heading: -50 * D, speed: 3 * Math.sqrt(slow) }, c); let v = 0, r = 0, n = 0; for (let i = 0; i < 1200 * slow; i++) { tick(c, helm(50)); if (i > 400 * slow) { n++; v += T.speed * KN; r += y.waveR; } } return [v / n, r / n]; };
+const loss = [];
+say('\nupwind at TWA 50, flat water against the sea of that wind:\n| TWS | sails | flat kn | in waves kn | added resistance N |\n|---|---|---|---|---|');
+for (const [kn, c, name] of [[10, { sheet: 0.1 }, 'full, sheet 10'], [15, { sheet: 0.1 }, 'full, sheet 10'], [20, { sheet: 0.2 }, 'full, sheet 20'], [25, { sheet: 0.2, mainReef: 1 }, 'reef 1, sheet 20'], [38, { sheet: 0.3, mainReef: 2, jibFurl: 0.4 }, 'reef 2, jib 60 %, sheet 30']]) {
+  y.ocean = flat; blow(kn); I = 0; const [a] = upwind(kn, c); await rest(); rough(kn, 0); const [b, r] = upwind(kn, c); await rest();
+  loss.push(a - b); say(`| ${kn} | ${name} | ${f1(a)} | ${f1(b)} | ${r.toFixed(0)} |`);
+}
+
+// --- checks
+const checks = [], check = (what, ok) => { checks.push(ok); say(`${what}: ${ok ? 'ok' : 'FAIL'}`); };
+say('');
+// dead downwind in a steady wind the boom must stay out on one side
+{ y.ocean = flat; blow(10); I = 0; const c = { sheet: 1 }; start({ heading: Math.PI, speed: 2 }, c); let n = 0, side = 0;
+  for (let i = 0; i < 900; i++) { y.update(DT, i * DT, wind, { ...c, rudder: helm(180) }); const q = Math.abs(y.sails.main.theta) > 0.35 ? Math.sign(y.sails.main.theta) : 0; if (q && side && q !== side) n++; side = q || side; }
+  check(`gybe check: the boom changes sides ${n} times in 90 s of running dead downwind`, n === 0); await rest(); }
+check(`wave check: the 38 kn sea costs ${f1(loss.at(-1))} kn upwind`, loss.at(-1) > 0.1);
+// 38 kn with gusts and the full sea, two reefs, 40 % of the jib rolled, sheets at 30 %: she must hold 50 deg and then bear away
+{ rough(38, 1); const c = { mainReef: 2, jibFurl: 0.4, sheet: 0.3 }; let off = 0, away = 0;
+  start({ z: 6000, heading: -50 * D, speed: 3 * Math.sqrt(slow) }, c);
+  for (let i = 0; i < 600 * slow; i++) { tick(c, helm(50)); if (i > 100 && Math.abs(wrap(T.twa - 50 * D)) > 20 * D) off++; }
+  while (Math.abs(T.twa) < 100 * D && away < 60) { tick(c, -1); away += DT; }
+  check(`gale check: off course by over 20 deg for ${f1(off * DT)} s of ${60 * slow}, bears away to 100 deg in ${f1(away)} s`, off < 30 * slow && away < 10 * slow); }
+// laid flat she comes up by herself, upside down only when the sea has rolled her back
+{ const roll = (deg) => { y.ocean = flat; blow(5); start({ heading: -90 * D, speed: 1 }, {}); y.q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -deg * D)); let t = 0; while (t < 150 && (t < 1 || Math.abs(T.heel) > 30 * D)) y.update(DT, t += DT, wind, { sheet: 0.5 }); return t; };
+  const a = roll(90), b = roll(150); check(`capsize check: up again ${f1(a)} s after lying at 90 deg, ${f1(b)} s after 150 deg`, a < 5 * slow && b > C.turtle && b < 100); }
+document.title = checks.every(Boolean) ? 'done' : 'FAIL';
+</script>

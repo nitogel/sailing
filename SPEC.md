@@ -34,6 +34,7 @@ World axes: Y up. Compass heading 0 = north = -Z, increasing clockwise (east = +
 | `camera.js` | `createCameraRig({...})`: views, handheld motion, lens drops, photo mode. `rig.frozen` pauses the world (offline only) |
 | `rigsound.js` | `createRigSound()`: rigging and hull noises, synthesised as they happen |
 | `wind.js` | `class Wind` |
+| `lee.js` | `createLee(height?)`, `sailShadow(boats, x, z)`: what land and other sails do to wind and waves (pure, `lee.test.mjs`) |
 | `yacht.js` | `class Yacht` |
 | `main.js` | glue: renderer, sky, lights, camera, input, HUD, loop |
 
@@ -83,12 +84,21 @@ export class Yacht {
 Physics (rigid body, semi-implicit Euler, substep to dt<=1/120):
 - State: position, quaternion, linear vel, angular vel. Mass ~4500 kg, inertia tensor from box approx.
 - **Buoyancy**: ~24 hull sample points (two rows along length, plus keel bulb ballast low). Each point: submerged depth d = ocean.getHeight(x,z,t) - y; force = rho*g*V_i*clamp(d/h,0,1) up, applied at point → natural heave/pitch/roll on waves. Plus damping relative to `ocean.getVelocity`.
+- **Waves push sideways too**: the slope of the water, averaged over the hull, accelerates the boat as it does the water (`-g * slope`), and keel and rudder see the hull-averaged orbital velocity. Without the first the helm goes dead in a gale.
+- **Waves cost speed**: added resistance from towing-tank measurements on yacht hulls, summed over a Pierson-Moskowitz sea; nothing from seas astern.
+- **Wind grows with height** (`(y / 10 m)^0.11`): each sail gets the wind at its own centre of effort, the set wind is the one at 10 m.
+- **Shelter** (`lee.js`): behind land the wind is weaker and the waves are lower, because they grow with the open water upwind. A 40 m grid over the map, solved in one sweep when the wind changes; `Wind.sample`, `calmAt` and the ocean shaders all read it.
+- **Wind shadows of sails**: other players' boats take the wind downwind of their apparent wind; running, the main takes half of the jib's wind.
+- **Running**: an eased sail stays out on its side until the wind is ~15 deg by the lee, then gybes.
+- Results (polars, periods, stopping distances, gale handling) are in `.claude/rules/physics.md`; `tools/physics.html` measures them again.
 - **Ballast righting**: centre of mass low (keel bulb), so heel produces righting moment via buoyancy shift + explicit righting arm term if needed.
 - **Hydrodynamics** in boat frame: forward drag (skin + wave-making rising steeply near hull speed 1.34*sqrt(LWL_ft) ≈ 4 m/s), large lateral resistance from keel as a foil (lift ∝ leeway angle, gives realistic leeway 3–6°), yaw damping.
 - **Rudder**: foil at stern, lift ∝ water flow speed² × rudder angle (±35°) → yaw torque; ineffective when stopped.
 - **Sail aerodynamics**: apparent wind = true wind − boat velocity. Boom rotates freely within ±(sheet*85° + 5°) limit, swings to leeward (sail settles where wind pushes it, clamped by sheet; luffs if pointed into wind). Angle of attack α between apparent wind and sail chord. Cl(α) ~ 2π·α rising to ~1.4 at ~20°, stall beyond, Cd = 0.05 + Cl²/(π·AR) + stall drag (~1.2 at 90°). Force = 0.5·ρ_air·A·|AWS|²·(Cl,Cd), applied at centre of effort ~6 m above deck → heel moment. Main 25 m², jib 15 m² (jib follows main sheet). Luffing sails flap visually (vertex jitter) and produce ~no lift. No-go zone emerges naturally (~40° to true wind).
 - Sail meshes visually bulge with the force and rotate with boom.
-- Clamp everything against NaN; reset if capsized/NaN.
+- **Knockdown and capsize**: past 80 deg the sails are in the water and stop driving, so wind alone lays her flat but no further and she comes up. Past ~110 deg she stays upside down until the sea rolls her back (12 s, then a steady push). Never reset for heel.
+- **Turning**: besides the rudder and yaw damping, a hull under way resists being turned in proportion to her speed.
+- Clamp everything against NaN; reset if NaN.
 
 ## main.js
 

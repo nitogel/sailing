@@ -96,6 +96,8 @@ vec2 cascUV(vec4 c, vec2 p) { // world xz -> cascade uv (rotated, per-cascade of
 const CALM_GLSL = `float calmF(vec2 p) { vec2 q = abs(p - vec2(${CALM.cx.toFixed(2)}, ${CALM.cz.toFixed(2)})) - vec2(${CALM.hx.toFixed(2)}, ${CALM.hz.toFixed(2)});
   return mix(${CALM.min.toFixed(3)}, 1.0, smoothstep(0.0, ${CALM.feather.toFixed(2)}, max(q.x, q.y)))
     * mix(${BAY.calm.toFixed(3)}, 1.0, smoothstep(${BAY.R.toFixed(1)}, ${(BAY.R + BAY.feather).toFixed(1)}, distance(p, vec2(${BAY.x.toFixed(1)}, ${BAY.z.toFixed(1)})))); }   // harbour (marina.js) and bay (anchorage.js) calm zones`;
+// sheltered water behind the land (lee.js): looked up per vertex and handed on as vLee, the fragment shader has no texture unit to spare
+const LEE_GLSL = `uniform sampler2D uLee; uniform vec4 uLeeB; float leeF(vec2 p) { return textureLod(uLee, (p - uLeeB.xy) / uLeeB.zw, 0.0).r; }`;
 
 const VERT = /* glsl */`
 #define NW ${NW}
@@ -111,7 +113,7 @@ varying vec3 vWake;       // x: stern strip foam, y: bow-wave foam, z: wake wave
 varying vec3 vWorld;
 varying vec3 vNrm;
 varying float vDet;
-varying float vH;
+varying float vH, vLee;
 #ifdef USE_FFT
 uniform sampler2D uD0;    // (Dx, h, Dz, 1-detJ) per cascade
 uniform sampler2D uD1;
@@ -131,6 +133,7 @@ vec4 cascD(sampler2D tx, vec4 c, vec2 p, float sp) { // mip chosen so the texel 
 }
 #endif
 ${CALM_GLSL}
+${LEE_GLSL}
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec2 p = wp.xz;
@@ -159,7 +162,8 @@ void main() {
   d += f0.xyz + f1.xyz + f2.xyz;
   compF = f0.w + f1.w + f2.w;
 #endif
-  { float cK = calmF(p) * (1.0 - smoothstep(650.0, 1000.0, max(abs(position.x), abs(position.z))));   // the grid gets too coarse out there: waves would alias into streaks, roughness stands in for them
+  vLee = leeF(p);
+  { float cK = min(calmF(p), vLee) * (1.0 - smoothstep(650.0, 1000.0, max(abs(position.x), abs(position.z))));   // the grid gets too coarse out there: waves would alias into streaks, roughness stands in for them
     d *= cK; nxz *= cK; ny = 1.0 - (1.0 - ny) * cK; compF *= cK; jxx = 1.0 - (1.0 - jxx) * cK; jzz = 1.0 - (1.0 - jzz) * cK; jxz *= cK; }
   // ---- yacht wake: each trail sample emits a ring (radius = 0.333*U*age -> ~19.5 deg wedge envelope)
   float wh = 0.0, strip = 0.0, bowF = 0.0;
@@ -214,7 +218,7 @@ varying vec3 vWake;
 varying vec3 vWorld;
 varying vec3 vNrm;
 varying float vDet;
-varying float vH;
+varying float vH, vLee;
 varying vec3 vBow;
 #ifdef USE_FFT
 uniform sampler2D uD0;
@@ -225,11 +229,13 @@ ${CASC_GLSL}
 vec4 cascD(sampler2D tx, vec4 c, vec2 p) { vec4 t = textureLod(tx, cascUV(c, p), 0.0); return vec4(c.y * t.x + c.z * t.z, t.y, c.y * t.z - c.z * t.x, t.w); }
 #endif
 ${CALM_GLSL}
+${LEE_GLSL}
 void main() {
   vec3 wp = position;
   float comp = 0.0;
+  vLee = leeF(wp.xz);
 #ifdef USE_FFT
-  float cK = calmF(wp.xz);
+  float cK = min(calmF(wp.xz), vLee);
   vec4 f = cascD(uD0, uCasc[0], wp.xz) + cascD(uD1, uCasc[1], wp.xz) + cascD(uD2, uCasc[2], wp.xz);
   wp.y += f.y * cK; comp = f.w * cK;
 #endif
@@ -262,7 +268,7 @@ varying vec3 vWake;
 varying vec3 vWorld;
 varying vec3 vNrm;
 varying float vDet;
-varying float vH;
+varying float vH, vLee;
 #ifdef USE_FFT
 uniform sampler2D uS0;    // (slope x, slope z) per cascade
 uniform sampler2D uS1;
@@ -389,7 +395,7 @@ void main() {
   vec2 wp2 = vWorld.xz;
 
   // ---- surface slope (as -slope: N = (sl.x, 1, sl.y)): Gerstner (per vertex) + FFT detail (per pixel)
-  float calmK = calmF(wp2);
+  float calmK = min(calmF(wp2), vLee);
   // persistent foam (r: whitecaps, g: wake). The wake value is also its freshness: 1 at the transom, e-folding with age
   float acc = 0.0, accW = 0.0;
 #ifdef USE_FOAMACC
@@ -806,9 +812,11 @@ export function createOcean(scene, renderer) {
   }
 
   // ponytail: wake displacement (vertex shader only, ~0.2 m) is not included in getHeight/getNormal; add if buoyancy needs it.
+  let lee = null, leeV = -1;
+  const calm = (x, z) => (lee ? Math.min(calmAt(x, z), lee.wave(x, z)) : calmAt(x, z));   // share of the wave height left here; the shaders' min(calmF, vLee)
   function getHeight(x, z, t) {
     findSource(x, z, t);
-    return src[2] * calmAt(x, z);
+    return src[2] * calm(x, z);
   }
 
   function getNormal(x, z, t) {
@@ -822,7 +830,7 @@ export function createOcean(scene, renderer) {
       nz -= dz[i] * kA * Math.cos(th);
       ny -= kA * Math.sin(th);
     }
-    const c = calmAt(x, z);
+    const c = calm(x, z);
     return new THREE.Vector3(nx * c, 1 - (1 - ny) * c, nz * c).normalize();
   }
 
@@ -838,7 +846,7 @@ export function createOcean(scene, renderer) {
       vz += dz[i] * aw * s;
       vy -= aw * c;
     }
-    const c = calmAt(x, z);
+    const c = calm(x, z);
     return new THREE.Vector3(vx * c, vy * c, vz * c);
   }
 
@@ -870,7 +878,9 @@ export function createOcean(scene, renderer) {
     minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true,
     depthTexture: new THREE.DepthTexture(4, 4) }) : null;
 
+  const open = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat); open.needsUpdate = true;   // no land: open sea everywhere
   const uniforms = {
+    uLee: { value: open }, uLeeB: { value: new THREE.Vector4(0, 0, 1, 1) },
     uWave: { value: Array.from({ length: NW }, () => new THREE.Vector4()) },
     uPhase: { value: new Array(NW).fill(0) },
     uWakeP: { value: Array.from({ length: NT }, () => new THREE.Vector4()) },
@@ -1072,6 +1082,7 @@ export function createOcean(scene, renderer) {
   function update(t, camera) {
     const dt = lastT === null ? 0 : clamp(t - lastT, 0, 0.1);
     lastT = t;
+    if (lee && lee.version !== leeV) { leeV = lee.version; uniforms.uLee.value.needsUpdate = true; }
     // advance phases to t with the OLD params, then smooth/recompute
     for (let i = 0; i < NW; i++) phase[i] += OMEGA[i] * (t - tRef);
     tRef = t;
@@ -1213,7 +1224,8 @@ export function createOcean(scene, renderer) {
   }
 
   return {
-    mesh, setWind, renderDepth, makePatch, pushWake, setBoat: (w) => uniforms.uWakeLen.value.set(w[0], w[1], w[2]), update, renderReflection, getHeight, getNormal, getVelocity,
+    mesh, setWind, renderDepth, makePatch, pushWake, setBoat: (w) => uniforms.uWakeLen.value.set(w[0], w[1], w[2]), update, renderReflection, getHeight, getNormal, getVelocity, waves: { K, dx, dz }, calmAt: calm, get hs() { return hs; },
+    setLee(l) { lee = l; const t = new THREE.DataTexture(l.data, l.W, l.H, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; uniforms.uLee.value = t; uniforms.uLeeB.value.set(...l.box); leeV = -1; },
     get onMirrorCamera() { return onMirrorCamera; }, set onMirrorCamera(f) { onMirrorCamera = f; },
     get planarReflection() { return planarEnabled; }, set planarReflection(v) { planarEnabled = !!v; },
     features: { fft: !!fft, planar: !!reflRT, persistentFoam: !!foamRT },

@@ -1,0 +1,226 @@
+---
+paths:
+  - "yacht.js"
+  - "wind.js"
+  - "water.js"
+  - "fft.js"
+  - "anchor.js"
+  - "anchorage.js"
+  - "forecast.js"
+  - "weather.js"
+  - "course.js"
+  - "race.js"
+  - "islands.js"
+  - "spinnaker.js"
+  - "instruments.js"
+  - "tools/physics.html"
+---
+
+# Physics: formulas and results
+
+Use these numbers. Do not derive or measure them again unless the code behind them changed.
+
+- Measured 2026-12-23 with the real `yacht.js` in `tools/physics.html?boat=sloop|hanse460|endeavour` (open it on the dev server; the title says `done` or `FAIL`). It takes about 30 s for the sloop, longer for the bigger boats.
+- After changing a constant in `C0` / `ENDEAVOUR` / `HANSE460`, or `coef`, `_foil`, `_sail`, `_spin`, `_step`: run the page for each boat, update the tables below, and make sure the gybe, wave, gale and capsize checks still say `ok`.
+- The constants themselves live in `yacht.js` (`C0` and the two overrides) and are not copied here, except where a result needs them.
+
+## Units and signs
+
+SI and radians in the code, knots and degrees in the HUD and in the tables here. 1 m/s = 1.943844 kn.
+Model frame: +X starboard, +Y up, -Z bow. Origin = waterline amidships. Heading 0 = north = -Z, clockwise.
+`wind.dir` = where the wind blows TO. TWA and AWA are where it comes FROM: + = starboard. Heel + = to starboard. Leeway + = drifting to starboard. Rudder + = turn to starboard.
+Water 1025 kg/m3, air 1.225 kg/m3, g 9.81.
+
+## Forces (per 1/120 s substep, `_step`)
+
+| What | Formula |
+|---|---|
+| Lift, drag (`coef`) | attached: Cl = slope * a, Cd = cd0 + Cl^2 / (0.85 pi AR). Past `stall` it blends over 0.2 rad into a flat plate: Cl = clPost * sin 2a, Cd = cdPlate * sin^2 a |
+| Sail | q = 1/2 * 1.225 * AWS^2 * area. Peak Cl 1.36 at 17.8 deg, so the most a sail gives is 0.221 N per m2 per kn^2 of AWS |
+| Wind aloft | set wind * (height above the sea / 10 m)^0.11, taken at the centre of each sail (and of the windage), lower when she heels. The HUD shows the wind at 10 m |
+| Own sails | running (AWA 132 to 166 deg) the main takes up to 50 % of the jib's wind when both are on one side, and 20 % of the spinnaker's (143 to 172 deg) |
+| Land (`lee.js`) | wind lost = 65 % right behind land of 30 m or more in game height, fading to 1/e over 8 heights. The set wind is what the open sea has |
+| Other boats (`sailShadow`) | up to 45 % lost along her apparent wind, fading over 4 mast heights, 0.25 mast + 12 % of the distance wide. 40 m behind a sloop: 25 % less wind |
+| On her side | sails give nothing from 80 to 100 deg of heel, and dragging them through the water slows the roll |
+| Trim gauge | 0 = 9.7 deg angle of attack, -1 luffing, +1 stalled |
+| Boom / jib limit | main 5 + 85 * sheet deg (stopped by the shrouds), jib 9 + 45 * sheet deg, both + `sailGive` 0.08 deg per Pa * (1 - sheet)^2, at most 20 |
+| Running (over 149 deg AWA) | the boom stays out on its side until the wind is 15 deg by the lee, then it gybes. Without that margin it swung across 95 times in 75 s dead downwind |
+| Crew eases the jib only | past 0.5 rad (29 deg) of heel, or when sliding sideways. The main moves only with the wind and the player's sheet and vang |
+| Keel, rudder (`_foil`) | q = 1/2 * 1025 * flow^2 * area, flow = relative to the water. Rudder range 35 deg, but it stalls at 20.6 |
+| Hull drag | (hullFriction + foldDrag) u^2 + waveDrag (u / hullSpeed)^7, all * (1 + heelDragK * heel^2) |
+| Buoyancy | per point: 1025 g * area * min(depth, buoyH), straight up |
+| Wave slope | acceleration = -g * slope of the water, averaged over the hull (Froude-Krylov), times the wet share of the hull |
+| Added resistance in waves | 8.4e-5 * 1025 g * LWL^3 head on, * on^2 * exp(-1.25 (1.6 LWL on / longest wave)^2), on = cosine to the wave; averaged over the directions of the eight waves, pushing the way each runs. Grows with u up to Froude number 0.325. Nothing from astern |
+| Water speed at the foils | orbital velocity averaged over the wet hull points |
+| Weather helm from heel | helmHeel * sin(heel) * u^2 |
+| Yaw damping | (yawDamp + yawDampU u + yawDamp2 |w|) w. yawDampU: slender hull 1/4 rho pi T^2 (LWL/2)^2, long keel 1/2 rho slope area l^2 / 12 |
+| Engine | Tmax * throttle * (1 - u / vPitch); astern half the thrust and 0.7 vPitch; prop wash over the rudder only ahead |
+
+Side force at stall, N, u in m/s: keel 1490 u^2 / 1680 u^2 / 16200 u^2, one rudder blade 350 u^2 / 280 u^2 / 3760 u^2 (sloop / Hanse, which has two / Endeavour).
+Yaw moment of the rudder at stall, N m: 1350 u^2 / 3130 u^2 (both blades) / 51900 u^2. It grows with u^2, so a slow boat has almost no helm.
+
+## The boats
+
+| | sloop | hanse460 | endeavour |
+|---|---|---|---|
+| mass, kg | 4500 | 12600 | 143000 |
+| with added water: sway / heave / surge, t | 8.1 / 7.65 / 4.86 | 22.7 / 21.4 / 13.6 | 257 / 243 / 154 |
+| inertia pitch / yaw / roll, kg m2 | 5.71e4 / 4.20e4 / 1.54e4 | 2.95e5 / 2.19e5 / 7.97e4 | 2.55e7 / 1.83e7 / 2.42e6 |
+| COM z (computed at build time), m | 0.71 | 0.71 | 1.50 |
+| GM across / along, m | 1.61 / 19.8 | 1.81 / 22.3 | 3.15 / 43.4 |
+| reserve buoyancy, x weight | 2.6 | 1.8 | 2.5 |
+| period roll / pitch / heave, s | 3.1 / 1.8 / 2.1 | 3.9 / 2.0 / 2.4 | 4.8 / 4.5 / 3.1 |
+| hull speed, kn | 7.2 | 8.8 | 12.6 |
+| hull drag at hull speed, N (upright, folded prop) | 1270 | 3640 | 29400 |
+| engine at 25 / 50 / 75 / 100 %, kn | 4.8 / 5.7 / 6.1 / 6.5 | 5.9 / 6.9 / 7.5 / 7.8 | 6.4 / 8.1 / 9.0 / 9.6 |
+| engine full astern (-0.6), kn | 4.5 | 5.6 | 6.4 |
+| coasting from hull speed to 1 kn | 138 s, 154 m | 284 s, 334 m | 511 s, 694 m |
+| full astern from hull speed to a stop | 12 s, 19 m | 19 s, 37 m | 50 s, 129 m |
+| full circle at 60 % throttle, helm hard over | 18 s, 13 m | 28 s, 25 m | 58 s, 48 m |
+| tack at 12 kn, s | 8 | 10 | 22 |
+
+Righting arm (m) against heel. Below zero she stays upside down.
+
+| heel | 10 | 20 | 30 | 45 | 60 | 75 | 90 | 110 | 130 | 150 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| sloop | 0.28 | 0.52 | 0.72 | 0.81 | 0.69 | 0.52 | 0.30 | -0.02 | -0.32 | -0.42 |
+| hanse460 | 0.31 | 0.59 | 0.81 | 0.86 | 0.77 | 0.61 | 0.40 | 0.09 | -0.23 | -0.41 |
+| endeavour | 0.54 | 1.04 | 1.46 | 1.88 | 1.97 | 1.81 | 1.50 | 0.94 | 0.34 | 0.04 |
+
+- From 90 deg she is up again in 2.4 / 3.1 / 4.4 s, from 150 deg in 37 / 40 / 55 s: after 12 s (`turtle`) a steady push of 0.2 beams x weight stands in for the wave that rolls her back.
+- 64 kn with full sail lays them down to 88 / 93 / 84 deg and never further, so in play a boat gets knocked flat but does not turn over. The sea has no breaking waves, which is what capsizes a real yacht.
+- Turning circles are set by the 35 deg rudder limit and its distance from the keel. Tried and dropped: leaving the sideways added mass out of the centripetal load (circles got tighter, 41 to 34 m for Endeavour).
+
+## Polars
+
+Flat water, steady wind, full sail, the sheet that gives the most speed (tried in steps of 10 %).
+Each cell: boat speed kn / heel deg / sheet %. The dead downwind row is rough (Endeavour at TWS 20 has given 10.0 to 10.7).
+
+Sloop:
+
+| TWA | TWS 6 | TWS 10 | TWS 14 | TWS 20 |
+|---|---|---|---|---|
+| 40 | 3.2 / 3 / 0 | 4.9 / 9 / 0 | 5.9 / 15 / 0 | 6.5 / 23 / 0 |
+| 45 | 3.5 / 3 / 0 | 5.3 / 9 / 0 | 6.3 / 16 / 0 | 6.8 / 28 / 0 |
+| 52 | 3.9 / 3 / 10 | 5.7 / 9 / 10 | 6.7 / 15 / 10 | 7.3 / 25 / 10 |
+| 60 | 4.1 / 3 / 10 | 6.0 / 8 / 10 | 6.9 / 13 / 20 | 7.6 / 23 / 20 |
+| 75 | 4.3 / 2 / 30 | 6.1 / 6 / 30 | 7.1 / 10 / 30 | 7.9 / 16 / 30 |
+| 90 | 4.1 / 1 / 40 | 6.0 / 4 / 40 | 7.0 / 7 / 40 | 8.1 / 12 / 50 |
+| 110 | 3.8 / 1 / 60 | 5.8 / 2 / 60 | 6.8 / 3 / 70 | 8.1 / 6 / 70 |
+| 135 | 3.2 / 0 / 100 | 4.9 / 1 / 70 | 6.2 / 2 / 70 | 7.5 / 3 / 80 |
+| 150 | 2.8 / 0 / 100 | 4.5 / 0 / 100 | 5.9 / 1 / 100 | 7.3 / 1 / 100 |
+| 180 | 2.3 / 0 / 100 | 3.7 / 0 / 100 | 5.0 / 1 / 100 | 6.5 / 2 / 100 |
+
+Hanse 460:
+
+| TWA | TWS 6 | TWS 10 | TWS 14 | TWS 20 |
+|---|---|---|---|---|
+| 40 | 4.0 / 4 / 0 | 6.0 / 9 / 0 | 6.9 / 15 / 0 | 7.6 / 23 / 0 |
+| 45 | 4.6 / 5 / 0 | 6.5 / 11 / 0 | 7.4 / 18 / 0 | 7.9 / 28 / 0 |
+| 52 | 5.1 / 5 / 0 | 7.0 / 11 / 0 | 7.9 / 18 / 0 | 8.4 / 25 / 10 |
+| 60 | 5.4 / 4 / 10 | 7.4 / 11 / 10 | 8.3 / 18 / 10 | 8.9 / 23 / 20 |
+| 75 | 5.8 / 4 / 20 | 7.7 / 9 / 20 | 8.5 / 11 / 30 | 9.3 / 20 / 30 |
+| 90 | 5.7 / 2 / 30 | 7.3 / 5 / 30 | 8.5 / 9 / 40 | 9.4 / 14 / 40 |
+| 110 | 4.9 / 1 / 50 | 7.2 / 3 / 50 | 8.6 / 4 / 100 | 9.3 / 7 / 70 |
+| 135 | 3.9 / 0 / 90 | 6.1 / 1 / 90 | 7.6 / 2 / 100 | 9.0 / 4 / 100 |
+| 150 | 3.5 / 0 / 100 | 5.5 / 1 / 100 | 7.0 / 1 / 100 | 8.5 / 4 / 100 |
+| 180 | 2.6 / 0 / 100 | 4.1 / 1 / 100 | 5.6 / 2 / 100 | 7.2 / 4 / 100 |
+
+Endeavour:
+
+| TWA | TWS 6 | TWS 10 | TWS 14 | TWS 20 |
+|---|---|---|---|---|
+| 40 | 5.2 / 5 / 0 | 7.9 / 12 / 0 | 9.3 / 18 / 0 | 10.1 / 24 / 0 |
+| 45 | 6.0 / 6 / 0 | 8.8 / 14 / 0 | 10.2 / 22 / 0 | 11.0 / 29 / 0 |
+| 52 | 6.9 / 8 / 0 | 9.8 / 17 / 0 | 11.1 / 26 / 0 | 11.8 / 26 / 10 |
+| 60 | 7.7 / 9 / 0 | 10.6 / 19 / 0 | 11.7 / 29 / 0 | 12.5 / 30 / 10 |
+| 75 | 8.3 / 7 / 10 | 11.4 / 17 / 10 | 12.8 / 26 / 10 | 13.6 / 26 / 30 |
+| 90 | 8.3 / 5 / 20 | 11.6 / 13 / 20 | 12.9 / 16 / 30 | 14.1 / 25 / 30 |
+| 110 | 6.9 / 2 / 40 | 10.4 / 5 / 40 | 12.2 / 8 / 40 | 14.3 / 13 / 50 |
+| 135 | 5.3 / 0 / 70 | 8.7 / 1 / 70 | 10.9 / 2 / 80 | 13.3 / 3 / 90 |
+| 150 | 4.3 / 0 / 70 | 7.0 / 1 / 70 | 9.4 / 1 / 80 | 12.1 / 1 / 100 |
+| 180 | 3.3 / 0 / 100 | 5.5 / 0 / 100 | 7.6 / 1 / 100 | 10.3 / 2 / 100 |
+
+Best speed made good to windward, TWA deg / VMG kn:
+
+| | TWS 6 | TWS 10 | TWS 14 | TWS 20 |
+|---|---|---|---|---|
+| sloop | 42 / 2.5 | 42 / 3.8 | 42 / 4.5 | 39 / 5.0 |
+| hanse460 | 45 / 3.2 | 45 / 4.6 | 42 / 5.3 | 39 / 5.8 |
+| endeavour | 48 / 4.3 | 45 / 6.2 | 45 / 7.2 | 42 / 7.8 |
+
+With the spinnaker up, boat speed kn at TWS 6 / 10 / 14. It fades in between 65 and 85 deg AWA.
+
+| TWA | sloop | hanse460 | endeavour |
+|---|---|---|---|
+| 90 | 3.9 / 5.9 / 6.9 | 5.4 / 7.1 / 8.4 | 8.0 / 11.3 / 12.7 |
+| 110 | 4.0 / 6.2 / 7.8 | 4.8 / 7.2 / 8.9 | 6.7 / 10.3 / 12.1 |
+| 135 | 4.6 / 6.6 / 7.7 | 5.4 / 7.8 / 9.1 | 6.1 / 9.9 / 12.7 |
+| 150 | 3.6 / 5.6 / 7.0 | 4.7 / 6.9 / 8.3 | 5.7 / 9.2 / 11.4 |
+| 180 | 2.7 / 4.5 / 5.9 | 3.2 / 5.2 / 6.8 | 3.8 / 6.3 / 8.6 |
+
+Upwind at TWA 50, flat water / in the sea of that wind, kn (added resistance along her track, N):
+
+| TWS, sails | sloop | hanse460 | endeavour |
+|---|---|---|---|
+| 10, full, sheet 10 % | 5.5 / 5.3 (120) | 6.6 / 6.6 (250) | 8.7 / 8.7 (223) |
+| 15, full, sheet 10 % | 6.7 / 6.5 (186) | 7.8 / 7.5 (554) | 10.7 / 10.2 (2748) |
+| 20, full, sheet 20 % | 7.0 / 6.8 (197) | 8.0 / 7.8 (626) | 10.4 / 9.9 (4456) |
+| 25, one reef, sheet 20 % | 7.2 / 7.1 (200) | 8.3 / 8.1 (648) | 10.8 / 10.3 (5313) |
+| 38, two reefs, jib 60 %, sheet 30 % | 6.5 / 6.3 (197) | 7.4 / 7.1 (620) | 8.6 / 7.6 (3878) |
+
+Where the wave drag comes from: tank tests of two yacht hulls (Bordogna, TU Delft 2013, fig. 4.7 to 4.10, Fn 0.325, head seas) gave force / (rho g LWL A^2) = 0.205, 0.265, 0.278, 0.184, 0.097 at wave length / LWL = 1.17, 1.32, 1.46, 1.75, 2.05 (mean of both hulls). Fit: 0.28 exp(-(ln(x / 1.42) / 0.36)^2), summed over a Pierson-Moskowitz sea.
+Two versions were tried and dropped: damping power of the hull (too strong in waves shorter than the hull: the sloop lost 1.3 kn at 10 kn) and the curve on the eight waves one by one (almost no loss from 10 to 25 kn, they leave gaps in the sea).
+
+Real Hanse 460 for comparison: about 7.5 kn in 12 to 14 kn on a flat sea at just under 30 deg AWA (Yachting Monthly, estimated by the tester because the log under-read), just over 7 kn in 16 to 20 kn and high waves (YACHT). Here at 13 kn flat: 6.8 / 7.0 / 7.3 kn at TWA 40 / 42.5 / 45 (AWA 25 to 28), and 7.1 at 18 kn in waves.
+Waterline 13.05 m, 12.6 t, main 64 m2 and jib about 50 m2 are the builder's figures. Two reviews say she has one rudder; the game has two.
+
+## Wind and sea
+
+- Gusts +-30 % at most (sd 12 %, 9 s), shifts +-9.7 deg (sd 3.4 deg, 40 s), over the water +-8 % and +-1.7 deg. A squall adds up to 60 % and 15 deg. The player can set 0 to 33 m/s (64 kn).
+- The sea follows the set wind, not the gusts, and is nearly there after 30 to 40 s.
+- Behind land the waves are lower (`lee.js`): height = the root of the share of the full sea's energy that the open water upwind can raise (JONSWAP, Hs = 0.0016 U sqrt(X / g), X = 10 x the game distance), averaged over a fan of +-40 deg about the wind. At 14 kn from SW: start 0.8 of the open sea's height, Brac channel 0.4, Hvar channel 0.15, anchoring bay 0.1.
+- `lee.js` works on a 40 m grid, one sweep takes 2 to 3 ms and runs only while the wind changes. No measurable cost per frame (8.4 ms against 8.5 before).
+- Eight Gerstner waves. Per wave: omega^2 = g k, phase speed = g / omega, orbital speed = A * omega, slope = A * k. The FFT ripples are drawn only; the boat does not feel them.
+
+| Wind kn | Bft | Hs m | longest wave m | its period s | its speed kn | orbital speed, rms / all waves in step m/s |
+|---|---|---|---|---|---|---|
+| 5 | 2.0 | 0.2 | 6 | 1.9 | 6 | 0.2 / 0.8 |
+| 10 | 3.2 | 0.7 | 22 | 3.8 | 11 | 0.3 / 1.3 |
+| 15 | 4.2 | 1.2 | 50 | 5.6 | 17 | 0.4 / 1.3 |
+| 20 | 5.1 | 2.1 | 88 | 7.5 | 23 | 0.5 / 1.7 |
+| 25 | 6.0 | 3.0 | 138 | 9.4 | 29 | 0.6 / 1.9 |
+| 30 | 7.0 | 4.0 | 150 (cap) | 9.8 | 30 | 0.7 / 2.3 |
+| 38 | 8.1 | 5.6 | 150 (cap) | 9.8 | 30 | 1.0 / 3.3 |
+| 45 | 9.0 | 7.1 | 150 (cap) | 9.8 | 30 | 1.3 / 4.2 |
+| 64 | 11.5 | 13.0 | 150 (cap) | 9.8 | 30 | 2.4 / 7.6 |
+
+## Handling in a gale (38 kn, full sea, gusts, holding TWA 50)
+
+- **Keep the wave slope force.** Until 2026-12-23 the hull was dragged by the orbital flow but not pushed by the slope that causes it. The flow over the rudder then swung by the whole orbital speed, and the sloop rounded up, stalled and was knocked down in a loop, reefed or not.
+- Sloop: with the sheets at 30 % or more she holds course and bears away in 3 to 4 s. At 15 % under full sail she is off course 14 % of the time; hard in she is overpowered, which is meant to be so.
+- Hanse: holds course from 15 % sheet up. Full sail at 15 % bears away in 17 s, at 30 % in 5 to 7 s.
+- Endeavour: holds course, but under full sail with the sheets at 20 to 30 % she will not bear away. **Let the sheets out to 70 % or more and she turns in 10 to 15 s, under any sail plan.** Two reefs and 40 % of the jib rolled: 21 to 23 s at 30 % sheet, 11 to 12 s at 80 %.
+- The HUD says so: `LET THE SHEET OUT (S) TO TURN AWAY` when the helm is hard away from the wind, heel over 20 deg and sheet under 70 %. Otherwise `EASE (S) / REEF (1)`.
+- Tried and not worth it: stopping the rudder at its stall angle, less helm from heel, and no jib dumping. None of them restored control.
+- `reset()` leaves the sail sides unknown and `_sail` picks the leeward one. Before that a boat put down close-hauled could sail on with the jib backed, 1.4 kn slow. A normal tack brings the jib over by itself in 7 to 15 s.
+- Speed in the telemetry is over the ground, so it swings with the waves: about +-1.7 kn at 15 kn of wind for the sloop.
+
+## Anchor (`anchorage.js`)
+
+Chain weight in water w, scope = chain length L / height h of the bow roller above the seabed. The chain starts to lift off the anchor at H = w (L^2 - h^2) / (2 h).
+
+| | w N/m | full grip in sand N | grip at 3:1 / 5:1 / 7:1, h = 6 m | chain lifts at 3:1 / 5:1 / 7:1 N |
+|---|---|---|---|---|
+| sloop | 12 | 6000 | 59 / 84 / 99 % | 288 / 864 / 1728 |
+| hanse460 | 20 | 12000 | 58 / 83 / 98 % | 480 / 1440 / 2880 |
+| endeavour | 110 | 90000 | 57 / 82 / 96 % | 2640 / 7920 / 15840 |
+
+Grip for a fully buried anchor; rock holds 25 % of that, an anchor just dropped 10 %. It buries over 10 m of slow dragging.
+
+## Clock, weather, course
+
+- A game day is 48 real minutes: 1 real minute = 30 game minutes. The sun is always the one of 21 June at Hvar (up 05:20 to 20:32).
+- Weather spells last 10 minutes. Over time: fair 71 %, fog 9 %, rain 6 %, squall 6 %, haze 6 %, storm 2 %.
+- Coast 1:10, heights 1:4.5. One degree of longitude = 8119 m, of latitude = 11110 m in the game.
+- Race course at full scale: line 175 m wide, 150 m downwind of the boat, windward mark 800 m above it, gate 60 m wide 50 m below it. Scaled to 0.75, 0.55 or 0.4 where the land leaves no room.

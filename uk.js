@@ -41,7 +41,7 @@ export default {
   // ---- main.js
   'Calm': 'Штиль', 'Light air': 'Тихий', 'Light breeze': 'Легкий', 'Gentle breeze': 'Слабкий', 'Moderate breeze': 'Помірний', 'Fresh breeze': 'Свіжий', 'Strong breeze': 'Сильний',
   'Near gale': 'Міцний', 'Gale': 'Дуже міцний', 'Strong gale': 'Шторм', 'Storm': 'Сильний шторм', 'Violent storm': 'Жорстокий шторм', 'Hurricane force': 'Ураган',
-  'AGROUND': 'НА МІЛИНІ', 'EASE (S) / REEF (1)': 'ПОТРАВТЕ (S) / РИФ (1)', '● {0} online': '● {0} онлайн',
+  'AGROUND': 'НА МІЛИНІ', 'CAPSIZED': 'ПЕРЕКИНУЛИСЯ', 'EASE (S) / REEF (1)': 'ПОТРАВТЕ (S) / РИФ (1)', 'LET THE SHEET OUT (S) TO TURN AWAY': 'ПОТРАВТЕ ШКОТ (S), ЩОБ УВАЛИТИСЯ', '● {0} online': '● {0} онлайн',
   'Race in progress - join at the start': 'Гонка триває – приєднуйтеся на старті',
   'No deep water for a course here - sail away from the islands, press B': 'Тут замілко для дистанції – відійдіть від островів і натисніть B',
   'Race already in progress': 'Гонка вже триває', 'Bad course': 'Непридатна дистанція',
