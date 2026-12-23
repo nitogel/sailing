@@ -7,7 +7,7 @@ import { CLIPS } from '../audio.js';
 import { bake } from '../soundbake.js';
 const SR = 44100, dir = new URL('./recordings/', import.meta.url).pathname, out = new URL('../sounds/', import.meta.url).pathname, files = readdirSync(dir);
 const raw = ['-f', 'f32le', '-ar', SR], floats = (b) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
-const cut = (id, at, sec, ac, af) => floats(execFileSync('ffmpeg', ['-v', 'error', '-ss', at, '-t', sec, '-i', dir + files.find((f) => f.startsWith(id)), '-af', af, ...raw, '-ac', ac, '-'], { maxBuffer: 1e9 }));
+const cut = (id, at, sec, ac, af) => floats(execFileSync('ffmpeg', ['-v', 'error', '-ss', at, '-t', sec, '-i', dir + files.find((f) => f.includes(id)), '-af', af, ...raw, '-ac', ac, '-'], { maxBuffer: 1e9 }));
 function save(name, x, ac, lufs) {   // as loud as the synthesised sound it stands in for, so levels in the game stay
   const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...raw, '-ac', ac, '-i', '-', '-af', 'apad=pad_dur=1,ebur128', '-f', 'null', '-'], { input: Buffer.from(x.buffer), maxBuffer: 1e9 }).stderr.toString();
   const db = lufs - +m.match(/Summary:[\s\S]*?I:\s+(-?[\d.]+) LUFS/)[1];
@@ -32,6 +32,8 @@ steady('rush', 360631, 4, 1, 'pan=mono|c0=c0,highpass=f=80', -19.5);   // one mi
 steady('gurgle', 360631, 44, 1, 'pan=mono|c0=c1,highpass=f=150,lowpass=f=1800', -20.6);
 steady('lap', 551436, 0, 1, 'highpass=f=380,highpass=f=380,lowpass=f=7000', -19.4);   // an engine hums somewhere below
 steady('sea', 371169, 4, 2, 'highpass=f=110,lowpass=f=12000', -17);   // 2.4 dB under the baked one: it is denser, and would bury the slams in a storm
+steady('rain', 572429, 199, 2, 'highpass=f=200,highpass=f=200', -14);   // on a lake, where it falls hardest
+steady('deck', 'ID 1292', 1, 1, 'highpass=f=180', -21);   // drops on a tight sheet, as on a sprayhood
 steady('clink', 360633, 2, 1, 'pan=mono|c0=c0,highpass=f=350', -17, (t) => 12 * baked.clink[0](t % 17));   // masts whistling and rattling; the clinks are far off, so the baked ones go on top
 
 // the engine, recorded at 915 rpm. idle: whole cycles of it. load: the same strokes laid closer, 2200 rpm, so the block keeps its own ring. Recorded inside the engine box; the player hears it closed
@@ -81,4 +83,24 @@ steady('clink', 360633, 2, 1, 'pan=mono|c0=c0,highpass=f=350', -17, (t) => 12 * 
     }
     save(name + '.mp3', y, 1, lufs);
   }
+}
+
+// dolphins falling back into the sea: a big stone into a big tank. One recording, begun and played in three ways, each as loud as the others
+{
+  const S = 2.4 * SR, y = new Float32Array(S * CLIPS.splash), x = cut('ID 1521', 0, 3, 1, 'highpass=f=160,acompressor=threshold=0.05:ratio=3:attack=3:release=120,treble=g=4:f=1500');   // less of the tank's thump, more of the water falling back: at sea there is a hull rushing along as well
+  [[0.12, 1], [0.31, 0.95], [0.12, 0.9]].forEach(([at, speed], k) => {   // the second one starts with the plunge
+    const v = slow(x, speed, at * SR), z = Float32Array.from({ length: S }, (_, i) => v(i / SR) * Math.min(1, i / 200) * Math.min(1, Math.max(0, 2.2 - i / SR) / 0.9) ** 1.5); let q = 0; for (const w of z) q += w * w;
+    z.forEach((w, i) => { y[k * S + i] = 0.05 * w / Math.sqrt(q / S); });
+  });
+  save('splash.mp3', y, 1, -24);
+}
+
+// the gas horn, one long blast: its own start, then from 0.3 s on it goes round for as long as it is held (audio.js, held). Evened out, or the round would be heard
+{
+  const L = Math.round(CLIPS.horn * SR), X = Math.round(0.03 * SR), E = Math.round(0.25 * SR), W = Math.round(0.05 * SR), x = cut('ID 1049', 0.042, 1.25, 1, 'highpass=f=150');
+  const e = [0]; for (const v of x) e.push(e.at(-1) + v * v); const rms = (i) => Math.sqrt((e[i + W] - e[i - W]) / 2 / W), ref = rms(E);
+  const f = (i) => x[i] * (i < W ? 1 : ref / rms(i)), at = (n) => { let a = 0, p = 0, q = 0; for (let i = n + E - X; i < n + E; i += 3) { a += f(i) * f(i - n); p += f(i) ** 2; q += f(i - n) ** 2; } return a / Math.sqrt(p * q); };
+  let n = L; for (let k = L - 400; k < L + 400; k++) if (at(k) > at(n)) n = k;   // whole waves
+  console.log('horn: the ends match', at(n).toFixed(3), 'at', (n / SR).toFixed(5), 's');
+  save('horn.mp3', Float32Array.from({ length: n + Math.round(0.4 * SR) }, (_, i) => { const u = Math.min(1, Math.max(0, (i - (n + E - X)) / X)); return u < 1 ? f(i) * (1 - u) + (u && f(i - n) * u) : f(i - n); }), 1, -18);
 }

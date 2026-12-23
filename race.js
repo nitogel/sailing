@@ -124,7 +124,7 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
   function showBest() { const b = getBest(); setT('best', b ? hms(b) : '--'); }
   function msg(t, warn = false) { setT('msg', t); if (msgWarn !== warn) { msgWarn = warn; el.msg.style.color = warn ? '#ffb454' : ''; } }
 
-  const horn = (dur = 0.6) => blow('signal', course?.fCom?.obj.position, [196, 247], { dur, level: 0.45, ref: 120 });   // carries over the whole start area
+  const horn = (dur = 0.6) => blow('signal', course?.fCom?.obj.position, { dur, ref: 120, rate: 0.92 });   // carries over the whole start area
 
   // ---- floaters ----
   function floater(obj, x, z, o = {}) {

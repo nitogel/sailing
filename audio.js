@@ -12,7 +12,7 @@ let bank = null, cam = null, offline = false, hushed = false, space = 0.15, live
 const muted = {}, recorded = {}, waiting = [], last = {}, P = [0, 0, 0];
 
 // Recordings (sounds/, cut by tools/clips.mjs) that take the place of a baked sound: seconds of the loop, or how many equal slots of one-shots.
-export const CLIPS = { rush: 24, gurgle: 19, lap: 20, sea: 36, clink: 34, idle: 76 * 0.13112, load: 512 * 30 / 2200, flog: 8, slam1: 5, slam2: 5, slam3: 5 };
+export const CLIPS = { rush: 24, gurgle: 19, lap: 20, sea: 36, clink: 34, rain: 26, deck: 21, idle: 76 * 0.13112, load: 512 * 30 / 2200, flog: 8, slam1: 5, slam2: 5, slam3: 5, splash: 3, horn: 0.43785 };
 const LEAD = 0.1;   // a loop file starts this much before the loop, see tools/clips.mjs
 
 // ---- the sound bank: baked in a worker while the game loads, recordings laid over it. A file that does not come leaves the baked sound ----
@@ -110,6 +110,8 @@ export function loop(name, kind, { at = false, pan = false, ref = 8, wet = 0 } =
     if (rate) to(s.playbackRate, rate, tau); if (cut) to(lp.frequency, clamp(cut, 60, 20000), tau); if (turn !== undefined && p && p.pan) to(p.pan, turn, tau);
   };
 }
+// a sound that begins and then holds for as long as it is wanted: its source, not started and not plugged in
+export function held(name) { const s = ctx.createBufferSource(); s.buffer = bank[name]; s.loop = true; if (recorded[name]) { s.loopStart = 0.3; s.loopEnd = 0.3 + CLIPS[name]; } return s; }
 // somewhere to plug a sound made on the spot: returns its input node
 export function point(kind, pos, { ref = 8, wet = 0.15 } = {}) {
   const d = pos ? hear(pos) : 0, i = gain(1);

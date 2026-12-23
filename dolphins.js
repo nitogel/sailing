@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import * as audio from './audio.js';
 
 // Dolphin pods: one InstancedMesh (procedural body + bend in the vertex shader), a tiny splash pool and their voices.
-//   const d = createDolphins({ scene, ocean, yacht, camera, groundHeight });
+//   const d = createDolphins({ scene, ocean, yacht, groundHeight });
 //   d.update(dt, t)  per frame;  d.start() on a user gesture;  d.setMuted(b);  d.spawn(n?) / d.dismiss(now?) for debugging.
 // Everything (meshes, materials, points) is created here, once, so the main.js shader warm-up covers it.
 // Local model space: nose at -Z (like the yacht), +Y up, 2.5 m long.
@@ -74,7 +74,7 @@ function makeMaterial() {
 }
 
 // ---------------------------------------------------------------- module
-export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
+export function createDolphins({ scene, ocean, yacht, groundHeight }) {
   const mesh = new THREE.InstancedMesh(buildGeometry(), makeMaterial(), MAXN);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false; mesh.visible = false; mesh.count = 0; mesh.name = 'dolphins';
@@ -98,7 +98,6 @@ export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
   function splash(x, y, z, k, vx, vz) {                       // k 0..1 strength
     const n = 8 + Math.floor(22 * k);
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, r = rnd(0.3, 1.8) * (0.6 + k); emit(x + Math.cos(a) * 0.3, y, z + Math.sin(a) * 0.3, vx * 0.4 + Math.cos(a) * r, rnd(1.5, 4.5) * (0.6 + k), vz * 0.4 + Math.sin(a) * r, rnd(0.6, 1.3)); }
-    sndSplash(x, y, z, k);
   }
   function stepParticles(dt) {
     let live = 0;
@@ -112,38 +111,14 @@ export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
   }
 
   // ---- sound ----
-  const audible = (x, z) => audio.audible('water') && Math.hypot(x - camera.position.x, z - camera.position.z) < 300;
-  const place = (x, y, z) => audio.point('water', { x, y, z }, { ref: 9, wet: 0.12 });
-  let clickB = null;
-  const sndSplash = (x, y, z, k) => audio.shot('splash', 'water', { pos: { x, y, z }, ref: 9, gain: 0.25 + 0.75 * k, rate: 1.25 - 0.35 * k });
+  // no whistles or clicks: those are under water. k 0..1: a leap lands much louder, and a little deeper, than a back slips in
+  const sndSplash = (x, y, z, k) => audio.shot('splash', 'water', { pos: { x, y, z }, ref: 9, gain: 3 * k ** 1.3, rate: 1.1 - 0.2 * k });
   const sndPuff = (x, y, z) => audio.shot('puff', 'water', { pos: { x, y, z }, ref: 8, gain: 0.45 });
-  function sndWhistle(x, y, z) {
-    if (!audible(x, z)) return; const ctx = audio.ctx, p = place(x, y, z); let t0 = ctx.currentTime + 0.02;
-    for (let r = 1 + Math.floor(Math.random() * 3); r > 0; r--) {
-      const dur = rnd(0.3, 0.9), f0 = rnd(2800, 5500), up = Math.random() < 0.7;
-      for (const [mul, peak] of [[1, 0.05], [2, 0.012]]) {
-        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
-        o.frequency.setValueAtTime(f0 * mul, t0); o.frequency.exponentialRampToValueAtTime(f0 * mul * (up ? rnd(1.4, 2.0) : rnd(0.55, 0.8)), t0 + dur * 0.65);
-        o.frequency.exponentialRampToValueAtTime(f0 * mul * rnd(0.8, 1.3), t0 + dur);
-        g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(peak, t0 + 0.06); g.gain.linearRampToValueAtTime(0, t0 + dur);
-        o.connect(g); g.connect(p); o.start(t0); o.stop(t0 + dur + 0.05);
-      }
-      t0 += dur + rnd(0.1, 0.3);
-    }
-  }
-  function sndClicks(x, y, z) {
-    if (!audible(x, z)) return; const ctx = audio.ctx, p = place(x, y, z); let t = ctx.currentTime + 0.02, iv = rnd(0.05, 0.09);
-    if (!clickB) { clickB = ctx.createBuffer(1, 400, ctx.sampleRate); const d = clickB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / 40) * (i & 1 ? 1 : 0.5); }
-    for (let n = Math.floor(rnd(10, 26)); n > 0; n--) {
-      const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = clickB; s.playbackRate.value = rnd(0.8, 1.4); g.gain.value = rnd(0.08, 0.16);
-      s.connect(g); g.connect(p); s.start(t); t += iv; iv = Math.max(0.012, iv * 0.92);
-    }
-  }
 
   // ---- dolphins ----
   const D = Array.from({ length: MAXN }, () => ({}));
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ'), Pv = new THREE.Vector3(), Sv = new THREE.Vector3();
-  let state = 'idle', n = 0, nextPod = rnd(120, 300), podT = 0, escortEnd = 0, leaveT = 0, soundT = 5;
+  let state = 'idle', n = 0, nextPod = rnd(120, 300), podT = 0, escortEnd = 0, leaveT = 0;
 
   function spawn(count) {
     if (state !== 'idle') return false;
@@ -166,7 +141,7 @@ export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
       d.air = false; d.arcT = 0; d.v0 = 0; d.nextArc = rnd(2, 9); d.roll = 0;
       d.lx = 0; d.lz = 0; d.shallow = false;
     }
-    mesh.visible = true; mesh.count = n; state = 'approach'; podT = 0; soundT = rnd(3, 6);
+    mesh.visible = true; mesh.count = n; state = 'approach'; podT = 0;
     return true;
   }
   function dismiss(now) {
@@ -221,7 +196,7 @@ export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
       if (d.air) {
         d.arcT += dt; const vy = d.v0 - G * d.arcT, yr = d.v0 * d.arcT - 0.5 * G * d.arcT * d.arcT;
         d.y = wh - 0.25 + yr; d.pitch = clamp(Math.atan2(vy, Math.max(v, 3)), -1.2, 1.2); d.vyS = vy;
-        if (d.arcT > 0.15 && yr < 0) { d.air = false; d.recov = 1.5; d.nextArc = d.leap ? rnd(7, 16) : rnd(2.5, 7); splash(d.x, wh, d.z, d.leap ? 1 : 0.5, d.vx, d.vz); }
+        if (d.arcT > 0.15 && yr < 0) { d.air = false; d.recov = 1.5; d.nextArc = d.leap ? rnd(7, 16) : rnd(2.5, 7); splash(d.x, wh, d.z, d.leap ? 1 : 0.5, d.vx, d.vz); sndSplash(d.x, wh, d.z, d.leap ? 1 : 0.5); }
       } else {
         d.divePh += dt * d.diveRate;
         const dive = 0.5 + 0.5 * Math.sin(d.divePh); d.recov = Math.max(0, d.recov - dt);
@@ -237,7 +212,7 @@ export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
           d.leap = Math.random() < 0.3;
           const H = d.leap ? Math.min(3.5, 1.2 + 1.3 * Math.random() + 0.12 * v) : 0.35 + 0.55 * Math.random() + 0.04 * v;
           d.v0 = Math.sqrt(2 * G * H); d.air = true; d.arcT = 0; d.y = wh - 0.25; d.nextArc = 9;
-          splash(d.x, wh, d.z, d.leap ? 0.8 : 0.4, d.vx, d.vz);
+          splash(d.x, wh, d.z, d.leap ? 0.8 : 0.4, d.vx, d.vz); sndSplash(d.x, wh, d.z, d.leap ? 0.4 : 0.2);   // it leaves the water far quieter than it falls back
         }
       }
       d.yP = d.y;
@@ -254,10 +229,6 @@ export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
     if (state === 'approach') { if (minD < 25) { state = 'escort'; escortEnd = podT + rnd(45, 90); } else if (podT > 150) beginLeave(); }
     else if (state === 'escort') { if (podT > escortEnd) beginLeave(); }
     else { leaveT += dt; if (leaveT > 45 || minD > 320) endPod(); }
-    if (state === 'escort' && (soundT -= dt) <= 0) {
-      soundT = rnd(3, 9); const d = D[Math.floor(Math.random() * n)];
-      if (Math.random() < 0.5) sndWhistle(d.x, d.y, d.z); else sndClicks(d.x, d.y, d.z);
-    }
   }
   return { update, spawn, dismiss, mesh, get state() { return state; }, get count() { return n; }, get list() { return D.slice(0, n); } };
 }

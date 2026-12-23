@@ -224,10 +224,11 @@ let stowed = last.trim.mainReef === 3 && last.trim.jibFurl === 1 ? { main: 0, ji
 // ---- sound: everything plays through one desk (audio.js), each thing from its own place on the boat ----
 audio.attach(camera);
 const aboard = (x, y, z) => yacht.group.localToWorld(new THREE.Vector3(x, y, z)), hull = { aboard, loa: LOA, beam: yacht.dims.beam, bowZ: HULL.bowWL, sternZ: HULL.sternZ };
+const offHull = () => { const p = yacht.group.worldToLocal(camera.position.clone()); return Math.hypot(Math.max(0, Math.abs(p.x) - hull.beam / 2), Math.max(0, p.y - 2), Math.max(0, hull.bowZ - p.z, p.z - hull.sternZ)); };   // metres from the camera to the hull, 0 on deck
 const windSound = createWindSound(hull), waterSound = createWaterSound(hull), rigSound = createRigSound(hull), engineSound = yacht.exhaust ? createEngineSound({ ...hull, exhaust: yacht.exhaust }) : { update() {} };
 const horn = createHorn(() => aboard(0, 0.25 * LOA, 0));
 const bowWave = createBowWave(scene, yacht, ocean);
-const dolphins = createDolphins({ scene, ocean, yacht, camera, groundHeight: noMarina }); // built before the shader warm-up below
+const dolphins = createDolphins({ scene, ocean, yacht, groundHeight: noMarina }); // built before the shader warm-up below
 addEventListener('keydown', e => {
   if (e.code === 'KeyM') { const m = !mute.wind; setMute('wind', m); setMute('water', m); }
   if (e.code === 'KeyH' && !e.repeat) horn.set(!mute.yacht);
@@ -508,7 +509,7 @@ function draw() {
 const crew = createCrew(yacht, { mobile: MOBILE, mark: () => nextMark(), peers: () => remotes.list(), idle: () => !!marina.state.moored || anchor.tackle.down });   // before createShadows: they cast
 const post = MOBILE ? null : createPost(renderer);   // phones draw straight to the screen: the HDR passes cost too much battery
 const shadows = createShadows({ renderer, scene, sunLight, boat: yacht.group, loa: LOA, mobile: MOBILE, statics: [islands.group, marina.group, lighthouse.group] });
-const weather = createWeather({ scene, wind, clouds, lamps: [lighthouse.position, { x: 480, y: 7, z: -430 }], mobile: MOBILE });
+const weather = createWeather({ scene, wind, clouds, lamps: [lighthouse.position, { x: 480, y: 7, z: -430 }], mobile: MOBILE, offHull });
 const dn = createDayNight({ weather, renderer, scene, sky, sunLight, hemi, pmrem, ocean, clouds, spray, bowWave, islands, streaks, shim: _SHIM, hudEl: $('tod') });
 dn.update(0, yacht.group.position, camera);   // builds the first env map + night sky objects before the warm-up compiles everything
 window.game = { audio, crew, rig, weather, post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, dolphins, net, remotes, voice, marina, anchor, harbour, controls, wind }; // debug/profiling handle

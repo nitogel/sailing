@@ -170,6 +170,7 @@ export const LOOPS = {
     for (let i = 0; i < o.length; i++) { const u = i / o.length, a = 0.55 + 0.45 * Math.cos(TAU * 13 * u), ph = TAU * 560 * u + 2.2 * Math.sin(TAU * 13 * u); o[i] = a * (0.4 * Math.sin(ph) + 0.25 * Math.sin(2 * ph) + 0.18 * Math.sin(3 * ph) + 0.1 * Math.sin(5 * ph)); }
     noise(o, sr, r, 'bp', 1500, 0.8, (u) => 0.3 * (0.4 + 0.6 * bump(u * 13)));
   }],
+  horn: [32000, 1, 1, ([o], sr) => { for (let h = 1; h < 20; h++) for (let i = 0, a = Math.exp(-(((h - 4) / 4) ** 2)); i < o.length; i++) o[i] += a * Math.sin(TAU * 412 * h * i / sr + h * h); }],   // a gas horn, one note
 };
 
 // ---- one-shots: name: [sample rate, seconds, channels, variants, (ch, sr, r, variant) => fill] ----

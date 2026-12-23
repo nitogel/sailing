@@ -1,6 +1,6 @@
 // Weather on screen and in the ears; forecast.js decides what it is. Rain round the camera, squall curtains on the sea,
 // lightning and thunder, and the numbers daynight.js (light, haze, sky), clouds.js and water.js draw the rest from.
-//   const weather = createWeather({ scene, wind, clouds, lamps, mobile })
+//   const weather = createWeather({ scene, wind, clouds, lamps, mobile, offHull })   offHull() = metres from the camera to the hull
 //   weather.update(dt, camera, ms, dark)     // ms = shared time; before dn.update
 //   weather.now { over, rain, fog, flash }   weather.report (a line for the VHF)   weather.force = 'storm' | null
 // ?weather=fair|haze|fog|rain|squall|storm holds a state.
@@ -101,7 +101,7 @@ function boltGeometry() {
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
 }
 
-export function createWeather({ scene, wind, clouds, lamps, mobile }) {
+export function createWeather({ scene, wind, clouds, lamps, mobile, offHull }) {
   const q = new URLSearchParams(location.search).get('weather');
   const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);   // only for testing: online it would let one player dodge the squalls of a race
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -130,7 +130,7 @@ export function createWeather({ scene, wind, clouds, lamps, mobile }) {
   const bolt = new THREE.Mesh(boltGeometry(), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5.5, 8), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
   bolt.visible = false; bolt.frustumCulled = false; bolt.name = 'bolt'; scene.add(bolt);
 
-  // thunder comes at the speed of sound; rain on the sea all around and on the deck. Both go with the wind's mute button
+  // thunder comes at the speed of sound; rain on the sea all around, and on the deck if you are within 9 m of it. Both go with the wind's mute button
   let drum = null, hearT = 0;
   audio.whenReady(() => { drum = [audio.loop('rain', 'wind'), audio.loop('deck', 'wind')]; });
   function thunder(dist) {
@@ -167,7 +167,7 @@ export function createWeather({ scene, wind, clouds, lamps, mobile }) {
     squallAt(p.x, p.z, ms, TRACK, sq, here);
     now.over = Math.max(over, shade * 0.85); now.rain = Math.max(wet, here.rain); now.fog = mist;
     haze.mist.set([mist * MIST, MIST_H, now.rain, t % 1000]);
-    if (drum && (hearT -= dt) <= 0) { hearT = 0.25; drum[0](0.9 * now.rain ** 0.7, { cut: 3000 + 14000 * now.rain }, 0.6); drum[1](0.75 * now.rain ** 0.8, {}, 0.6); }
+    if (drum && (hearT -= dt) <= 0) { hearT = 0.25; drum[0](0.9 * now.rain ** 0.7, { cut: 3000 + 14000 * now.rain }, 0.6); drum[1](0.6 * now.rain ** 0.8 * Math.min(1, Math.max(0, (9 - offHull()) / 6)), {}, 0.6); }
     for (let i = 0; i < 2; i++) { const l = lamps[i]; haze.lamp.set([l.x, l.y, l.z, mist * dark * (i ? 1.2 : 2.5)], i * 4); }
 
     curtains.visible = sq > 0.01;
