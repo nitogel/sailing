@@ -88,6 +88,7 @@ npm run deploy
 |---|---|
 | `main.js` | Sets up the scene, camera, input and the main loop |
 | `yacht.js` | Yacht physics and 3D models |
+| `spinnaker.js` | Spinnaker shape, artwork and cloth |
 | `water.js`, `fft.js` | The sea: waves, foam, reflections |
 | `wind.js` | Wind, gusts and shifts |
 | `forecast.js`, `weather.js` | The shared weather schedule, and how it looks and sounds |

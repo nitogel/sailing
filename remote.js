@@ -7,12 +7,13 @@ import * as THREE from 'three';
 import { nameMaterial, sailCloth, sailOff, SAIL_REST, teakTexture, mergeGeos, LOOKS } from './yacht.js';
 import { createNavLights } from './navlights.js';
 import { crewStatic } from './crew.js';
+import { shapeSpin, spinCloth } from './spinnaker.js';
 
 const SLOOP = {
   loa: 10, z0: -4.75, z1: 4.85, B: 1.62, bowP: 1.9, sB: 0.62, fb: 0.95, shB: 0.24, shS: 0.03, yb0: -0.5,
   hull: 0xf5f5f1, deck: 0xd9c9a3, mastZ: -0.6, mastTop: 14.4, mastR: 0.1, boomY: 1.95, boomLen: 4.2, boomOff: 2.15, boomR: 0.055,
   mainLuff0: 2.1, mainLuffH: 11.8, mainFoot: 4.15, roach: 0.5, jy0: 1.35, jdy: 10.4, jz0: -4.7, jdz: 3.95, jfoot: 3.85, jroach: 0.1,
-  tack: [0, 1.2, -5.8], head: [0, 12.6, -0.8], bulge: 1, chord: 7.4, sail: 0xf6f1e6, spin: [[0.85, 0.1, 0.12], [0.96, 0.95, 0.92]], cockpitZ: 3, label: 15,
+  tack: [0, 1.4, -5.8], head: [0, 13.6, -1.0], bulge: 1, chord: 7.4, sail: 0xf6f1e6, cockpitZ: 3, label: 15,
   // paint / deck / rig / appendage tables
   cv: [0.2, 0.12], rail: 0.09, sole: 0.45, cp: [1.8, 4.3], crownK: 0.04, hk: 1, cable: 0.014, ll: 0.62, spr: [5.5, 9.5], sw: 0.85, stayF: -4.8, stayA: 4.8,
   roof: { z0: -2.9, z1: 0.9, H: 0.5, w: 1.0, wedge: 0.42, ports: [[-2.0, -1.45], [-1.3, -0.75], [-0.6, -0.05]] }, winch: true,
@@ -23,7 +24,7 @@ const ENDEAVOUR = {
   loa: 39.6, z0: -19.8, z1: 19.4, B: 3.0, bowP: 1.6, sB: 0.5, fb: 1.22, shB: 0.55, shS: 0.12, yb0: -1.45,
   hull: 0x0c1a3a, deck: 0xc9b58a, mastZ: -2.6, mastTop: 51, mastR: 0.35, boomY: 3, boomLen: 20, boomOff: 10.05, boomR: 0.18,
   mainLuff0: 3.2, mainLuffH: 45.5, mainFoot: 19.5, roach: 1.0, jy0: 2.2, jdy: 34.3, jz0: -18.6, jdz: 15.7, jfoot: 8.2, jroach: 0.6, jrise: 4.5, stayTop: 36.8,
-  tack: [0, 2, -24], head: [0, 47.5, -3.5], bulge: 4, chord: 29, sail: 0xf1ead6, spin: [[0.93, 0.89, 0.78], [0.80, 0.68, 0.40]], cockpitZ: 12, label: 52,
+  tack: [0, 2, -24], head: [0, 47.5, -3.5], bulge: 4, chord: 29, sail: 0xf1ead6, cockpitZ: 12, label: 52,
   classicWheel: true, cv: [0.62, 0.5], rail: 0.22, sole: 0.5, cp: [9.5, 16.5], crownK: 0.04, hk: 2, cable: 0.035, ll: 0.75, spr: [15, 27, 38], sw: 3.2, stayF: -18.6, stayA: 19.4,
   roof: { z0: 1.5, z1: 8.3, H: 0.6, w: 1.7, wedge: 0.8, ports: [], flush: true, sky: [[-9.0, 1.0, 1.0, 0.3], [1.4, 1.4, 2.6, 0.4], [6.4, 2.0, 3.4, 0.45], [9.8, 0.9, 0.9, 0.3]] }, winch: false,
   stay: { y0: 2.4, dy: 25, z0: -13.2, dz: 10.2, foot: 9.6, roach: 0.4 },   // 1934 cutter rig (mirrors yacht.js), no lifelines
@@ -35,14 +36,14 @@ const HANSE = {
   loa: 14, z0: -6.9, z1: 6.85, B: 2.24, bowP: 1.7, sB: 0.58, fb: 1.2, shB: 0.22, shS: 0.04, yb0: -0.55,
   hull: 0xf4f4f0, deck: 0xb9a37a, mastZ: -1.0, mastTop: 21, mastR: 0.13, boomY: 3.0, boomLen: 6.1, boomOff: 3.0, boomR: 0.08,
   mainLuff0: 3.15, mainLuffH: 17, mainFoot: 5.9, roach: 1.4, jy0: 1.6, jdy: 17, jz0: -6.0, jdz: 4.5, jfoot: 4.9, jroach: 0.2,
-  tack: [0, 1.55, -8.5], head: [0, 19.8, -1.6], bulge: 1.6, chord: 11.4, sail: 0xf2efe6, spin: [[0.1, 0.33, 0.62], [0.95, 0.95, 0.92]], cockpitZ: 4.4, label: 22,
+  tack: [0, 1.55, -8.5], head: [0, 19.8, -1.6], bulge: 1.6, chord: 11.4, sail: 0xf2efe6, cockpitZ: 4.4, label: 22,
   cv: [0.28, 0.2], rail: 0.1, sole: 0.55, cp: [1.45, 5.85], crownK: 0.04, hk: 1.35, cable: 0.016, ll: 0.68, spr: [7.4, 13.4], sw: 1.15, stayF: -6.1, stayA: null,
   roof: { z0: -4.2, z1: 1.45, H: 0.45, w: 1.35, wedge: 0.55, ports: [[-3.3, -1.95], [-1.75, -0.3], [-0.1, 1.0]] }, winch: false,
   keel: [[-2.6, -0.45], [-1.9, -2.15], [-1.05, -2.15], [-0.7, -0.45]], kt: 0.17, bulb: [0.19, 6.3, -2.0, -1.3],
   win: [[-4.1, -2.5, 0.56, 0.1], [-1.3, 1.5, 0.56, 0.1], [2.6, 3.8, 0.54, 0.09]], rudder: [[6.1, -0.2], [6.75, -0.2], [6.6, -1.45], [6.2, -1.45]], rt: 0.09, twin: 0.92, k: 1.35, panel: 1.5, panelS: 1.4,
 };
 const BOATS = { sloop: SLOOP, endeavour: ENDEAVOUR, hanse460: HANSE };
-const DELAY = 0.15, TIMEOUT = 10, MAIN_NU = 6, MAIN_NV = 10, JIB_NU = 5, JIB_NV = 8, SP_NU = 6, SP_NV = 10, WL = 0.08;
+const DELAY = 0.15, TIMEOUT = 10, MAIN_NU = 6, MAIN_NV = 10, JIB_NU = 5, JIB_NV = 8, SP_NU = 14, SP_NV = 22, WL = 0.08;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const lerpA = (a, b, k) => a + wrapPi(b - a) * k;
@@ -218,7 +219,7 @@ function type(id) {
   const foils = [foilPoly(D.keel, D.kt), ...(D.twin ? [-D.twin, D.twin] : [0]).map(x => place(foilPoly(D.rudder, D.rt), x, 0, 0))];
   if (D.bulb) { const [r, k, y, z] = D.bulb, b = new THREE.SphereGeometry(r, 12, 8); b.scale(1, 1, k); b.computeVertexNormals(); foils.push(place(b, 0, y, z)); }
   const dp = deckParts(D), cloth = (H, panel) => sailCloth(std(Lk.sail, { roughness: Lk.cloth.rough }), { H, panel, battens: 0, k: D.k, crease: true, ...Lk.cloth });
-  const jibH = Math.hypot(D.jdy, D.jdz), spinH = Math.hypot(D.head[0] - D.tack[0], D.head[1] - D.tack[1], D.head[2] - D.tack[2]);
+  const jibH = Math.hypot(D.jdy, D.jdz);
   const sole = profile(D)(clamp((D.cp[1] - 0.6 - D.z0) / (D.z1 - D.z0), 0, 1)), wheelY = sole[1] - D.sole + 0.75 * D.hk;   // where deckParts puts the wheel
   return TYPES[id] = {
     crew: () => crewStatic({ floor: sole[1] - D.sole, seat: sole[1] - D.sole + 0.32, well: 0.6 * sole[0], sitZ: D.cp[0] + 0.5 * D.hk + 0.2, wheelY, wheelZ: D.cp[1] - 0.55 * D.hk, R: (D.classicWheel ? 0.38 : 0.3) * D.hk, big: id === 'endeavour' }),
@@ -233,23 +234,16 @@ function type(id) {
     trimMat: phys(Lk.trim, { roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05 }), darkMat: phys(0x0b121a, { roughness: 0.08, metalness: 0.2, clearcoat: 1 }),
     foilMat: std(Lk.foil, { roughness: 0.55 }), alu: Lk.spar ? std(Lk.spar, { roughness: 0.45 }) : std(0xb8bcc2, { metalness: 0.6, roughness: 0.4 }),
     main: cloth(D.mainLuffH, D.panel), jib: cloth(jibH, D.panel), stay: D.stay ? cloth(Math.hypot(D.stay.dy, D.stay.dz), D.panel) : null,
-    spin: sailCloth(std(0xffffff, { vertexColors: true, roughness: 0.62 }), { H: spinH, panel: D.panelS, battens: 0, k: D.k }),
+    spin: spinCloth(Lk, D),
   };
 }
-function gridMesh(nu, nv, mat, colors) {
+function gridMesh(nu, nv, mat) {
   const g = new THREE.BufferGeometry(), n = (nu + 1) * (nv + 1), ix = [];
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));   // sailcloth: (metres from luff, cloth height)
   g.setAttribute('sl', new THREE.BufferAttribute(new Float32Array(n), 1));       // local chord length
   for (let v = 0; v < nv; v++) for (let u = 0; u < nu; u++) { const a = v * (nu + 1) + u, c = a + nu + 1; ix.push(a, a + 1, c, a + 1, c + 1, c); }
   g.setIndex(ix);
-  if (colors) {
-    const col = new Float32Array(n * 3);
-    for (let v = 0; v <= nv; v++) for (let u = 0; u <= nu; u++) { // radial panels
-      const c = colors[(u >> 1) & 1], o = (v * (nu + 1) + u) * 3; col[o] = c[0]; col[o + 1] = c[1]; col[o + 2] = c[2];
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  }
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; return m;
 }
 const _d = { ...SAIL_REST };
@@ -283,7 +277,7 @@ function buildBoat(id, name) {
   const mast = new THREE.Mesh(T.mast, T.alu), trim = new THREE.Mesh(T.trim, T.trimMat), dark = new THREE.Mesh(T.dark, T.darkMat), foil = new THREE.Mesh(T.foil, T.foilMat);
   const pivot = new THREE.Group(); pivot.position.set(0, D.boomY, D.mastZ);
   pivot.add(new THREE.Mesh(T.boom, T.alu));
-  const main = gridMesh(MAIN_NU, MAIN_NV, T.main), jib = gridMesh(JIB_NU, JIB_NV, T.jib), spin = gridMesh(SP_NU, SP_NV, T.spin, D.spin);
+  const main = gridMesh(MAIN_NU, MAIN_NV, T.main), jib = gridMesh(JIB_NU, JIB_NV, T.jib), spin = gridMesh(SP_NU, SP_NV, T.spin);
   const stay = T.stay ? gridMesh(JIB_NU, JIB_NV, T.stay) : null;
   if (T.canvas) root.add(new THREE.Mesh(T.canvas, T.canvasMat));
   root.add(hull, trim, dark, foil, mast, pivot, main, jib, spin); if (stay) root.add(stay);
@@ -312,10 +306,7 @@ function poseSails(r, s, t) {
     if (stay.visible) shape(stay, JIB_NU, JIB_NV, (v, o) => o.set(0, S.y0 + v * S.dy, S.z0 + v * S.dz), (v) => (S.foot * (1 - v) + S.roach * Math.sin(Math.PI * v)) * (1 - jF),
       (v) => v * Math.hypot(S.dy, S.dz), s.jt, s.ja, s.jf, t, 3.2, P); }
   spin.visible = sF > 0.02;
-  if (spin.visible) { const [tx, ty, tz] = D.tack, [hx, hy, hz] = D.head;
-    shape(spin, SP_NU, SP_NV, (v, o) => { const k = v * sF; o.set(tx + (hx - tx) * k, ty + (hy - ty) * k, tz + (hz - tz) * k - D.bulge * Math.sin(Math.PI * k) * sF); },
-      (v) => D.chord * Math.pow(Math.sin(Math.PI * (0.06 + 0.88 * v)), 0.8) * sF,
-      (v) => v * Math.hypot(hx - tx, hy - ty, hz - tz), s.st, s.sa, s.sf, t, 4.3, P); }
+  if (spin.visible) { shapeSpin(spin.geometry, SP_NU, SP_NV, D, s.st, s.sa, s.jt * (1 - jF), s.sf, sF, t); spin.geometry.computeVertexNormals(); }
 }
 
 export { buildBoat, poseSails, type as boatParts };   // start-screen miniatures (main.js)
