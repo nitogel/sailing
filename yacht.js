@@ -1974,7 +1974,7 @@ export class Yacht {
       add(new THREE.CylinderGeometry(0.004, 0.007, 0.95 * dl, 5), M.blk, 0.05, mTop + 0.45 * dl, mz + 0.05); add(new THREE.CylinderGeometry(0.035, 0.035, 0.09, 12), M.gelDS, -0.05, mTop + 0.05, mz + 0.03); cable([0, mTop + 0.02, mz - 0.03], [0, mTop + 0.18, mz - 0.55 * dl], 0.008, M.alu); add(new THREE.SphereGeometry(0.03, 10, 8), M.blk, 0, mTop + 0.2, mz - 0.55 * dl); }
     else if (END) for (const sx of [-1, 1]) cable([0, RG.stayTop, mz], [sx * 2.3, deckAt(2.3, 10.5) + 0.1, 10.5]);   // running backstays
     // stack-pack sail bag along the boom with lazy jacks, vang; mainsheet, vang and jib sheets are re-stretched every frame
-    if (C.look.canvas && !COM) {
+    if (C.look.canvas && !COM && !RG.bare) {
       const L = RG.mainFoot * 0.97, N = 16; for (const sx of [-1, 1]) { const p = [], ix = []; for (let i = 0; i <= N; i++) { const u = i / N, z = 0.16 + (L - 0.16) * u, t = (0.4 - 0.2 * u) * dl * Math.min(1, 0.4 + u * 6), s = (1 + 0.12 * Math.sin(u * 19 + sx)) * Math.min(1, 0.4 + u * 6); p.push(sx * RG.boomR[1] * 0.8, 0.02, z, sx * (RG.boomR[1] * 0.8 + 0.09 * dl * s), t * 0.45, z, sx * 0.075 * dl * s, t, z); }
           for (let i = 0; i < N; i++) for (let j = 0; j < 2; j++) { const a = i * 3 + j; ix.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); add(g, M.canvas, 0, 0, 0, this.boomPivot);
         for (const u of [0.3, 0.58, 0.86]) cable([sx * 0.04, (sp0 - RG.boomY) * 1.02, 0.12], [sx * 0.085 * dl, (0.4 - 0.2 * u) * dl, u * L], 0.004 * dl, M.r1, this.boomPivot); } }
