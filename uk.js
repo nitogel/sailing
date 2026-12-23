@@ -49,7 +49,7 @@ export default {
   'Mute {0}': 'Вимкнути {0}', 'Unmute {0}': 'Увімкнути {0}',
   'W|mark': 'Н', 'G|mark': 'В', 'Pin': 'Пін', 'RC': 'ГК',   // on the chart: навітряний знак, ворота, пін-буй, судно гоночного комітету
   'Sloop': 'Шлюп', '10 m · 3.2 m beam': '10 м · ширина 3,2 м', 'Nimble and forgiving. Quick to tack. The best boat to learn on.': 'Спритний і вибачливий. Швидко робить оверштаг. Найкращий вибір для навчання.',
-  '14 m · 4.5 m beam': '14 м · ширина 4,5 м', 'Modern cruiser-racer. More power and momentum, still easy to handle.': 'Сучасна круїзно-гоночна яхта. Потужніша та інертніша, але керувати нею все ще легко.',
+  '14 m · 4.8 m beam': '14 м · ширина 4,8 м', 'Modern cruiser-racer. More power and momentum, still easy to handle.': 'Сучасна круїзно-гоночна яхта. Потужніша та інертніша, але керувати нею все ще легко.',
   'Endeavour J-class': 'Endeavour, клас J', '39.6 m · 6.0 m beam': '39,6 м · ширина 6,0 м', 'Classic 1934 racer. Huge sails, long overhangs, slow to turn.': 'Класична гоночна яхта 1934 року. Величезні вітрила, довгі звиси, повільні повороти.',
   'The game reloads to switch yachts.': 'Щоб змінити яхту, гра перезавантажиться.',
 

@@ -9,7 +9,7 @@ import { tr, localize } from './i18n.js';
 export function createAnchor({ scene, yacht, groundHeight, controls, pressKey, leaveBerth }) {
   const K = yacht.dims.loa / 10, k = Math.sqrt(K);
   const T = new Tackle(TACKLE[yacht.id], yacht.mass, groundHeight);
-  const roller = new THREE.Vector3(0, HULL.sheerY(HULL.bowZ), HULL.bowZ - 0.15 * k);   // model frame
+  const roller = new THREE.Vector3(0, HULL.sheerY(HULL.bowZ), HULL.rollerZ);   // model frame
   const bow = new THREE.Vector3(), pull = new THREE.Vector3(), last = new THREE.Vector3().copy(yacht.pos), p = [0, 0];
 
   // ---- chain links (oversized ~3x so they read on screen) + anchor. Only the part above the sea and just below it is drawn: the water hides the rest

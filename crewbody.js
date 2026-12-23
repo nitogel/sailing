@@ -13,7 +13,7 @@ export const REST = [
 ].map((p) => new THREE.Vector3(...p));
 
 const _c = new THREE.Color();
-// look: { skin, hair, style: 'short' | 'bob' | 'tail' | 'bald', top, legs, shorts, sleeves (long), shoe, hat, glasses, vest, girth }
+// look: { skin, hair, style: 'short' | 'bob' | 'tail' | 'bald', top, legs, shorts, sleeves (long), shoe, hat, hood, glasses, vest, girth }
 export function sailorGeometry(look, detail = 1) {
   const parts = [], N = detail > 0.7 ? 12 : 8, girth = look.girth ?? 1;
   const skinned = (g, color, b0, b1 = b0, w1 = 0) => {
@@ -101,6 +101,7 @@ export function sailorGeometry(look, detail = 1) {
     shell(1.14, look.hat, (sn) => 1.705 + 0.022 * front(sn) - 0.02 * back(sn));
     box(0.095, 0.007, 0.08, 0, 1.72, -0.132, look.hat, 4, 0.14);
   }
+  if (look.hood) shell(1.2, top, (sn) => 1.56 + 0.185 * front(sn) ** 0.5, 0.098);   // up, open at the face
   ball(0.014, 0, 1.64, -0.097, skin, 4, 0.85, 1.4, 1.1);   // nose
   for (const s of [-1, 1]) {
     ball(0.016, s * 0.079, 1.648, 0.012, skin, 4, 0.45, 1.25, 0.9);

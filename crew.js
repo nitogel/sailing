@@ -96,10 +96,11 @@ const LOOK = [
 ];
 // the J's paid hands: navy jerseys over white trousers, so they read against her pale deck from the chase camera
 const WHITES = { top: 0x14213d, legs: 0xf1efe8, sleeves: true, shoe: 0xbfb8a8, hat: 0xf4f2ec };
-function lookFor(i, white) {
+const SUIT = { top: 0xf01408, legs: 0xf01408, shorts: false, sleeves: true, shoe: 0x15181c, hat: null, hood: true, style: 'short', glasses: false };   // storm suit: bright red from hood to boots, lifejackets stay on
+function lookFor(i, white, storm) {
   const base = white ? { ...WHITES, ...(i === 0 ? { top: 0x0d1526 } : i === 3 || i === 6 ? { top: 0xf1efe8, sleeves: false, hat: null } : {}) } : LOOK[i % LOOK.length];   // 0: the skipper's blazer; 3, 6: shirtsleeves
   const style = base.style ?? ['short', 'short', 'bob', 'short', 'bald'][(i * 3 + 1) % 5];
-  return { ...base, skin: SKIN[(i * 5 + 1) % SKIN.length], hair: HAIR[(i * 7 + 2) % HAIR.length], style: style === 'bald' && base.hat == null ? 'short' : style, girth: style === 'bob' || style === 'tail' ? 0.92 : 1 };
+  return { ...base, skin: SKIN[(i * 5 + 1) % SKIN.length], hair: HAIR[(i * 7 + 2) % HAIR.length], style: style === 'bald' && base.hat == null ? 'short' : style, girth: style === 'bob' || style === 'tail' ? 0.92 : 1, ...(storm && SUIT) };
 }
 
 function person(i, extra) {
@@ -117,6 +118,7 @@ function person(i, extra) {
 // ---------------------------------------------------------------------------- where a station puts you
 // T: the pose a station asks for. `sit`: rise before walking away. `anchor`: the floor point you walk from / to.
 const target = () => ({ P: V(), yaw: 0, pitch: 0, twist: 0, knee: 0.12, feet: [V(), V()], footYaw: [0, 0], tip: 0, hi: 0.08, hands: [0, 1].map(() => ({ pos: V(), dir: V(), back: V(), pole: V(), rate: 9 })), anchor: V(), sit: false, stance: 0 });
+const HIP = DECK.benchW / 2 + 0.03, KNEE = Math.max(0, DECK.benchW - 0.47);   // how far in from the side of the well they sit; how much further out the feet go on a deep seat
 const floorAt = (x, z) => (z > DECK.zA && z < DECK.zB && Math.abs(x) < DECK.well(z) ? DECK.sole : DECK.at(x, z));
 const fwd = V(), rgt = V();
 const axes = (yaw) => { fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); rgt.set(Math.cos(yaw), 0, -Math.sin(yaw)); };
@@ -137,7 +139,7 @@ function winchFeet(T, s, x, z, spread) {
     const side = k ? 1 : -1;
     T.footYaw[k] = T.yaw - side * 0.15;
     if (END) T.feet[k].set(s * x, floor, z + side * s * spread);
-    else { const up = k === (s > 0 ? 0 : 1); T.feet[k].set(s * (DECK.well(z) + (up ? -0.2 : -0.56)), up ? DECK.seat : floor, z + side * s * spread * 0.9); }
+    else { const up = k === (s > 0 ? 0 : 1); T.feet[k].set(s * (DECK.well(z) + (up ? -0.2 : -0.56 - KNEE)), up ? DECK.seat : floor, z + side * s * spread * 0.9); }
   }
 }
 function feetAt(T, from, f, spread, stagger = 0) {
@@ -157,12 +159,21 @@ function lapHands(T, brace) {
 const STATION = {
   // on a cockpit bench, facing inboard
   bench(T, p, z) {
-    const s = p.side, x = DECK.well(z) - 0.2;
+    const s = p.side, x = DECK.well(z) - HIP;
     T.yaw = s * PI / 2; axes(T.yaw); T.sit = true; T.pitch = p.i % 2 ? -0.06 : 0.12; T.twist = (p.i % 2 ? 1 : -1) * 0.18; T.knee = 0.22;
     T.P.set(s * x, DECK.seat + 0.1, z);
     feetAt(T, h1.set(s * x, DECK.sole, z), 0.47, 0.15, 0.04);
     lapHands(T, p.i % 2 ? (s > 0 ? 0 : 1) : -1);
     T.anchor.set(s * (x - 0.42), DECK.sole, z);
+  },
+  // on the short leg of the L, his back to the cabin, facing aft
+  fore(T, p) {
+    const x = p.side * 0.68, z = DECK.fore[0] - 0.24;
+    T.yaw = PI; axes(T.yaw); T.sit = true; T.pitch = -0.04; T.twist = p.side * 0.2; T.knee = 0.2;
+    T.P.set(x, DECK.seat + 0.1, z);
+    feetAt(T, h1.set(x, DECK.sole, z), 0.47, 0.13, 0.03);
+    lapHands(T, -1);
+    T.anchor.set(x, DECK.sole, DECK.fore[0] + 0.2);
   },
   // up on the windward coaming, feet braced across the cockpit
   coam(T, p, z) {
@@ -214,7 +225,7 @@ const STATION = {
   grind(T, p, z, c) {
     const s = p.wside, w = DECK.winches[p.winch], x = END ? w[0] - 0.55 : DECK.well(w[2]) - 0.36;
     T.yaw = -s * PI / 2; axes(T.yaw); T.stance = 0.6;
-    T.anchor.set(s * (END ? x : x - 0.14), floorAt(s * (x - 0.3), w[2]), w[2]);
+    T.anchor.set(s * (END ? x : x - 0.14 - KNEE), floorAt(s * (x - 0.3), w[2]), w[2]);
     const reach = w[1] - T.anchor.y;   // how high the winch is above his feet
     T.P.set(s * (x - 0.02), T.anchor.y + 0.8 * p.s, w[2]); T.pitch = clamp(1.45 - reach * 0.95, 0.35, 1.15); T.knee = 0.25;
     winchFeet(T, s, x, w[2], 0.22);
@@ -229,7 +240,7 @@ const STATION = {
   tail(T, p, z, c) {
     const s = p.wside, w = DECK.winches[p.winch], x = END ? w[0] - 0.7 : DECK.well(w[2]) - 0.42;
     T.yaw = -s * PI / 2 + s * 0.25; axes(T.yaw); T.stance = 0.6;
-    T.anchor.set(s * (END ? x : x - 0.1), floorAt(s * (x - 0.3), w[2]), w[2]);
+    T.anchor.set(s * (END ? x : x - 0.1 - KNEE), floorAt(s * (x - 0.3), w[2]), w[2]);
     T.P.set(s * (x - 0.04), T.anchor.y + 0.82 * p.s, w[2]); T.knee = 0.2;
     p.crank += c.dt * 4.6;
     T.pitch = 0.45 - 0.12 * Math.abs(Math.sin(p.crank));
@@ -243,11 +254,11 @@ const STATION = {
   },
   // the mainsheet tail, taken at the traveller from where he sits
   sheet(T, p, z, c) {
-    const s = p.side, x = DECK.well(z) - 0.22;
+    const s = p.side, x = DECK.well(z) - HIP - 0.02;
     T.yaw = s * PI / 2; axes(T.yaw); T.sit = true; T.knee = 0.22;
     T.P.set(s * x, DECK.seat + 0.1, z);
     feetAt(T, h1.set(s * x, DECK.sole, z), 0.47, 0.16, 0.06);
-    const tz = END ? z + 0.55 : Math.min(DECK.sheet.z, z + 0.42);
+    const tz = END ? z + 0.55 : HAN ? z + 0.32 : Math.min(DECK.sheet.z, z + 0.42);   // the Hanse's sheet comes aft along the coaming to the winch
     T.twist = -s * 0.55; T.pitch = 0.22; p.crank += c.dt * 4.2;
     for (let k = 0; k < 2; k++) {
       const u = ((p.crank / (2 * PI) + k * 0.5) % 1 + 1) % 1, pull = u < 0.6 ? u / 0.6 : 1 - (u - 0.6) / 0.4;
@@ -260,15 +271,15 @@ const STATION = {
 
 // the crew of each boat. idle: where they are with nothing to do; windy: in a blow; work: what the controls ask of them
 function roster(mobile) {
-  const lane = END ? 0 : DECK.hoodZ + (HAN ? 0.62 : 0.42);
+  const lane = END ? 0 : HAN ? DECK.fore[0] + 0.2 : DECK.hoodZ + 0.42;   // where they cross over; the Hanse's tables leave a way round ahead of them and one aft
   const helm = { role: 'helm', z: DECK.wheelZ + (END ? 0.42 : 0.4) };
   const winch = (z, idle, windy, i = 0, lz = lane) => ({ role: 'trim', z, idle, windy, winch: i, lane: lz });
   if (!END) {
     const windy = HAN ? 'bench' : 'coam';   // the Hanse's coaming is too high above her cockpit to perch on
-    const list = [helm, winch(DECK.winches[0][2] + (HAN ? 0.55 : -0.2), 'bench', windy)];
+    const list = [helm, winch(DECK.winches[0][2] - (HAN ? 0.15 : 0.2), 'bench', windy)];
     if (mobile) return list;
-    list.push({ role: 'main', z: HAN ? 3.45 : 2.6, idle: 'bench', windy, lane });   // well aft of whoever works the winch
-    if (HAN) list.push({ role: 'mate', z: 4.35, idle: 'bench', windy, lane: 4.35 });   // crosses aft of the table, clear of the others
+    list.push({ role: 'main', z: HAN ? 5.18 : 2.6, idle: 'bench', windy, lane: HAN ? 5.42 : lane });   // clear of whoever works the winch
+    if (HAN) list.push({ role: 'mate', z: DECK.fore[0], idle: 'fore', windy: 'fore', lane });
     return list;
   }
   if (mobile) return [helm, winch(7.6, 'rail', 'rail', 0, 4.3)];
@@ -280,15 +291,16 @@ function roster(mobile) {
 
 export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
   const people = roster(mobile).map((r, i) => person(i, { ...r, z0: r.z, crank: i, wside: 1, T: target(), next: target() }));
-  const geos = people.map((p, i) => {
-    const g = sailorGeometry(lookFor(i, END), mobile || END ? 0.5 : 1), si = g.attributes.skinIndex;
+  const dressed = (storm) => { const geos = people.map((p, i) => {
+    const g = sailorGeometry(lookFor(i, END, storm), mobile || END ? 0.5 : 1), si = g.attributes.skinIndex;
     for (let k = 0; k < si.array.length; k++) si.array[k] += i * NB;
     return g;
   });
   const geo = mergeGeometries(geos);
   for (const g of geos) g.dispose();
+  return geo; }, plain = dressed(false), suits = dressed(true);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, envMapIntensity: 0.9 });
-  const mesh = new THREE.SkinnedMesh(geo, mat); mesh.name = 'crew'; mesh.frustumCulled = false; mesh.userData.thinWater = false;
+  const mesh = new THREE.SkinnedMesh(plain, mat); mesh.name = 'crew'; mesh.frustumCulled = false; mesh.userData.thinWater = false;
   const bones = [], inverses = [];
   for (const p of people) { p.J = REST.map((r) => { const b = new THREE.Bone(); mesh.add(b); bones.push(b); inverses.push(new THREE.Matrix4().makeTranslation(-r.x, -r.y, -r.z)); return b; }); }
   mesh.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4());
@@ -297,7 +309,7 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
 
   const c = { dt: 0, wheel: 0, fast: false };
   const gUp = V(), qi = new THREE.Quaternion(), camL = V(), look = V();
-  let side = 1, sideT = 0, strong = false, crosser = null, prevTheta = 0, dTheta = 0, acc = 0, odd = false, lastWheel = 0;
+  let side = 1, sideT = 0, strong = false, storm = false, calm = 0, crosser = null, prevTheta = 0, dTheta = 0, acc = 0, odd = false, lastWheel = 0;
   const last = { sheet: null, reef: 0, furl: 0, car: 0, spin: false }, W = { grind: 0, tail: 0, sheet: 0, lee: true };
 
   function chooseLook(p) {
@@ -320,6 +332,9 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
     if (sideT > 0.35) { side = want; sideT = 0; for (const p of people) p.sideAt = t + (p.role === 'helm' ? 1.1 : 0.25 + p.i * 0.22); }
     const rest = idle?.() || false, lean = Math.abs(heel), air = T.tws || 0;
     strong = !rest && (strong ? lean > 0.12 && air > 5 : lean > 0.19 && air > 6.5);
+    // storm suits on at 22 kn, when the panel says 'Strong breeze'; back to normal clothes once it has blown under 17 kn for 20 s in all
+    if (air > 11.3) { storm = true; calm = 0; } else if (air < 8.7 && (calm += dt) > 20) storm = false;
+    mesh.geometry = storm ? suits : plain;
     // what the hands on the lines are asked to do
     if (last.sheet === null) Object.assign(last, { sheet: controls.sheet, reef: controls.mainReef, furl: controls.jibFurl, car: controls.jibCar, spin: !!controls.spinnaker });
     const ds = controls.sheet - last.sheet;
@@ -353,7 +368,7 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
       }
       p.wside = (kind === 'grind' || kind === 'tail') && W.lee ? -p.side : p.side;
       // in light air the second hand sits across from the others
-      const flip = (p.role === 'mate' || (!HAN && !END && p.role === 'main')) && !strong && lean < 0.07 && kind === 'bench';
+      const flip = (p.role === 'mate' || (!HAN && !END && p.role === 'main')) && !strong && lean < 0.07 && (kind === 'bench' || kind === 'fore');
       if (flip) p.side = -p.side;
       const N = p.next; N.sit = false; N.stance = 0; N.pitch = N.twist = N.tip = 0; N.hi = 0.08; N.knee = 0.12;
       STATION[kind](N, p, z, c);
@@ -367,7 +382,7 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
         if (far > 0.22 && p.role !== 'helm' && (!crossing || !crosser || crosser === p)) {
           if (crossing) crosser = p;
           p.path.length = 0; p.root.copy(p.anchor);
-          if (crossing || Math.abs(N.anchor.z - p.anchor.z) > 0.9) { const lx = END ? p.anchor.x * 0.75 : 0; p.path.push(V(lx, 0, p.lane), V(END ? N.anchor.x * 0.75 : 0, 0, p.lane)); }
+          if (crossing || Math.abs(N.anchor.z - p.anchor.z) > 0.9) { const f = END ? 0.75 : HAN ? 1 : 0; p.path.push(V(p.anchor.x * f, 0, p.lane), V(N.anchor.x * f, 0, p.lane)); }
           p.path.push(V());   // the last point follows the station
           p.phase = p.T.sit ? 'rise' : 'walk'; p.phaseT = 0;
         } else if (far <= 0.22 || p.role === 'helm') {
@@ -498,7 +513,7 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
   }
 
   return {
-    mesh, people,
+    mesh, people, get storm() { return storm; },
     update(dt, t, controls, camera, helmView) {
       if (!mesh.visible) return;
       acc += dt;
@@ -511,17 +526,17 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
 
 // ---------------------------------------------------------------------------- other players' boats: two figures, posed once
 // spec (model frame of remote.js): floor (cockpit sole), seat, well (half width), sitZ, wheelY, wheelZ, R
-export function crewStatic({ floor, seat, well, sitZ, wheelY, wheelZ, R, big }) {   // big: her flat deck has no seat to sit on
+export function crewStatic({ floor, seat, well, sitZ, wheelX = 0, wheelY, wheelZ, R, big, storm }) {   // wheelX: twin wheels, he stands behind the starboard one; big: her flat deck has no seat to sit on
   const out = [];
   for (let i = 0; i < (big ? 1 : 2); i++) {
     const p = person(i, { mids: null }), J = REST.map(() => ({ position: V(), quaternion: new THREE.Quaternion() }));
     if (i === 0) {   // helmsman, starboard of the wheel
-      const x = Math.min(R * 0.8, well - 0.2), z = wheelZ + 0.4;
+      const x = wheelX || Math.min(R * 0.8, well - 0.2), z = wheelZ + 0.4;
       axes(0); p.P.set(x, floor + 0.9, z); p.pitch = 0.08;
       for (let k = 0; k < 2; k++) {
-        const side = k ? 1 : -1, a = k ? 0.6 : 1.75, f = p.feet[k], h = p.hands[k];
+        const side = k ? 1 : -1, a = wheelX ? PI / 2 - side * 0.5 : k ? 0.6 : 1.75, f = p.feet[k], h = p.hands[k];
         f.x = x + side * 0.19; f.y = floor; f.z = z + side * 0.04;
-        h.pos.set(Math.cos(a) * R, wheelY + Math.sin(a) * R, wheelZ + 0.085); h.dir.set(-Math.cos(a) * 0.35, -Math.sin(a) * 0.35, -1); h.back.set(Math.cos(a), Math.sin(a), 0.25); h.pole.set(side * 0.55, -0.8, 0.5);
+        h.pos.set(wheelX + Math.cos(a) * R, wheelY + Math.sin(a) * R, wheelZ + 0.085); h.dir.set(-Math.cos(a) * 0.35, -Math.sin(a) * 0.35, -1); h.back.set(Math.cos(a), Math.sin(a), 0.25); h.pole.set(side * 0.55, -0.8, 0.5);
       }
     } else {   // one sitting to windward
       const x = well - 0.2;
@@ -533,7 +548,7 @@ export function crewStatic({ floor, seat, well, sitZ, wheelY, wheelZ, R, big }) 
       }
     }
     pose(p, J);
-    const g = sailorGeometry(lookFor(i, big), 0.5);
+    const g = sailorGeometry(lookFor(i, big, storm), 0.5);
     bake(g, J, p.s);
     out.push(g);
   }

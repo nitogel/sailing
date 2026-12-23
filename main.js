@@ -424,7 +424,7 @@ function frame(now) {
   for (const q of remotes.list()) {
     const s = net.peers.get(q.id)?.s; if (!s || (s.mh ?? 1) < 0.1 && (s.jF ?? 0) > 0.9 && (s.sF ?? 0) < 0.1) continue;
     const ax = Math.sin(wind.dir) * wind.speed - Math.sin(q.heading) * (s.v || 0), az = -Math.cos(wind.dir) * wind.speed + Math.cos(q.heading) * (s.v || 0), a = Math.hypot(ax, az) || 1;
-    wind.boats.push({ x: q.x, z: q.z, ux: ax / a, uz: az / a, h: { hanse460: 21, endeavour: 51 }[q.boat] ?? 14 });
+    wind.boats.push({ x: q.x, z: q.z, ux: ax / a, uz: az / a, h: { hanse460: 22, endeavour: 51 }[q.boat] ?? 14 });
   }
   weather.update(dt, camera, rig.now(), dn.dark);
   dn.update(real, yacht.group.position, camera); renderer.toneMappingExposure *= rig.exposure;   // sun/moon/sky/fog/env before anything reads them
@@ -434,7 +434,7 @@ function frame(now) {
   marina.update(dt, t);
   harbour.update(dt, t, dn.dark);
   anchor.update(dt, (down('Digit8', 'Numpad8') ? 1 : 0) - (down('Digit9', 'Numpad9') ? 1 : 0));
-  remotes.update(dt, t, camera, dn.dark);
+  remotes.update(dt, t, camera, dn.dark, crew.storm);
   voice.update(dt);
   const bw = bowWave.update(dt, t);
   islands.update(t, camera);
@@ -443,7 +443,7 @@ function frame(now) {
   ocean.pushWake(yacht.group.position.x, yacht.group.position.z, yacht.telemetry.heading, yacht.telemetry.speed, t);
   rig.update(real, t, bw);
   yacht.setViewer(camera);
-  crew.update(dt, t, controls, camera, rig.helm);
+  crew.update(dt, t, controls, camera, rig.helm); yacht.bimini.visible = !rig.helm;   // it would hide the sea from the helm
   race.update(dt, t, camera);
   if ((boardT -= dt) <= 0) { boardT = 0.25; const p = yacht.group.position;
     board.update(raceSnap, net.id, e => { if (e.i === net.id) return race.distTo(e.l, p.x, p.z); const s = net.peers.get(e.i)?.s; return s ? race.distTo(e.l, s.x, s.z) : Infinity; }, race.legCount); }
@@ -540,7 +540,7 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
   const BOATS = [
     { id: 'sloop', name: 'Sloop', spec: '10 m · 3.2 m beam', desc: 'Nimble and forgiving. Quick to tack. The best boat to learn on.',
       hull: '#f4f6f8', L: [18, 102], mast: 58, H: 50, boom: 34, jib: 0.85 },
-    { id: 'hanse460', name: 'Hanse 460', spec: '14 m · 4.5 m beam', desc: 'Modern cruiser-racer. More power and momentum, still easy to handle.',
+    { id: 'hanse460', name: 'Hanse 460', spec: '14 m · 4.8 m beam', desc: 'Modern cruiser-racer. More power and momentum, still easy to handle.',
       hull: '#e9edf1', L: [12, 108], mast: 60, H: 58, boom: 40, jib: 0.9 },
     { id: 'endeavour', name: 'Endeavour J-class', spec: '39.6 m · 6.0 m beam', desc: 'Classic 1934 racer. Huge sails, long overhangs, slow to turn.',
       hull: '#1b2f4a', L: [4, 116], mast: 64, H: 68, boom: 46, jib: 0.8 },

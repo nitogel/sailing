@@ -8,7 +8,7 @@
 //   nav.dispose()
 import * as THREE from 'three';
 
-const RIG = { sloop: { loa: 10, mastZ: -0.6, mastH: 14.4 }, endeavour: { loa: 39.6, mastZ: -2.6, mastH: 51 }, hanse460: { loa: 14, mastZ: -1.0, mastH: 21 } };
+const RIG = { sloop: { loa: 10, mastZ: -0.6, mastH: 14.4 }, endeavour: { loa: 39.6, mastZ: -2.6, mastH: 51 }, hanse460: { loa: 14, mastZ: -1.2, mastH: 22 } };
 const RED = [1, 0.04, 0.02], GREEN = [0.03, 1, 0.18], WHITE = [1, 0.93, 0.8];
 const D = 180 / Math.PI, CUT = 1;   // deg: intensity falls to zero within 1 deg outside the sector
 // margin (deg, + = inside) of relative bearing b (0 ahead, + starboard, -180..180) for each sector
