@@ -25,3 +25,4 @@ worker.test.mjs
 README.md
 rigsound.test.mjs
 crewpose.test.mjs
+watch.test.mjs
