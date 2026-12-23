@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import * as audio from './audio.js';
 
-// Dolphin pods: one InstancedMesh (procedural body + bend in the vertex shader), a tiny splash pool and their voices.
-//   const d = createDolphins({ scene, ocean, yacht, groundHeight });
+// Dolphin pods: one InstancedMesh (procedural body + bend in the vertex shader), the water they throw (spray.js, foam in water.js) and their voices.
+//   const d = createDolphins({ scene, ocean, yacht, spray, groundHeight });
 //   d.update(dt, t)  per frame;  d.start() on a user gesture;  d.setMuted(b);  d.spawn(n?) / d.dismiss(now?) for debugging.
-// Everything (meshes, materials, points) is created here, once, so the main.js shader warm-up covers it.
+// Everything (meshes, materials) is created here, once, so the main.js shader warm-up covers it.
 // Local model space: nose at -Z (like the yacht), +Y up, 2.5 m long.
 const MAXN = 7, G = 9.81, DEEP = -4, L = 2.5;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -74,7 +74,7 @@ function makeMaterial() {
 }
 
 // ---------------------------------------------------------------- module
-export function createDolphins({ scene, ocean, yacht, groundHeight }) {
+export function createDolphins({ scene, ocean, yacht, spray, groundHeight }) {
   const mesh = new THREE.InstancedMesh(buildGeometry(), makeMaterial(), MAXN);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false; mesh.visible = false; mesh.count = 0; mesh.name = 'dolphins';
@@ -82,32 +82,41 @@ export function createDolphins({ scene, ocean, yacht, groundHeight }) {
   mesh.geometry.setAttribute('aBend', bendA);
   scene.add(mesh);
 
-  // ---- splash / blow particles (own tiny pool; the shared spray has no public emit) ----
-  const NP = 160, pp = new Float32Array(NP * 3).fill(-1e4), pv = new Float32Array(NP * 3), pAge = new Float32Array(NP).fill(9), pTtl = new Float32Array(NP).fill(1), pY0 = new Float32Array(NP);
-  const pg = new THREE.BufferGeometry(); const pA = new THREE.BufferAttribute(pp, 3).setUsage(THREE.DynamicDrawUsage); pg.setAttribute('position', pA);
-  const tex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
-  const pts = new THREE.Points(pg, new THREE.PointsMaterial({ map: tex, size: 0.32, sizeAttenuation: true, transparent: true, opacity: 0.75, depthWrite: false, color: 0xffffff }));
-  pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 3; pts.name = 'dolphinSplash';
-  scene.add(pts);
-  let pCur = 0, pLive = 0;
-  function emit(x, y, z, vx, vy, vz, ttl) {
-    const i = pCur; pCur = (pCur + 1) % NP;
-    pp[i * 3] = x; pp[i * 3 + 1] = y; pp[i * 3 + 2] = z; pv[i * 3] = vx; pv[i * 3 + 1] = vy; pv[i * 3 + 2] = vz; pAge[i] = 0; pTtl[i] = ttl; pY0[i] = y; pLive = NP; pts.visible = true;
-  }
-  function splash(x, y, z, k, vx, vz) {                       // k 0..1 strength
-    const n = 8 + Math.floor(22 * k);
-    for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, r = rnd(0.3, 1.8) * (0.6 + k); emit(x + Math.cos(a) * 0.3, y, z + Math.sin(a) * 0.3, vx * 0.4 + Math.cos(a) * r, rnd(1.5, 4.5) * (0.6 + k), vz * 0.4 + Math.sin(a) * r, rnd(0.6, 1.3)); }
-  }
-  function stepParticles(dt) {
-    let live = 0;
-    for (let i = 0; i < NP; i++) {
-      if (pAge[i] >= pTtl[i]) continue;
-      pAge[i] += dt; const j = i * 3; pv[j + 1] -= G * dt;
-      pp[j] += pv[j] * dt; pp[j + 1] += pv[j + 1] * dt; pp[j + 2] += pv[j + 2] * dt;
-      if (pAge[i] >= pTtl[i] || (pv[j + 1] < 0 && pp[j + 1] < pY0[i] - 0.1)) { pAge[i] = pTtl[i]; pp[j + 1] = -1e4; } else live++;
+  // ---- water: drops and torn sheets of the shared spray, and foam left on the sea (ocean.splash) ----
+  // n bits of water thrown from a ring around (x, z), wid across the track: up / out in m/s, fwd = the share of the dolphin's own speed they keep; big = size of the sheets (0: drops only).
+  // Thrown water comes in fingers: a dozen drops share one direction and string out along it, fine at the tip, with a thin torn sheet at the root.
+  function toss(d, x, y, z, n, up, out, fwd, wid, big = 1) {
+    const s = Math.sin(d.h), c = Math.cos(d.h); let ox = 0, oz = 0, u = 0, o = 0;
+    n = Math.floor(n * spray.rate + Math.random());
+    for (let i = 0; i < n; i++) {
+      if (i % 12 === 0) { const a = Math.random() * 6.283, lat = Math.sin(a), along = 0.6 * Math.cos(a); ox = c * lat + s * along; oz = s * lat - c * along; u = up * (0.3 + 0.7 * Math.random() ** 1.4); o = out * rnd(0.4, 1); }
+      const sheet = big > 0 && Math.random() < 0.07, q = sheet ? rnd(0.3, 0.75) : rnd(0.25, 1.05), f = fwd * rnd(0.85, 1.1), j = 0.09 * u, w = wid + rnd(-0.06, 0.06);
+      spray.emit(x + ox * w, y + rnd(0, 0.06), z + oz * w, d.vx * f + ox * o * q + rnd(-j, j), u * q, d.vz * f + oz * o * q + rnd(-j, j),
+        sheet ? rnd(0.25, 0.6) * big : (0.005 + 0.024 * Math.random() ** 3) * (1.3 - 0.5 * q), sheet ? rnd(0.35, 0.75) : rnd(0.6, 1.6), sheet ? rnd(0.2, 0.42) : rnd(0.55, 0.95), sheet);
     }
-    pA.needsUpdate = true; pLive = live; if (!live) pts.visible = false;
+  }
+  // Water comes off where the body cuts the surface, for as long as it does: dragged up with it on the way out, pushed aside on the way in.
+  function water(d, wh, v, t, dt) {
+    const k = d.leap ? 1 : 0.55, sp = Math.sin(d.pitch), half = L / 2 * d.scale, vy = d.vyS;
+    const s = Math.abs(sp) > 0.12 ? (wh - d.y) / sp : 0, u = s / half;               // where along the body, -1 tail .. 1 nose
+    if (Math.abs(vy) > 1.4 && Math.abs(u) < 1 && Math.abs(wh - d.y) < half) {
+      const x = d.x + Math.sin(d.h) * Math.cos(d.pitch) * s, z = d.z - Math.cos(d.h) * Math.cos(d.pitch) * s, h = ocean.getHeight(x, z, t), girth = Math.sqrt(1 - u * u);
+      toss(d, x, h, z, dt * (vy > 0 ? 1000 : 450) * k * girth * Math.min(1, Math.abs(vy) / 5), vy > 0 ? 0.75 * vy : 0.55 * -vy, vy > 0 ? 0.9 : 2.2 * k + 0.4, vy > 0 ? 0.6 : 0.35, 0.22 * d.scale, k);
+      ocean.splash(x, z, 0.75, 0.7 * k * girth);
+    } else if (d.air && vy > -1 && Math.random() < dt * 90 * k * Math.exp(-3 * d.arcT)) {   // streaming off the flukes in the air
+      const x = d.x - Math.sin(d.h) * Math.cos(d.pitch) * half, z = d.z + Math.cos(d.h) * Math.cos(d.pitch) * half;
+      toss(d, x, d.y - sp * half, z, 3, 0.4, 0.4, 0.75, 0.25 * d.scale, 0.5);
+    } else if (!d.air && d.y + 0.2 * d.scale > wh && v > 3) {                          // a fast back slicing through: a thin veil off the forehead
+      const x = d.x + Math.sin(d.h) * 0.6 * d.scale, z = d.z - Math.cos(d.h) * 0.6 * d.scale;
+      toss(d, x, ocean.getHeight(x, z, t), z, dt * 160 * smooth(3, 9, v), 0.12 * v + 0.4, 0.9, 0.55, 0.16 * d.scale, 0);
+      ocean.splash(d.x, d.z, 0.6, 0.35 * smooth(3, 9, v));
+    }
+    if (d.hole < 0.8) {   // it has fallen through: the shoulders throw a crown aside, the hole behind it closes and shoots up a jet, the foam boils outward
+      const a = d.hole; d.hole += dt; const y = ocean.getHeight(d.hx, d.hz, t);
+      if (a < 0.15) toss(d, d.hx + d.vx * a * 0.5, y, d.hz + d.vz * a * 0.5, dt * 1900 * k, 5 * k, 3.4 * k, 0.35, 0.3 * d.scale, 1.1 * k);
+      if (a > 0.14 && a < 0.32) toss(d, d.hx, y, d.hz, dt * 1000 * k, 5.6 * k, 0.55, 0.12, 0.15, 0.9 * k);
+      ocean.splash(d.hx, d.hz, (0.7 + 1.3 * a) * (0.6 + 0.4 * k), k ** 0.5);
+    }
   }
 
   // ---- sound ----
@@ -138,7 +147,7 @@ export function createDolphins({ scene, ocean, yacht, groundHeight }) {
       d.side = Math.random() < 0.5 ? -1 : 1; d.s0 = rnd(0.8, 2.8);
       d.bow = Math.random() < 0.6; d.f0 = d.bow ? rnd(-1, 2.5) : rnd(-0.3, 0.3);   // bow-rider (m ahead of stem) or alongside (fraction of LOA)
       d.divePh = rnd(0, 6.28); d.diveRate = rnd(0.5, 0.85); d.diveAmp = rnd(0.4, 1); d.puffed = false; d.recov = 0;
-      d.air = false; d.arcT = 0; d.v0 = 0; d.nextArc = rnd(2, 9); d.roll = 0;
+      d.air = false; d.arcT = 0; d.v0 = 0; d.nextArc = rnd(2, 9); d.roll = 0; d.leap = false; d.hole = 9; d.blow = 0;
       d.lx = 0; d.lz = 0; d.shallow = false;
     }
     mesh.visible = true; mesh.count = n; state = 'approach'; podT = 0;
@@ -157,7 +166,6 @@ export function createDolphins({ scene, ocean, yacht, groundHeight }) {
 
   function update(dt, t) {
     if (!(dt > 0)) return;
-    if (pLive) stepParticles(dt);
     if (state === 'idle') { nextPod -= dt; if (nextPod <= 0) spawn(); return; }
     podT += dt;
     const B = yacht.group.position, T = yacht.telemetry, hd = T.heading || 0, bs = Math.hypot(yacht.vel.x, yacht.vel.z), LOA = yacht.dims.loa, hw = yacht.dims.beam / 2;
@@ -196,14 +204,13 @@ export function createDolphins({ scene, ocean, yacht, groundHeight }) {
       if (d.air) {
         d.arcT += dt; const vy = d.v0 - G * d.arcT, yr = d.v0 * d.arcT - 0.5 * G * d.arcT * d.arcT;
         d.y = wh - 0.25 + yr; d.pitch = clamp(Math.atan2(vy, Math.max(v, 3)), -1.2, 1.2); d.vyS = vy;
-        if (d.arcT > 0.15 && yr < 0) { d.air = false; d.recov = 1.5; d.nextArc = d.leap ? rnd(7, 16) : rnd(2.5, 7); splash(d.x, wh, d.z, d.leap ? 1 : 0.5, d.vx, d.vz); sndSplash(d.x, wh, d.z, d.leap ? 1 : 0.5); }
+        if (d.arcT > 0.15 && yr < 0) { d.air = false; d.recov = 1.5; d.nextArc = d.leap ? rnd(7, 16) : rnd(2.5, 7); d.hole = 0; d.hx = d.x; d.hz = d.z; sndSplash(d.x, wh, d.z, d.leap ? 1 : 0.5); }
       } else {
         d.divePh += dt * d.diveRate;
         const dive = 0.5 + 0.5 * Math.sin(d.divePh); d.recov = Math.max(0, d.recov - dt);
         const ty = wh - 0.1 - 0.65 * dive * dive * d.diveAmp - 0.7 * Math.min(1, d.recov);
         d.y += (ty - d.y) * (1 - Math.exp(-7 * dt));
-        if (dive < 0.08 && !d.puffed) { d.puffed = true; if (Math.random() < 0.5) { const c = Math.cos(d.h), s = Math.sin(d.h); const bx = d.x + s * 0.75 * d.scale, bz = d.z - c * 0.75 * d.scale;  // blowhole ~0.5 m behind the nose
-          for (let q = 0; q < 7; q++) emit(bx, d.y + 0.23 * d.scale, bz, rnd(-0.4, 0.4) + d.vx * 0.5, rnd(1.5, 3), rnd(-0.4, 0.4) + d.vz * 0.5, rnd(0.35, 0.7)); sndPuff(bx, d.y, bz); } }
+        if (dive < 0.08 && !d.puffed) { d.puffed = true; if (Math.random() < 0.5) { d.blow = 0.22; sndPuff(d.x, d.y, d.z); } }
         else if (dive > 0.4) d.puffed = false;
         const vy = (d.y - d.yP) / dt; d.vyS += (vy - d.vyS) * (1 - Math.exp(-6 * dt));
         d.pitch += (clamp(Math.atan2(d.vyS, Math.max(v, 2)), -0.8, 0.8) - d.pitch) * (1 - Math.exp(-5 * dt));
@@ -212,9 +219,15 @@ export function createDolphins({ scene, ocean, yacht, groundHeight }) {
           d.leap = Math.random() < 0.3;
           const H = d.leap ? Math.min(3.5, 1.2 + 1.3 * Math.random() + 0.12 * v) : 0.35 + 0.55 * Math.random() + 0.04 * v;
           d.v0 = Math.sqrt(2 * G * H); d.air = true; d.arcT = 0; d.y = wh - 0.25; d.nextArc = 9;
-          splash(d.x, wh, d.z, d.leap ? 0.8 : 0.4, d.vx, d.vz); sndSplash(d.x, wh, d.z, d.leap ? 0.4 : 0.2);   // it leaves the water far quieter than it falls back
+          sndSplash(d.x, wh, d.z, d.leap ? 0.4 : 0.2);   // it leaves the water far quieter than it falls back
         }
       }
+      if (d.blow > 0) {                                        // the breath: a quick bushy jet of fine mist from the blowhole, ~0.5 m behind the nose
+        d.blow -= dt; const bx = d.x + Math.sin(d.h) * 0.75 * d.scale, bz = d.z - Math.cos(d.h) * 0.75 * d.scale;
+        for (let q = Math.floor(dt * 900 * spray.rate + Math.random()); q > 0; q--) { const u = 4.4 * Math.random() ** 0.6;
+          spray.emit(bx, d.y + 0.23 * d.scale, bz, d.vx * 0.7 + rnd(-0.16, 0.16) * u, u, d.vz * 0.7 + rnd(-0.16, 0.16) * u, rnd(0.002, 0.007), rnd(0.3, 0.9), rnd(0.4, 0.8), false); }
+      }
+      water(d, wh, v, t, dt);
       d.yP = d.y;
 
       // ---- instance transform ----

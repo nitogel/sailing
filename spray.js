@@ -4,6 +4,7 @@ import { HULL } from './yacht.js';
 // Bow / gunwale spray and blown crest mist: pooled instanced quads, no per-frame allocations.
 //   const spray = createSpray(scene, mobile);  spray.update(dt, yacht, ocean, windVec)   // windVec = true wind velocity (m/s, Y=0)
 //   spray.setSun(sunDirVec3)  // optional: direction towards the sun
+//   spray.emit(x, y, z, vx, vy, vz, size, life, opacity, sheet)  // water from elsewhere (dolphins.js); call before update. spray.rate: scale your counts by it
 // Water, not puffs: single drops are thin glints stretched along their motion; a "sheet" is a quad of speckled water that
 // tears into ever smaller drops as it flies. Nothing here is soft and round (that read as steam).
 const G = 9.81;
@@ -190,5 +191,5 @@ export function createSpray(scene, mobile = false) {
     }
     pA.needsUpdate = vA.needsUpdate = dA.needsUpdate = true;
   }
-  return { update, points, setSun: (v) => mat.uniforms.uSun.value.copy(v).normalize(), get count() { let c = 0; for (let i = 0; i < N; i++) if (age[i] < ttl[i]) c++; return c; } };
+  return { update, emit, rate: RATE, points, setSun: (v) => mat.uniforms.uSun.value.copy(v).normalize(), get count() { let c = 0; for (let i = 0; i < N; i++) if (age[i] < ttl[i]) c++; return c; } };
 }

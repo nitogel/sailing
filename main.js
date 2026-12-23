@@ -228,7 +228,7 @@ const offHull = () => { const p = yacht.group.worldToLocal(camera.position.clone
 const windSound = createWindSound(hull), waterSound = createWaterSound(hull), rigSound = createRigSound(hull), engineSound = yacht.exhaust ? createEngineSound({ ...hull, exhaust: yacht.exhaust }) : { update() {} };
 const horn = createHorn(() => aboard(0, 0.25 * LOA, 0));
 const bowWave = createBowWave(scene, yacht, ocean);
-const dolphins = createDolphins({ scene, ocean, yacht, groundHeight: noMarina }); // built before the shader warm-up below
+const dolphins = createDolphins({ scene, ocean, yacht, spray, groundHeight: noMarina }); // built before the shader warm-up below
 addEventListener('keydown', e => {
   if (e.code === 'KeyM') { const m = !mute.wind; setMute('wind', m); setMute('water', m); }
   if (e.code === 'KeyH' && !e.repeat) horn.set(!mute.yacht);
@@ -450,8 +450,8 @@ function frame(now) {
   voice.update(dt);
   const bw = bowWave.update(dt, t);
   islands.update(t, camera);
+  dolphins.update(dt, t);   // before the spray: it carries their splashes
   spray.update(dt, yacht, ocean, wind.sample(yacht.group.position.x, yacht.group.position.z, _windV));
-  dolphins.update(dt, t);
   ocean.pushWake(yacht.group.position.x, yacht.group.position.z, yacht.telemetry.heading, yacht.telemetry.speed, t);
   rig.update(real, t, bw);
   yacht.setViewer(camera);

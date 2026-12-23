@@ -663,6 +663,7 @@ uniform float uPhase[NW];
 uniform float uAmp;
 uniform float uFoamThr;
 uniform vec4 uBoat;       // x, z, heading, speed
+uniform vec4 uSplash[8];  // x, z, radius, foam 0..1: things that hit the water this frame
 uniform vec3 uWakeLen;
 ${LEE_GLSL}
 ${SEA_GLSL}
@@ -708,6 +709,7 @@ void main() {
   float score = clamp(comp, 0.0, 1.5) + 0.35 * smoothstep(0.55, 0.95, hn);
   float thr = uFoamThr;
   float src = smoothstep(thr + 0.03, thr + 0.15, score) * 0.8; // every breaking crest leaves foam behind
+  for (int i = 0; i < 8; i++) { vec4 s = uSplash[i]; if (s.w > 0.0) { vec2 e = p - s.xy; src = max(src, s.w * exp(-dot(e, e) / (s.z * s.z))); } }
   // boat: turbulent strip at the stern
   vec2 f = vec2(sin(uBoat.z), -cos(uBoat.z));
   vec2 q = p - (uBoat.xy - f * uWakeLen.y);
@@ -1011,7 +1013,7 @@ export function createOcean(scene, renderer) {
   let foamPass = null, foamMat = null, foamRT = null, foamI = 0, foamInit = false, foamCx = 0, foamCz = 0, foamAx = 0, foamAz = 0;
   const fu = {
     uPrev: { value: null }, uCenter: { value: new THREE.Vector2() }, uShift: { value: new THREE.Vector2() },
-    uDecay: { value: new THREE.Vector2(1, 1) }, uReset: { value: 1 }, uSpread: { value: 0 },
+    uDecay: { value: new THREE.Vector2(1, 1) }, uReset: { value: 1 }, uSpread: { value: 0 }, uSplash: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
     uWave: uniforms.uWave, uPhase: uniforms.uPhase, uAmp: uniforms.uAmp, uFoamThr: uniforms.uFoamThr,
     uBoat: uniforms.uBoat, uWakeLen: uniforms.uWakeLen, uLee: uniforms.uLee, uLeeB: uniforms.uLeeB,
   };
@@ -1024,6 +1026,9 @@ export function createOcean(scene, renderer) {
     foamMat = makePassMaterial(FOAM_FRAG, fu);
     if (fft) foamMat.defines = { USE_FFT: 1 };
   }
+  let splashN = 0;
+  // foam where something hits the water: radius r (m), k 0..1; shows from the next frame. Past 8 a frame the rest are dropped.
+  function splash(x, z, r, k) { if (foamRT && splashN < 8) fu.uSplash.value[splashN++].set(x, z, r, k); }
   function stepFoam(camera, dt) {
     const tx = FOAM_SIZE / FOAM_RES;
     const cx = Math.round(camera.position.x / tx) * tx, cz = Math.round(camera.position.z / tx) * tx;
@@ -1043,6 +1048,7 @@ export function createOcean(scene, renderer) {
     const prevRT = renderer.getRenderTarget(), ac = renderer.autoClear;
     renderer.autoClear = false;
     foamPass(foamMat, foamRT[1 - foamI]);
+    for (; splashN > 0;) fu.uSplash.value[--splashN].w = 0;
     renderer.autoClear = ac;
     renderer.setRenderTarget(prevRT);
     foamI = 1 - foamI;
@@ -1239,7 +1245,7 @@ export function createOcean(scene, renderer) {
   }
 
   return {
-    mesh, setWind, renderDepth, makePatch, pushWake, setBoat: (w) => uniforms.uWakeLen.value.set(w[0], w[1], w[2]), update, renderReflection, getHeight, getNormal, getVelocity, waves: { K, dx, dz }, calmAt: calm, get hs() { return hs; },
+    mesh, setWind, renderDepth, makePatch, pushWake, splash, setBoat: (w) => uniforms.uWakeLen.value.set(w[0], w[1], w[2]), update, renderReflection, getHeight, getNormal, getVelocity, waves: { K, dx, dz }, calmAt: calm, get hs() { return hs; },
     setLee(l) { lee = l; const t = new THREE.DataTexture(l.data, l.W, l.H, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; uniforms.uLee.value = t; uniforms.uLeeB.value.set(...l.box); leeV = -1; },
     get onMirrorCamera() { return onMirrorCamera; }, set onMirrorCamera(f) { onMirrorCamera = f; },
     get planarReflection() { return planarEnabled; }, set planarReflection(v) { planarEnabled = !!v; },
