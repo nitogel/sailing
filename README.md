@@ -43,7 +43,7 @@ A 3D sailing simulator that runs in the browser. Trim the sails, race other peop
 | `R` | Reset the boat |
 | `?` | Show all the keys |
 
-Drag to look around and scroll to zoom. On a phone there are on-screen buttons.
+Drag to look around and scroll to zoom. On a phone there are on-screen buttons. The `?` button labels everything on the screen; new players see it once by themselves.
 
 ## Run it locally
 

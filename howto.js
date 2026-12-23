@@ -1,4 +1,4 @@
-// "HOW TO RACE" overlay + one-time hint toast. createHowTo() -> { open(), close(), isOpen }.
+// "HOW TO RACE" overlay. createHowTo() -> { open(), close(), isOpen }.
 // While open, key events are captured (capture phase, stopped) so the sim never sees them; Esc closes.
 const CSS = `
 #howto{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(5,10,18,.45);font-family:inherit;color:var(--fg)}
@@ -9,9 +9,7 @@ const CSS = `
 #howto h3{margin:14px 0 3px;font-size:12px;letter-spacing:.12em;color:var(--acc)}
 #howto p,#howto ul{margin:0;color:var(--dim)} #howto ul{padding-left:18px} #howto b{color:var(--fg);font-weight:600}
 #howto kbd{color:var(--fg);background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:4px;padding:0 5px;font:inherit}
-#howto .x{position:absolute;top:8px;right:12px;font-size:22px;line-height:1;background:none;border:0;color:var(--fg);cursor:pointer;width:44px;height:44px;padding:0}
-#hint{flex:none;pointer-events:auto;box-sizing:border-box;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);padding:8px 14px;font-size:12px;color:var(--fg);text-align:center;transition:opacity .6s;max-width:100%}
-#hint button{font:inherit;color:var(--acc);background:none;border:0;cursor:pointer;text-decoration:underline;padding:0}`;
+#howto .x{position:absolute;top:8px;right:12px;font-size:22px;line-height:1;background:none;border:0;color:var(--fg);cursor:pointer;width:44px;height:44px;padding:0}`;
 const BODY = `<button class="x" title="Close (Esc)">&times;</button><h2>HOW TO RACE</h2>
 <h3>CALL / JOIN</h3><p>Press <kbd>B</kbd> or <b>CALL RACE</b> to call a race. Everyone online races together: the course, countdown and start are shared. While a race is running <kbd>B</kbd> does nothing - just sail to the line. Offline, the race is yours alone.
 Late arrivals can still start: once the gun has gone, cross the line correctly (from the downwind side) and you are in - your time counts from the gun.</p>
@@ -40,14 +38,5 @@ export function createHowTo() {
     e.stopImmediatePropagation(); e.preventDefault();                 // capture phase on window: runs before main.js's listeners
     if (ev === 'keydown' && e.code === 'Escape') close();
   }, true);
-  // one-time hint
-  let seen = false; try { seen = !!localStorage.getItem('hint.seen'); } catch {}
-  if (!seen) {
-    const h = document.createElement('div'); h.id = 'hint'; h.innerHTML = 'New here? Press <b>/</b> for controls, or <button>HOW TO RACE</button>'; document.body.appendChild(h);
-    const hide = () => { h.style.opacity = 0; setTimeout(() => h.remove(), 700); };
-    h.querySelector('button').addEventListener('click', () => { hide(); open(); });
-    setTimeout(hide, 14000);
-    try { localStorage.setItem('hint.seen', '1'); } catch {}
-  }
   return { open, close, get isOpen() { return isOpen; } };
 }

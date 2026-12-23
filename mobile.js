@@ -12,11 +12,11 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 
 for (const id of ['radio', 'vhf', 'marina', 'anchor']) $('side').insertBefore($(id), $('help'));
 for (const id of ['compass', 'instruments', 'minimap']) $('bottom').appendChild($(id));
-for (const id of ['hint', 'marToast']) if ($(id)) $('tc').appendChild($(id));
+$('tc').appendChild($('marToast'));
 $('dock').prepend($('micBtn'));
 
 // ---- dock: each button shows / hides its panel ----
-const HIDE = { soundp: 'shut', profile: 'shut', radio: 'shut', vhf: 'shut', marina: 'col', anchor: 'col', help: 'collapsed' };
+const HIDE = { soundp: 'shut', profile: 'shut', radio: 'shut', vhf: 'shut', marina: 'col', anchor: 'col' };
 const open = load('hud.open', {}), isOpen = id => !$(id).classList.contains(HIDE[id]), show = (id, on) => $(id).classList.toggle(HIDE[id], !on);
 for (const b of $('dock').querySelectorAll('[data-panel]')) {
   const id = b.dataset.panel, p = $(id);
@@ -24,12 +24,11 @@ for (const b of $('dock').querySelectorAll('[data-panel]')) {
     b.setAttribute('aria-expanded', isOpen(id));
     if (id === 'radio' || id === 'vhf') { b.classList.toggle('live', !p.classList.contains('off')); b.classList.toggle('rx', !!p.querySelector('.rx.on')); }
   };
-  if (id !== 'help') show(id, !!open[id]);   // help remembers itself (main.js)
+  show(id, !!open[id]);
   new MutationObserver(paint).observe(p, { attributes: true, attributeFilter: ['class'], subtree: true }); paint();
   b.addEventListener('pointerdown', e => e.stopPropagation());
   b.addEventListener('click', e => {
-    if (id === 'help') p.querySelector('.hhead').click();
-    else { open[id] = !isOpen(id); show(id, open[id]); save('hud.open', open); }
+    open[id] = !isOpen(id); show(id, open[id]); save('hud.open', open);
     if (isOpen(id)) p.scrollIntoView({ block: 'nearest' });
     if (e.detail) b.blur();   // pointer: give the keys back to the helm; keyboard: keep the focus
   });
@@ -86,10 +85,6 @@ if (phone) {
     mb.innerHTML = icon(on ? 'close' : 'menu'); mb.setAttribute('aria-expanded', on);
     if (on) drawer.insertBefore(race, $('side')); else $('warn').after(race);   // call / how-to / leaderboard live in the drawer
   };
-
-  // first-visit hint: touch wording (keep its HOW TO RACE button + listener)
-  const hint = $('hint');
-  if (hint) { while (hint.firstChild?.tagName !== 'BUTTON') hint.firstChild.remove(); hint.prepend('New here? Arrows steer, IN / EASE trims the sails, the menu opens panels, or '); }
 
   // hold-buttons: press = keydown, release = keyup, so main.js's key loop does the rest
   const touch = document.createElement('div'), L = document.createElement('div'), R = document.createElement('div');

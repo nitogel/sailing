@@ -27,6 +27,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createVoice } from './voice.js';
 import { createDolphins } from './dolphins.js';
 import { createHowTo } from './howto.js';
+import { createTour } from './tour.js';
 import { createLeaderboard } from './leaderboard.js';
 import { createThrottle, createSailPanel, createAuxPanel } from './throttle.js';
 import { createMarina, inMarinaZone } from './marina.js';
@@ -147,6 +148,15 @@ function callRace() {
 }
 const howto = createHowTo(), board = createLeaderboard($('rBoard'));
 $('rCall').onclick = e => { callRace(); e.currentTarget.blur(); }; $('rHow').onclick = e => { howto.open(); e.currentTarget.blur(); };
+const tour = createTour({ race: howto.open, keys: () => toggleHelp(false), telltale() {   // the first ribbon in view, as a point on the screen
+  const a = yacht._ttMesh.geometry.attributes.position, n = a.count / yacht._tt.length, v = new THREE.Vector3();
+  for (let i = n >> 1; i < a.count; i += n) {
+    if (!v.fromBufferAttribute(a, i).lengthSq()) continue;   // hidden behind the sail
+    yacht._ttMesh.localToWorld(v).project(camera);
+    if (Math.abs(v.x) < 0.95 && v.y < 0.8 && v.y > -0.4 && v.z < 1) return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+  }
+} });
+$('helpBtn').onclick = e => { e.currentTarget.blur(); tour.open(); };
 let boardT = 0;
 const chartItems = { buildings: islands.houses, solid: [] };   // the marina adds hers below
 const minimap = createMinimap(groundHeight, islands.places, chartItems), compass = createCompass(), instruments = createInstruments(), radio = createRadio(), vhf = createVHF(); // vhf after radio: it docks under #radio
@@ -552,6 +562,7 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
     $('mpName').value = myName; net.setName(myName); yacht.setName(myName);
     open = false; el.classList.add('hide');
     windSound.start(); waterSound.start(); dolphins.start(); rigSound.start(windSound.ctx);   // the click is a user gesture: start the audio now
+    tour.first();
   };
   $('startGo').onclick = go;
   // while open, the sim must not see keys (typing a name would steer, reef, call races...); Enter sets sail
@@ -592,5 +603,5 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
     open = true; el.classList.remove('hide');
     nameIn.value = myName; select(yacht.id);
     setTimeout(() => { renderMinis(); nameIn.focus(); }, 600);   // after the loader has faded
-  }
+  } else setTimeout(tour.first, 900);
 }
