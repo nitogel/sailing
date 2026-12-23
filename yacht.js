@@ -1657,7 +1657,7 @@ export class Yacht {
   _updateTelltales(t, dt, aws) {
     const P = _tp, Q = _tq, pos = this._ttMesh.geometry.attributes.position, col = this._ttMesh.geometry.attributes.color;
     const wk = smooth(0.4, 3, aws);                          // weak wind -> ribbons hang
-    const vp = TT_N * 2, seg = TT_LEN / (TT_N - 1);
+    const vp = TT_N * 2, seg = TT_LEN / (TT_N - 1), ft = this._ttT = (this._ttT || 0) + dt * (1 + 0.4 * Math.min(aws, 14));   // flutter clock: runs faster in more wind
     this._tt.forEach((tt, i) => {
       const sl = this.sails[tt.key], sm = tt.sm, { alpha, theta, flap, trim } = sl;
       let v = tt.v, u = tt.u, hide;
@@ -1666,7 +1666,7 @@ export class Yacht {
       if (hide) { for (let k = 0; k < vp; k++) pos.setXYZ(i * vp + k, 0, 0, 0); return; }
       const s = clamp(alpha / 0.2, -1, 1) * (1 - flap), len = sm.chord(v);
       sm.luff(v, P);
-      const d = sm.d, tw = sm.twist * d.tw, lift = tt.key === 'main' ? d.lift : 0, th = theta - Math.sign(alpha || 1) * Math.abs(s) * tw * v * v * 0.6, dx = Math.sin(th), dz = Math.cos(th);
+      const d = sm.d, gap = TT_OFF * (1 + 3 * d.flap), tw = sm.twist * d.tw, lift = tt.key === 'main' ? d.lift : 0, th = theta - Math.sign(alpha || 1) * Math.abs(s) * tw * v * v * 0.6, dx = Math.sin(th), dz = Math.cos(th);
       const off = sailOff(u, v, len, d, s, sm.camber, tt.ph);
       P.y += (sm.rise ? sm.rise(v) * u : 0) + lift * len * u * (1 - v);
       // side normal n = (dz, 0, -dx) points to starboard; leeward side flips with the sign of alpha
@@ -1683,7 +1683,7 @@ export class Yacht {
       tt.ag += (target - tt.ag) * Math.min(1, dt * 5);
       const ag = tt.ag, nx = sd * dz, nz = -sd * dx;
       let sh = tt.key === 'main' ? SHR.push(P.x + dx * len * u + dz * off, P.z + dz * len * u - dx * off) : 0;   // the ribbon moves with cloth lying on the shrouds
-      let px = P.x + dx * len * u + dz * off + nx * TT_OFF, py = P.y, pz = P.z + dz * len * u - dx * off + nz * TT_OFF;
+      let px = P.x + dx * len * u + dz * off + nx * gap, py = P.y, pz = P.z + dz * len * u - dx * off + nz * gap;
       // side telltales only show from their own side of the cloth (the sail hides the other one; also stops them poking through)
       // Test against the true cloth normal at the attachment (chord normal tilted by the camber slope), with a small
       // grazing margin in favour of showing, so a telltale never vanishes while you look at its own side.
@@ -1701,15 +1701,15 @@ export class Yacht {
       sm.luff(v - 0.02, Q); const dvdy = -0.02 / ((Q.y - P.y) || -1e-3);
       for (let k = 0; k < TT_N; k++) {
         const kf = k / (TT_N - 1), kk = Math.min(k, TT_N - 2);
-        const n1 = Math.sin(t * tt.f1 + tt.o + kk * 0.9) * 0.6 + Math.sin(t * tt.f2 + tt.o * 1.7 - kk * 1.3) * 0.4;
-        const n2 = Math.sin(t * tt.f3 * 1.7 + tt.o * 0.6 + kk * 1.1);
+        const n1 = Math.sin(ft * tt.f1 + tt.o - kk * 0.9) * 0.6 + Math.sin(ft * tt.f2 + tt.o * 1.7 - kk * 1.3) * 0.4;   // ripples run out to the tip
+        const n2 = Math.sin(ft * tt.f3 * 1.7 + tt.o * 0.6 - kk * 1.1);
         const beta = Math.min(2.6, 0.05 + 0.05 * (n1 * 0.5 + 0.5) * kf + ag * (0.7 + 0.5 * kf + 0.4 * n1));
-        const stream = 1.5 * n2;                             // gentle flutter direction
+        const stream = 1.5 * n2;                             // flutter direction
         // leech curls to leeward; leeward stalled droops and wanders; windward lifts and spins (or hangs limp when running)
-        const bad = !tt.side ? t * 4 * tt.sp + tt.o + kk * 1.1 : isLee || deep > 0.5 ? -1.4 + 0.9 * n2 : t * 8 * tt.sp + tt.o + kk * 0.9;
+        const bad = !tt.side ? t * 4 * tt.sp + tt.o + kk * 1.1 : isLee || deep > 0.5 ? -1.1 + 1.1 * n2 : t * 8 * tt.sp + tt.o + kk * 0.9;
         const chi = stream * (1 - ag) + bad * ag;
         const sb = Math.sin(beta), cb = Math.cos(beta), cc = Math.cos(chi) * sb, sc = Math.sin(chi) * sb;
-        let ddx = dx * cb + nx * cc, ddy = sc - (1 - wk) * 1.2 - 0.05, ddz = dz * cb + nz * cc;
+        let ddx = dx * cb + nx * cc, ddy = sc + 0.4 * n1 * kf - (1 - wk) * 1.2 - 0.05, ddz = dz * cb + nz * cc;
         ddx *= wk; ddz *= wk;
         const il = 1 / (Math.hypot(ddx, ddy, ddz) || 1);
         ddx *= il; ddy *= il; ddz *= il;
@@ -1727,9 +1727,9 @@ export class Yacht {
             const rb = (px - Q.x) * ez - (pz - Q.z) * ex;
             const oc = sailOff(uu, vk, lk, d, s, sm.camber, tt.ph);
             if (tt.key === 'main') sh = SHR.push(Q.x + ex * lk * uu + ez * oc, Q.z + ez * lk * uu - ex * oc);
-            const push = sd * (oc - rb) + TT_OFF;             // > 0: ribbon is inside its clearance
+            const push = sd * (oc - rb) + gap;             // > 0: ribbon is inside its clearance
             if (push > 0 && k) { px += sd * ez * push; pz -= sd * ex * push; }
-            if (shadow) { const d = oc - sd * 0.5 * TT_OFF - (px - Q.x) * ez + (pz - Q.z) * ex; ox = px + ez * d; oz = pz - ex * d; }
+            if (shadow) { const d = oc - sd * 0.5 * gap - (px - Q.x) * ez + (pz - Q.z) * ex; ox = px + ez * d; oz = pz - ex * d; }
           }
         }
         const vi = i * vp + k * 2;
