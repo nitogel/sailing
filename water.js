@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CALM, calmAt } from './marina.js';
 import { BAY } from './anchorage.js';
+import { shelter, PEAK, STEEP } from './lee.js';
 import { HAZE_GLSL, SHADOW_GLSL, haze, seaShadow, wx } from './atmo.js';
 import { SEA_WX_GLSL } from './weather.js';
 import { createFFT, createPass, makePassMaterial, FFT_N } from './fft.js';
@@ -98,6 +99,14 @@ const CALM_GLSL = `float calmF(vec2 p) { vec2 q = abs(p - vec2(${CALM.cx.toFixed
     * mix(${BAY.calm.toFixed(3)}, 1.0, smoothstep(${BAY.R.toFixed(1)}, ${(BAY.R + BAY.feather).toFixed(1)}, distance(p, vec2(${BAY.x.toFixed(1)}, ${BAY.z.toFixed(1)})))); }   // harbour (marina.js) and bay (anchorage.js) calm zones`;
 // sheltered water behind the land (lee.js): looked up per vertex and handed on as vLee, the fragment shader has no texture unit to spare
 const LEE_GLSL = `uniform sampler2D uLee; uniform vec4 uLeeB; float leeF(vec2 p) { return textureLod(uLee, (p - uLeeB.xy) / uLeeB.zw, 0.0).r; }`;
+// the eight waves as they are here: gA = their amplitudes (shelter in lee.js). r = leeF, h = share of the height
+const SEA_GLSL = `float gA[${NW}];
+void seaHere(float r, float h) {
+  float kp = uWave[0].z, kl = min(kp * pow(max(r, 0.001), -${PEAK}), uWave[${NW - 1}].z), cut = 0.625 * max(kl * kl - kp * kp, 0.0), e0 = 0.0, e = 1e-12, s = 1e-6;
+  for (int i = 0; i < ${NW}; i++) { vec4 w = uWave[i]; float a = w.w * exp(-cut / (w.z * w.z)); gA[i] = a; e0 += w.w * w.w; e += a * a; s += a * w.z; }
+  float c = min(h * sqrt(e0 / e), ${STEEP} / s);
+  for (int i = 0; i < ${NW}; i++) gA[i] *= c;
+}`;
 
 const VERT = /* glsl */`
 #define NW ${NW}
@@ -114,18 +123,18 @@ varying vec3 vWorld;
 varying vec3 vNrm;
 varying float vDet;
 varying float vH, vLee;
-#ifdef USE_FFT
-uniform sampler2D uD0;    // (Dx, h, Dz, 1-detJ) per cascade
-uniform sampler2D uD1;
-uniform sampler2D uD2;
-uniform vec4 uCasc[3];
-${CASC_GLSL}
 float gridStep(float x) { // local mesh spacing (m) at distance |x| from the mesh centre: invert the radial warp (Newton)
   float u = clamp(abs(x) / ${MESH_HALF.toFixed(1)}, 0.0, 1.0);
   float t = u;
   for (int i = 0; i < 3; i++) t -= (${CENTER_W} * t + ${(1 - CENTER_W).toFixed(2)} * t * t * t - u) / (${CENTER_W} + ${(3 * (1 - CENTER_W)).toFixed(2)} * t * t);
   return ${(MESH_HALF * 2 / SEGMENTS).toFixed(5)} * (${CENTER_W} + ${(3 * (1 - CENTER_W)).toFixed(2)} * t * t);
 }
+#ifdef USE_FFT
+uniform sampler2D uD0;    // (Dx, h, Dz, 1-detJ) per cascade
+uniform sampler2D uD1;
+uniform sampler2D uD2;
+uniform vec4 uCasc[3];
+${CASC_GLSL}
 vec4 cascD(sampler2D tx, vec4 c, vec2 p, float sp) { // mip chosen so the texel footprint ~ mesh spacing (no aliasing)
   float lod = clamp(log2(sp * ${FFT_N}.0 / c.x) + 0.3, 0.0, 7.0);
   vec4 t = textureLod(tx, cascUV(c, p), lod);
@@ -134,14 +143,20 @@ vec4 cascD(sampler2D tx, vec4 c, vec2 p, float sp) { // mip chosen so the texel 
 #endif
 ${CALM_GLSL}
 ${LEE_GLSL}
+${SEA_GLSL}
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec2 p = wp.xz;
   vec3 d = vec3(0.0);
   vec2 nxz = vec2(0.0);
   float ny = 1.0, jxx = 1.0, jzz = 1.0, jxz = 0.0;
+  vLee = leeF(p);
+  float mar = calmF(p), edge = 1.0 - smoothstep(650.0, 1000.0, max(abs(position.x), abs(position.z)));   // the grid gets too coarse out there: waves would alias into streaks, roughness stands in for them
+  float sp = max(gridStep(position.x), gridStep(position.z));
+  seaHere(vLee, min(mar, vLee) * edge);
   for (int i = 0; i < NW; i++) {
     vec4 w = uWave[i];
+    w.w = gA[i] * smoothstep(1.6, 2.4, 6.2832 / (w.z * sp));   // under two vertices to a wave there is nothing to draw
     float th = w.z * dot(w.xy, p) - uPhase[i];
     float s = sin(th), c = cos(th);
     float kA = w.z * w.w;
@@ -155,16 +170,13 @@ void main() {
   }
   float compF = 0.0;
 #ifdef USE_FFT
-  float sp = max(gridStep(position.x), gridStep(position.z));
+  float cF = min(mar, sqrt(vLee)) * edge;   // ripples need little room to grow
   vec4 f0 = cascD(uD0, uCasc[0], p, sp);
   vec4 f1 = cascD(uD1, uCasc[1], p, sp);
   vec4 f2 = cascD(uD2, uCasc[2], p, sp);
-  d += f0.xyz + f1.xyz + f2.xyz;
-  compF = f0.w + f1.w + f2.w;
+  d += (f0.xyz + f1.xyz + f2.xyz) * cF;
+  compF = (f0.w + f1.w + f2.w) * cF;
 #endif
-  vLee = leeF(p);
-  { float cK = min(calmF(p), vLee) * (1.0 - smoothstep(650.0, 1000.0, max(abs(position.x), abs(position.z))));   // the grid gets too coarse out there: waves would alias into streaks, roughness stands in for them
-    d *= cK; nxz *= cK; ny = 1.0 - (1.0 - ny) * cK; compF *= cK; jxx = 1.0 - (1.0 - jxx) * cK; jzz = 1.0 - (1.0 - jzz) * cK; jxz *= cK; }
   // ---- yacht wake: each trail sample emits a ring (radius = 0.333*U*age -> ~19.5 deg wedge envelope)
   float wh = 0.0, strip = 0.0, bowF = 0.0;
   vec2 wg = vec2(0.0), wb = p - uWakeB.xy;
@@ -235,7 +247,7 @@ void main() {
   float comp = 0.0;
   vLee = leeF(wp.xz);
 #ifdef USE_FFT
-  float cK = min(calmF(wp.xz), vLee);
+  float cK = min(calmF(wp.xz), sqrt(vLee));
   vec4 f = cascD(uD0, uCasc[0], wp.xz) + cascD(uD1, uCasc[1], wp.xz) + cascD(uD2, uCasc[2], wp.xz);
   wp.y += f.y * cK; comp = f.w * cK;
 #endif
@@ -395,7 +407,7 @@ void main() {
   vec2 wp2 = vWorld.xz;
 
   // ---- surface slope (as -slope: N = (sl.x, 1, sl.y)): Gerstner (per vertex) + FFT detail (per pixel)
-  float calmK = min(calmF(wp2), vLee);
+  float mar = calmF(wp2), hsK = uAmp * min(mar, vLee), calmK = min(mar, sqrt(vLee));   // wave height here; what is left of the ripples and the whitecaps
   // persistent foam (r: whitecaps, g: wake). The wake value is also its freshness: 1 at the transom, e-folding with age
   float acc = 0.0, accW = 0.0;
 #ifdef USE_FOAMACC
@@ -410,9 +422,8 @@ void main() {
   float slick = 1.0 - ${WAKE_SLICK.toFixed(2)} * smoothstep(0.08, 0.6, wk);   // churned water astern: the small waves are gone, a smooth ribbon
   vec2 sl = vNrm.xz / vNrm.y;
 #ifdef USE_FFT
-  sl -= (cascS(uS0, uCasc[0], wp2) + cascS(uS1, uCasc[1], wp2) + cascS(uS2, uCasc[2], wp2)) * slick;
+  sl -= (cascS(uS0, uCasc[0], wp2) + cascS(uS1, uCasc[1], wp2) + cascS(uS2, uCasc[2], wp2)) * slick * calmK;
 #endif
-  sl *= calmK;
   // filtered-normal variance (Toksvig / Bruneton-LEAN spirit): sub-pixel slope variation -> rougher lobe
   vec2 dsx = dFdx(sl), dsy = dFdy(sl);
   float vari = ${ROUGH_DERIV.toFixed(3)} * (dot(dsx, dsx) + dot(dsy, dsy));
@@ -487,8 +498,8 @@ void main() {
   vec3 amb = skyZenith;
 #endif
   float lum = clamp(dot(amb, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);
-  float hn = clamp(vH / max(uAmp, 0.1) * 0.5 + 0.5, 0.0, 1.0);
-  float h01 = clamp(vH / max(0.5 * uAmp, 0.15), 0.0, 1.0);
+  float hn = clamp(vH / max(hsK, 0.1) * 0.5 + 0.5, 0.0, 1.0);
+  float h01 = clamp(vH / max(0.5 * hsK, 0.15), 0.0, 1.0);
   float sunLum = lit * clamp(dot(sunColor, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);   // moonlight is much dimmer than sunlight
   vec3 body = mix(deepColor, shallowColor, hn * 0.6 + (1.0 - ndv) * 0.15) * (0.05 + 0.45 * uLight + 1.1 * lum + 0.35 * sunVis * L.y * sunLum);
   // subsurface (Atlas / GDC 2019): crest height x (V . -L)^4 x (1 - N.V), plus a small ambient term
@@ -653,6 +664,8 @@ uniform float uAmp;
 uniform float uFoamThr;
 uniform vec4 uBoat;       // x, z, heading, speed
 uniform vec3 uWakeLen;
+${LEE_GLSL}
+${SEA_GLSL}
 #ifdef USE_FFT
 uniform sampler2D uD0;
 uniform sampler2D uD1;
@@ -671,9 +684,10 @@ void main() {
       + texelFetch(uPrev, sp - ivec2(1, 0), 0).y + texelFetch(uPrev, sp + ivec2(0, 1), 0).y + texelFetch(uPrev, sp - ivec2(0, 1), 0).y), uSpread);
   }
   vec2 p = uCenter + ((vec2(ip) + 0.5) / RESF - 0.5) * SIZE;
-  float yh = 0.0, jxx = 1.0, jzz = 1.0, jxz = 0.0;
+  float yh = 0.0, jxx = 1.0, jzz = 1.0, jxz = 0.0, r0 = leeF(p);
+  seaHere(r0, r0);
   for (int i = 0; i < NW; i++) {
-    vec4 w = uWave[i];
+    vec4 w = uWave[i]; w.w = gA[i];
     float th = w.z * dot(w.xy, p) - uPhase[i];
     float s = sin(th);
     float kA = w.z * w.w;
@@ -687,10 +701,10 @@ void main() {
   vec4 t0 = textureLod(uD0, cascUV(uCasc[0], p), fftLod(uCasc[0]));
   vec4 t1 = textureLod(uD1, cascUV(uCasc[1], p), fftLod(uCasc[1]));
   vec4 t2 = textureLod(uD2, cascUV(uCasc[2], p), fftLod(uCasc[2]));
-  comp += (t0.w + t1.w + t2.w) * 0.5; // FFT chop only nudges breaking
-  yh += t0.y + t1.y + t2.y;
+  comp += (t0.w + t1.w + t2.w) * 0.5 * sqrt(r0); // FFT chop only nudges breaking
+  yh += (t0.y + t1.y + t2.y) * sqrt(r0);
 #endif
-  float hn = clamp(yh / max(uAmp, 0.1) * 0.5 + 0.5, 0.0, 1.0);
+  float hn = clamp(yh / max(uAmp * r0, 0.1) * 0.5 + 0.5, 0.0, 1.0);
   float score = clamp(comp, 0.0, 1.5) + 0.35 * smoothstep(0.55, 0.95, hn);
   float thr = uFoamThr;
   float src = smoothstep(thr + 0.03, thr + 0.15, score) * 0.8; // every breaking crest leaves foam behind
@@ -787,11 +801,14 @@ export function createOcean(scene, renderer) {
   // Source point p whose displaced position p + D(p) is (x, z), and the wave height there. Newton with the surface's own
   // Jacobian (det > 0: sum(kA) < 1): ~3 evaluations to 0.1 mm, where the fixed-point loop it replaces always spent 9.
   // Typed arrays, locals only: this runs ~1000 times a frame (hull, bow wave) and must not allocate.
+  let lee = null, leeV = -1;
   const src = new Float64Array(3);    // x, z of the source point, wave height y
   const last = new Float64Array(5);   // previous query x, z, t and its answer's offset: the first guess for a query next to it
   last[2] = NaN;
+  const here = new Float64Array(NW);   // the amplitudes at the point asked for
   function findSource(x, z, t) {
-    const dt = t - tRef;
+    const dt = t - tRef, r = lee ? lee.wave(x, z) : 1;
+    shelter(K, AMP, r, Math.min(calmAt(x, z), r), here);
     let px = x, pz = z, Y = 0;
     if (Math.abs(t - last[2]) < 0.1 && Math.abs(x - last[0]) + Math.abs(z - last[1]) < 2) { px += last[3]; pz += last[4]; }
     for (let n = 0; n < ITER; n++) {
@@ -799,7 +816,7 @@ export function createOcean(scene, renderer) {
       Y = 0;
       for (let i = 0; i < NW; i++) {
         const th = K[i] * (dx[i] * px + dz[i] * pz) - (phase[i] + OMEGA[i] * dt);
-        const A = AMP[i], c = A * Math.cos(th), s = A * Math.sin(th), ks = K[i] * s;
+        const A = here[i], c = A * Math.cos(th), s = A * Math.sin(th), ks = K[i] * s;
         X += dx[i] * c; Z += dz[i] * c; Y += s;
         a -= dx[i] * dx[i] * ks; b -= dx[i] * dz[i] * ks; d -= dz[i] * dz[i] * ks;
       }
@@ -813,11 +830,10 @@ export function createOcean(scene, renderer) {
   }
 
   // ponytail: wake displacement (vertex shader only, ~0.2 m) is not included in getHeight/getNormal; add if buoyancy needs it.
-  let lee = null, leeV = -1;
-  const calm = (x, z) => (lee ? Math.min(calmAt(x, z), lee.wave(x, z)) : calmAt(x, z));   // share of the wave height left here; the shaders' min(calmF, vLee)
+  const calm = (x, z) => (lee ? Math.min(calmAt(x, z), lee.wave(x, z)) : calmAt(x, z));   // share of the wave height left here
   function getHeight(x, z, t) {
     findSource(x, z, t);
-    return src[2] * calm(x, z);
+    return src[2];
   }
 
   function getNormal(x, z, t) {
@@ -826,13 +842,12 @@ export function createOcean(scene, renderer) {
     let nx = 0, ny = 1, nz = 0;
     for (let i = 0; i < NW; i++) {
       const th = K[i] * (dx[i] * src[0] + dz[i] * src[1]) - (phase[i] + OMEGA[i] * dt);
-      const kA = K[i] * AMP[i];
+      const kA = K[i] * here[i];
       nx -= dx[i] * kA * Math.cos(th);
       nz -= dz[i] * kA * Math.cos(th);
       ny -= kA * Math.sin(th);
     }
-    const c = calm(x, z);
-    return new THREE.Vector3(nx * c, 1 - (1 - ny) * c, nz * c).normalize();
+    return new THREE.Vector3(nx, ny, nz).normalize();
   }
 
   function getVelocity(x, z, t) {
@@ -841,14 +856,13 @@ export function createOcean(scene, renderer) {
     let vx = 0, vy = 0, vz = 0;
     for (let i = 0; i < NW; i++) {
       const th = K[i] * (dx[i] * src[0] + dz[i] * src[1]) - (phase[i] + OMEGA[i] * dt);
-      const aw = AMP[i] * OMEGA[i];
+      const aw = here[i] * OMEGA[i];
       const s = Math.sin(th), c = Math.cos(th);
       vx += dx[i] * aw * s;
       vz += dz[i] * aw * s;
       vy -= aw * c;
     }
-    const c = calm(x, z);
-    return new THREE.Vector3(vx * c, vy * c, vz * c);
+    return new THREE.Vector3(vx, vy, vz);
   }
 
 
@@ -999,7 +1013,7 @@ export function createOcean(scene, renderer) {
     uPrev: { value: null }, uCenter: { value: new THREE.Vector2() }, uShift: { value: new THREE.Vector2() },
     uDecay: { value: new THREE.Vector2(1, 1) }, uReset: { value: 1 }, uSpread: { value: 0 },
     uWave: uniforms.uWave, uPhase: uniforms.uPhase, uAmp: uniforms.uAmp, uFoamThr: uniforms.uFoamThr,
-    uBoat: uniforms.uBoat, uWakeLen: uniforms.uWakeLen,
+    uBoat: uniforms.uBoat, uWakeLen: uniforms.uWakeLen, uLee: uniforms.uLee, uLeeB: uniforms.uLeeB,
   };
   if (fft) { fu.uCasc = uniforms.uCasc; for (let i = 0; i < 3; i++) fu['uD' + i] = uniforms['uD' + i]; }
   if (floatRT) {

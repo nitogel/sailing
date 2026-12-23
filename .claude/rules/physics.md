@@ -331,6 +331,8 @@ Speed kn / heel deg / best sheet %, flat water:
 - Gusts +-30 % at most (sd 12 %, 9 s), shifts +-9.7 deg (sd 3.4 deg, 40 s), over the water +-8 % and +-1.7 deg. A squall adds up to 60 % and 15 deg. The player can set 0 to 33 m/s (64 kn).
 - The sea follows the set wind, not the gusts, and is nearly there after 30 to 40 s.
 - Behind land the waves are lower (`lee.js`): height = the root of the share of the full sea's energy that the open water upwind can raise (JONSWAP, Hs = 0.0016 U sqrt(X / g), X = 10 x the game distance), averaged over a fan of +-40 deg about the wind. At 14 kn from SW: start 0.8 of the open sea's height, Brac channel 0.4, Hvar channel 0.15, anchoring bay 0.1.
+- Those lower waves are also short (`shelter` in `lee.js`): with r of the height the peak is r^1.32 of the length (JONSWAP: length ~ fetch^0.66). At 24 kn, Hs / longest waves left: open sea 2.9 m / 124 m, r 0.4 1.2 / 41, r 0.15 0.44 / 9, r 0.06 0.2 / 5. Until 2026-12-23 all eight waves shrank alike, so 24 kn behind land was a 124 m swell 0.4 m high: it looked like glass.
+- Upwind in that chop against the old flattened swell (TWA 50, gusts, r 0.6 to 0.06): Optimist up to 0.5 kn slower at 10 kn of wind (2.0, as in the open sea) and 0.2 at 20 to 25; sloop within 0.2 kn at 10 to 38 kn, heel peaks up to 5 deg higher at 38; Comanche no slower than in the open sea. None went off course or over. The open sea (r = 1) is unchanged.
 - `lee.js` works on a 40 m grid, one sweep takes 2 to 3 ms and runs only while the wind changes. No measurable cost per frame (8.4 ms against 8.5 before).
 - Eight Gerstner waves. Per wave: omega^2 = g k, phase speed = g / omega, orbital speed = A * omega, slope = A * k. The FFT ripples are drawn only; the boat does not feel them.
 

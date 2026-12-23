@@ -77,6 +77,19 @@ export function createLee(height = mapHeight) {
   return api;
 }
 
+// The waves of a sheltered sea: not the open sea made flat, but a short one. The peak wavelength grows with fetch^0.66 and the height with its root (JONSWAP), so
+// r of the height leaves r^1.32 of the length; longer waves are cut off like the front of a Pierson-Moskowitz spectrum, and the short ones carry the height that
+// is left. K, A = wavenumbers and amplitudes in the open, longest first; r = lee.wave, h = share of the height (r, or less in a harbour). Twin of seaHere in water.js
+export const PEAK = 1.32, STEEP = 0.95;   // STEEP: most the steepnesses may add up to, at 1 the surface loops
+export function shelter(K, A, r, h, out) {
+  const n = K.length, kp = K[0], kl = Math.min(kp * Math.max(r, 1e-3) ** -PEAK, K[n - 1]), cut = 0.625 * Math.max(kl * kl - kp * kp, 0);
+  let e0 = 0, e = 1e-12, s = 1e-6;
+  for (let i = 0; i < n; i++) { const a = out[i] = A[i] * Math.exp(-cut / (K[i] * K[i])); e0 += A[i] * A[i]; e += a * a; s += a * K[i]; }
+  const c = Math.min(h * Math.sqrt(e0 / e), STEEP / s);
+  for (let i = 0; i < n; i++) out[i] *= c;
+  return out;
+}
+
 // wind shadow of another boat's sails: boats = [{ x, z, ux, uz, h }], (ux, uz) = the way her apparent wind blows, h = mast height. Share of the wind lost
 export function sailShadow(boats, x, z) {
   let left = 1;
