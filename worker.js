@@ -5,7 +5,7 @@ const MAX_PER_IP = 10, MAX_PENDING = 20, HELLO_MS = 10000;   // sockets per addr
 const IDLE_MS = 180000;                                     // silent players are dropped (clients ping every 8 s, background tabs about once a minute)
 const MAX_PEERS = 40, MAX_TEXT = 2048, MAX_BIN = 4096, SHOUT_R = 500;
 const STATE_RATE = 20, BIN_RATE = 60;                       // per peer, per second (token bucket, burst = 1 s)
-const BOATS = new Set(['sloop', 'hanse460', 'comanche', 'endeavour']);
+const BOATS = new Set(['optimist', 'sloop', 'hanse460', 'gipsymoth', 'maiden', 'australia2', 'comanche', 'endeavour', 'bluenose']);
 // whitelisted state keys -> max abs value (position is big, angles/fractions small)
 const STATE_KEYS = { x: 1e6, z: 1e6, h: 100, hl: 10, p: 10, v: 100, mt: 10, mf: 2, ma: 10, jt: 10, jf: 2, ja: 10, st: 10, sf: 2, sa: 10, mh: 2, jF: 2, sF: 2 };
 

@@ -8,7 +8,8 @@
 //   nav.dispose()
 import * as THREE from 'three';
 
-const RIG = { sloop: { loa: 10, mastZ: -0.6, mastH: 14.4 }, endeavour: { loa: 39.6, mastZ: -2.6, mastH: 51 }, hanse460: { loa: 14, mastZ: -1.2, mastH: 22 }, comanche: { loa: 30.5, mastZ: 0.9, mastH: 47 } };
+const RIG = { sloop: { loa: 10, mastZ: -0.6, mastH: 14.4 }, endeavour: { loa: 39.6, mastZ: -2.6, mastH: 51 }, hanse460: { loa: 14, mastZ: -1.2, mastH: 22 }, comanche: { loa: 30.5, mastZ: 0.9, mastH: 47 },
+  gipsymoth: { loa: 16.15, mastZ: -2.45, mastH: 17.5 }, maiden: { loa: 17.71, mastZ: -2, mastH: 24.7 }, australia2: { loa: 19.21, mastZ: -2.6, mastH: 24.6 }, bluenose: { loa: 43.6, mastZ: -8.3, mastH: 33.2 }, optimist: { loa: 2.3, mastZ: -0.865, mastH: 2.56 } };   // two masts: the light is on the forward one
 const RED = [1, 0.04, 0.02], GREEN = [0.03, 1, 0.18], WHITE = [1, 0.93, 0.8];
 const D = 180 / Math.PI, CUT = 1;   // deg: intensity falls to zero within 1 deg outside the sector
 // margin (deg, + = inside) of relative bearing b (0 ahead, + starboard, -180..180) for each sector
@@ -31,14 +32,14 @@ export function createNavLights(spec) {
   const zb = spec.bowZ + 0.13 * len, xb = Math.max(0, spec.beam(zb) - 0.1), yb = spec.sheerY(zb) + 0.62;
   const zs = spec.sternZ - 0.12 * s, ys = spec.sheerY(zs) + 0.7, ym = R.mastH * 0.55;
   // axis = unit vector (x, z) the light shines along; thr = cos(half arc); steam = only while the engine runs
-  const L = [
+  const L = spec.id === 'optimist' ? [{ p: [0, R.mastH, R.mastZ], col: WHITE, m: () => 1 }] : [   // under 7 m one white light all round is enough
     { p: [-xb, yb, zb], col: RED, m: PORT },                     // 112.5 deg: dead ahead -> 22.5 deg abaft the port beam
     { p: [xb, yb, zb], col: GREEN, m: STBD },                    // same to starboard
     { p: [0, ys, zs], col: WHITE, m: SECT.stern },               // 135 deg centred aft
     { p: [0, ym, R.mastZ - 0.14 * s], col: WHITE, m: SECT.mast, steam: true },   // 225 deg forward
   ];
   const hr = 0.04 * Math.sqrt(s), iron = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5 });
-  for (const l of L.slice(0, 3)) { const y0 = spec.sheerY(l.p[2]), h = l.p[1] - y0;   // housing on a short post
+  for (const l of L[1] ? L.slice(0, 3) : []) { const y0 = spec.sheerY(l.p[2]), h = l.p[1] - y0;   // housing on a short post
     for (const g of [new THREE.CylinderGeometry(hr * 0.3, hr * 0.3, h, 6).translate(l.p[0], y0 + h / 2, l.p[2]), new THREE.BoxGeometry(hr * 1.5, hr * 2.6, hr * 1.2).translate(l.p[0] * (1 - 0.6 * hr / (Math.abs(l.p[0]) || 1)), l.p[1], l.p[2] + (l.p[0] ? hr * 0.5 : -hr * 0.8))]) group.add(new THREE.Mesh(g, iron)); }
   for (const l of L) {   // each lens its own mesh + material so it can be screened outside its sector
     l.lm = new THREE.MeshBasicMaterial({ color: new THREE.Color(...l.col).multiplyScalar(0.15) });

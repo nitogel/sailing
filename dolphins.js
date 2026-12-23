@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import * as audio from './audio.js';
 
-// Dolphin pods: one InstancedMesh (procedural body + bend in the vertex shader), a tiny splash pool and WebAudio.
+// Dolphin pods: one InstancedMesh (procedural body + bend in the vertex shader), a tiny splash pool and their voices.
 //   const d = createDolphins({ scene, ocean, yacht, camera, groundHeight });
 //   d.update(dt, t)  per frame;  d.start() on a user gesture;  d.setMuted(b);  d.spawn(n?) / d.dismiss(now?) for debugging.
 // Everything (meshes, materials, points) is created here, once, so the main.js shader warm-up covers it.
@@ -110,33 +111,14 @@ export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
     pA.needsUpdate = true; pLive = live; if (!live) pts.visible = false;
   }
 
-  // ---- sound (own AudioContext, started on first gesture) ----
-  let ctx = null, master = null, noiseB = null, clickB = null, muted = false;
-  const MASTER = 0.5, _fwd = new THREE.Vector3();
-  function start() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ctx = new AC(); master = ctx.createGain(); master.gain.value = muted ? 0 : MASTER; master.connect(ctx.destination);
-    noiseB = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); let d = noiseB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    clickB = ctx.createBuffer(1, 400, ctx.sampleRate); d = clickB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / 40) * (i & 1 ? 1 : 0.5);
-  }
-  function setMuted(b) { muted = !!b; if (master) master.gain.setTargetAtTime(muted ? 0 : MASTER, ctx.currentTime, 0.05); }
-  const audible = (x, z) => ctx && !muted && ctx.state === 'running' && Math.hypot(x - camera.position.x, z - camera.position.z) < 300;
-  function panner(x, y, z) {
-    const p = ctx.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 8; p.rolloffFactor = 1.3;
-    if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z);
-    p.connect(master); return p;
-  }
-  function noiseSrc(p, type, f0, f1, peak, dec, t0) {
-    const s = ctx.createBufferSource(); s.buffer = noiseB; const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = 0.7;
-    f.frequency.setValueAtTime(f0, t0); f.frequency.exponentialRampToValueAtTime(f1, t0 + dec * 2);
-    const g = ctx.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(peak, t0 + 0.012); g.gain.setTargetAtTime(0, t0 + 0.02, dec);
-    s.connect(f); f.connect(g); g.connect(p); s.start(t0, Math.random() * 0.5, dec * 6);
-  }
-  function sndSplash(x, y, z, k) { if (!audible(x, z)) return; noiseSrc(panner(x, y, z), 'bandpass', 3200, 600, 0.25 * k + 0.05, 0.12 + 0.12 * k, ctx.currentTime); }
-  function sndPuff(x, y, z) { if (!audible(x, z)) return; noiseSrc(panner(x, y, z), 'bandpass', 2500, 1200, 0.09, 0.07, ctx.currentTime); }
+  // ---- sound ----
+  const audible = (x, z) => audio.audible('water') && Math.hypot(x - camera.position.x, z - camera.position.z) < 300;
+  const place = (x, y, z) => audio.point('water', { x, y, z }, { ref: 9, wet: 0.12 });
+  let clickB = null;
+  const sndSplash = (x, y, z, k) => audio.shot('splash', 'water', { pos: { x, y, z }, ref: 9, gain: 0.25 + 0.75 * k, rate: 1.25 - 0.35 * k });
+  const sndPuff = (x, y, z) => audio.shot('puff', 'water', { pos: { x, y, z }, ref: 8, gain: 0.45 });
   function sndWhistle(x, y, z) {
-    if (!audible(x, z)) return; const p = panner(x, y, z); let t0 = ctx.currentTime + 0.02;
+    if (!audible(x, z)) return; const ctx = audio.ctx, p = place(x, y, z); let t0 = ctx.currentTime + 0.02;
     for (let r = 1 + Math.floor(Math.random() * 3); r > 0; r--) {
       const dur = rnd(0.3, 0.9), f0 = rnd(2800, 5500), up = Math.random() < 0.7;
       for (const [mul, peak] of [[1, 0.05], [2, 0.012]]) {
@@ -150,7 +132,8 @@ export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
     }
   }
   function sndClicks(x, y, z) {
-    if (!audible(x, z)) return; const p = panner(x, y, z); let t = ctx.currentTime + 0.02, iv = rnd(0.05, 0.09);
+    if (!audible(x, z)) return; const ctx = audio.ctx, p = place(x, y, z); let t = ctx.currentTime + 0.02, iv = rnd(0.05, 0.09);
+    if (!clickB) { clickB = ctx.createBuffer(1, 400, ctx.sampleRate); const d = clickB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / 40) * (i & 1 ? 1 : 0.5); }
     for (let n = Math.floor(rnd(10, 26)); n > 0; n--) {
       const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = clickB; s.playbackRate.value = rnd(0.8, 1.4); g.gain.value = rnd(0.08, 0.16);
       s.connect(g); g.connect(p); s.start(t); t += iv; iv = Math.max(0.012, iv * 0.92);
@@ -271,14 +254,10 @@ export function createDolphins({ scene, ocean, yacht, camera, groundHeight }) {
     if (state === 'approach') { if (minD < 25) { state = 'escort'; escortEnd = podT + rnd(45, 90); } else if (podT > 150) beginLeave(); }
     else if (state === 'escort') { if (podT > escortEnd) beginLeave(); }
     else { leaveT += dt; if (leaveT > 45 || minD > 320) endPod(); }
-    if (ctx && state !== 'idle') {   // listener follows the camera
-      const l = ctx.listener; camera.getWorldDirection(_fwd);
-      if (l.positionX) { l.positionX.value = camera.position.x; l.positionY.value = camera.position.y; l.positionZ.value = camera.position.z; l.forwardX.value = _fwd.x; l.forwardY.value = _fwd.y; l.forwardZ.value = _fwd.z; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0; }
-    }
     if (state === 'escort' && (soundT -= dt) <= 0) {
       soundT = rnd(3, 9); const d = D[Math.floor(Math.random() * n)];
       if (Math.random() < 0.5) sndWhistle(d.x, d.y, d.z); else sndClicks(d.x, d.y, d.z);
     }
   }
-  return { update, spawn, dismiss, start, setMuted, mesh, get state() { return state; }, get count() { return n; }, get list() { return D.slice(0, n); } };
+  return { update, spawn, dismiss, mesh, get state() { return state; }, get count() { return n; }, get list() { return D.slice(0, n); } };
 }

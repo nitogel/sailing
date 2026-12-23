@@ -14,6 +14,7 @@
 // "bed" around it: squelch-tail bursts, band-passed crackling static under the voice, hiss when squelch is open.
 
 import { tr, localize } from './i18n.js';
+import { duck } from './audio.js';
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem('vhf.' + k); localStorage.setItem('vhf.' + k, v); } catch {} };
 const R = Math.random, pick = a => a[(R() * a.length) | 0], rnd = (a, b) => a + R() * (b - a);
 const CH = [[6, 'INTERSHIP SAFETY'], [8, 'INTERSHIP'], [9, 'CALL/LEISURE'], [10, 'COAST GUARD OPS'], [12, 'PORT OPS'], [13, 'BRIDGE-BRIDGE'],
@@ -133,7 +134,7 @@ export function createVHF() {
   const el = box.querySelector('#vhf'), $ = s => el.querySelector(s);
 
   // ---- audio ----
-  let ctx = null, nz = null, hissG, crackG, bedG, out, ready = false, hissT = -1, crT = 0;
+  let ctx = null, nz = null, hissG, crackG, bedG, out, ready = false, hissT = -1, crT = 0, duckT = 0;
   function initAudio() {
     try {
       const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
@@ -178,6 +179,7 @@ export function createVHF() {
     const rx = air.ph > 0 && air.ph < 3, h = !on ? 0 : rx ? 0.015 : sql === 0 ? 0.1 : 0;
     if (h !== hissT) { hissT = h; hissG.gain.setTargetAtTime(h, ctx.currentTime, 0.05); }
     const bed = air.ph === 2 ? 0.035 : 0; if (bedG.gain.value !== bed) bedG.gain.setTargetAtTime(bed, ctx.currentTime, 0.05);
+    if (air.ph === 2 && vg > 0 && (duckT -= dt) <= 0) { duckT = 0.25; duck(0.62, 0.5); }   // the world steps back while somebody talks
     if (air.ph === 2 && (crT -= dt) <= 0) { crT = rnd(0.04, 0.14); crackG.gain.setTargetAtTime(R() < 0.35 ? rnd(0.04, 0.16) : 0.005, ctx.currentTime, 0.01); }
     else if (air.ph !== 2 && crackG.gain.value > 0) crackG.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
   }

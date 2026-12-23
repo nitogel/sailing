@@ -18,7 +18,7 @@ function pull(id, mass, F, scope, slack = 1, ramp = 20, secs = 300) {   // slack
   const p = T.point(T.L, []); near(p[1], T.h, 0.05, 'chain ends on the seabed'); if (T.H) near(p[0], T.X, 0.6, 'chain ends at the anchor');
   return { T, d: T.x - x0 };
 }
-for (const [id, m, F] of [['sloop', 4500, 1150], ['hanse460', 11500, 2450], ['comanche', 33500, 7000], ['endeavour', 143000, 13700]]) {
+for (const [id, m, F] of [['optimist', 95, 60], ['sloop', 4500, 1150], ['hanse460', 11500, 2450], ['gipsymoth', 11400, 2160], ['maiden', 21800, 6000], ['australia2', 21800, 3900], ['comanche', 33500, 7000], ['endeavour', 143000, 13700], ['bluenose', 258000, 21600]]) {
   const good = pull(id, m, F, 6), bad = pull(id, m, F, 2);
   assert(good.d < 8 && good.T.drag < 0.01, `${id} 6:1 holds, dragged ${good.d}`); near(good.T.H, F, F * 0.05, id + ' balance');
   assert(bad.d > 20, `${id} 2:1 drags, only ${bad.d}`);

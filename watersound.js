@@ -1,128 +1,45 @@
-// Procedural water-along-the-hull sound: rush/hiss, bow-wave chuckle, bow slaps, low-speed lapping. No assets.
-// Usage: const ws = createWaterSound(); ws.start() on a user gesture; ws.update(dt, { speed, crest, slamHit, slam, heel, camDist }) per frame.
-//   speed m/s; crest 0..1.5 and slamHit 0..1 (one-frame impulse) come from createBowWave().update(); camDist in boat-lengths/10 (i.e. metres / (LOA/10)).
+// watersound.js - the boat in the water: foam and chuckle at the bow, along the lee side and in the wake, each in its own place and surging as
+// the bow digs in; ripples at rest; the open sea around; slams with their spray. Sounds from soundbake.js, played through audio.js.
+// Usage: const ws = createWaterSound({ aboard, loa, beam, bowZ, sternZ }); ws.update(dt, {...}) ~20 times a second.
+//   aboard(x, y, z): boat frame -> world. speed m/s; crest, immersion m, slamHit from createBowWave().update(); hs m, the waves here; aws m/s.
+import * as audio from './audio.js';
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const num = (x, d = 0) => (Number.isFinite(x) ? x : d);
 
-// ---- tuning constants ----
-export const TUNE = {
-  master: 0.4,                  // bus gain (wind master is 0.55; water sits under it)
-  rushGain: 0.5, rushExp: 1.5, rushRef: 4,  // body level at rushRef m/s ~ (v/ref)^exp
-  rushLP: [250, 2800],          // body lowpass Hz at ~0 -> 8 m/s
-  hissGain: 0.16, hissBP: [1800, 5200],
-  lapFloor: 0.012,              // faint lapping noise at rest
-  chuckleGain: 0.22, chuckleBP: [420, 1100], chuckleLfo: [6, 13], chuckleDepth: 0.85,
-  slapGain: 0.7, slapCool: 0.15, slapHz: [350, 1500],
-  plopGain: 0.28, plopEvery: [0.7, 2.6], plopUntil: 2.5, // m/s: plops fade out by here
-  distRef: 3, distFall: 14,     // camDist attenuation: 1/(1 + (d-ref)/fall), floor distMin
-  distMin: 0.15, distLPFar: 1500, // Hz lowpass at max distance
-};
+// loops are baked at -20 dB: level 1 = that, at `ref` metres
+export const TUNE = { bow: 1.15, chuckle: 0.9, side: 0.6, wake: 0.75, boil: 0.6, lap: 0.75, sea: 0.5, roar: 0.6, slam: 3, spray: 1.1 };
 
-export function createWaterSound() {
-  let ctx = null, N = null, muted = false;
-  const api = { start, update, setMuted, get muted() { return muted; } };
-  const R = { plop: 1, slap: 0, lfoT: 0 };
-
-  function noiseBuf(kind) {
-    const len = ctx.sampleRate * 4, b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
-    let l = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      if (kind === 'brown') { l = (l + 0.02 * w) / 1.02; d[i] = l * 3.5; } else d[i] = w;
-    }
-    return b;
-  }
-  function src(buf) { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.start(0, Math.random() * 3); return s; }
-  function filt(type, f, q) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; return b; }
-  function gain(v) { const g = ctx.createGain(); g.gain.value = v; return g; }
-  function burst(g, peak, decay, now, attack = 0.004) {
-    g.gain.cancelScheduledValues(now);
-    g.gain.setValueAtTime(0, now);
-    g.gain.linearRampToValueAtTime(peak, now + attack);
-    g.gain.setTargetAtTime(0, now + attack + 0.002, decay);
-  }
-
-  function start(existing) {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-    const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
-    ctx = existing || (AC ? new AC() : null);
-    if (!ctx) return;
-    if (ctx.state === 'suspended') ctx.resume();
-    const brown = noiseBuf('brown'), white = noiseBuf('white');
-    // bus -> distance lowpass -> distance gain -> compressor -> mute -> destination
-    const out = gain(muted ? 0 : 1), comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -20; comp.knee.value = 12; comp.ratio.value = 5; comp.attack.value = 0.005; comp.release.value = 0.25;
-    const dist = gain(1), distLP = filt('lowpass', 20000, 0.5), bus = gain(TUNE.master);
-    bus.connect(distLP); distLP.connect(dist); dist.connect(comp); comp.connect(out); out.connect(ctx.destination);
-    // 1. rush: brown body + white hiss, plus the constant faint lapping floor
-    const rushLP = filt('lowpass', 250, 0.7), rushG = gain(0); src(brown).connect(rushLP); rushLP.connect(rushG); rushG.connect(bus);
-    const hissBP = filt('bandpass', 2000, 0.6), hissG = gain(0); src(white).connect(hissBP); hissBP.connect(hissG); hissG.connect(bus);
-    const floorLP = filt('lowpass', 500, 0.7), floorG = gain(TUNE.lapFloor); src(brown).connect(floorLP); floorLP.connect(floorG); floorG.connect(bus);
-    // 2. chuckle: band-passed noise, amplitude-modulated by two slow-ish LFOs (summed into the gain param)
-    const chBP = filt('bandpass', 600, 3), chG = gain(0);
-    src(white).connect(chBP); chBP.connect(chG); chG.connect(bus);
-    const lfo = [0, 1].map((i) => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = i ? 8.7 : 6.3; const d = gain(0); o.connect(d); d.connect(chG.gain); o.start(); return { o, d }; });
-    // 3. slaps: crack (bandpass) + thump (lowpass) + splash tail (highpass), shared noise
-    const sn = src(white);
-    const slBP = filt('bandpass', 800, 1.2), slG = gain(0), thLP = filt('lowpass', 180, 0.7), thG = gain(0), spHP = filt('highpass', 2500, 0.7), spG = gain(0);
-    sn.connect(slBP); slBP.connect(slG); slG.connect(bus); sn.connect(thLP); thLP.connect(thG); thG.connect(bus); sn.connect(spHP); spHP.connect(spG); spG.connect(bus);
-    // 4. plops: high-Q bandpass noise with a rising pitch sweep
-    const plBP = filt('bandpass', 350, 9), plG = gain(0); src(white).connect(plBP); plBP.connect(plG); plG.connect(bus);
-    N = { out, dist, distLP, rushLP, rushG, hissBP, hissG, chBP, chG, lfo, slBP, slG, thG, spG, plBP, plG };
-  }
-
-  function setMuted(m) {
-    muted = !!m;
-    if (N) N.out.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.05);
-  }
-
+export function createWaterSound({ aboard, loa, beam, bowZ, sternZ }) {
+  const K = loa / 10, ref = 9 * K ** 0.6, deep = K ** -0.12;   // a bigger hull is heard from farther off, and lower
+  let N = null, slamT = 0, surge = 1;
+  audio.whenReady(() => {
+    const at = { at: true, ref, wet: 0.05 }, L = (n) => audio.loop(n, 'water', at);
+    N = { bow: L('rush'), chuckle: L('gurgle'), side: L('rush'), wake: L('rush'), boil: L('gurgle'), lap: L('lap'), sea: audio.loop('sea', 'water'), roar: audio.loop('roar', 'water') };
+  });
   function update(dt, s) {
-    if (!ctx || !N) return;
-    dt = clamp(num(dt), 0, 0.25);
-    const now = ctx.currentTime, P = TUNE, v = clamp(num(s.speed), 0, 30), k = v / P.rushRef;
-    const crest = clamp(num(s.crest), 0, 1.5), heel = clamp(Math.abs(num(s.heel)) / 0.35, 0, 1), hit = num(s.slamHit);
-    // distance attenuation
-    const d = num(s.camDist, 3), att = clamp(1 / (1 + Math.max(0, d - P.distRef) / P.distFall), P.distMin, 1);
-    N.dist.gain.setTargetAtTime(att, now, 0.1);
-    N.distLP.frequency.setTargetAtTime(20000 * Math.pow(P.distLPFar / 20000, 1 - att), now, 0.2);
-    // 1. rush: louder + brighter with speed, a bit more when heeled
-    const hv = sm(0.3, 1.2, v), rush = P.rushGain * Math.pow(k, P.rushExp) * (1 + 0.3 * heel) * hv;
-    N.rushG.gain.setTargetAtTime(rush, now, 0.2);
-    N.rushLP.frequency.setTargetAtTime(P.rushLP[0] * Math.pow(P.rushLP[1] / P.rushLP[0], clamp(v / 8, 0, 1)), now, 0.25);
-    N.hissG.gain.setTargetAtTime(P.hissGain * k * k * sm(1, 4, v), now, 0.25);
-    N.hissBP.frequency.setTargetAtTime(P.hissBP[0] + (P.hissBP[1] - P.hissBP[0]) * clamp(v / 8, 0, 1), now, 0.3);
-    // 2. chuckle follows crest height; LFO rate wanders, depth keeps it gurgly
-    const ch = P.chuckleGain * clamp(crest, 0, 1.2) * sm(1, 2.5, v);
-    N.chG.gain.setTargetAtTime(ch * (1 - P.chuckleDepth * 0.5), now, 0.1);
-    N.chBP.frequency.setTargetAtTime(P.chuckleBP[0] + (P.chuckleBP[1] - P.chuckleBP[0]) * clamp(crest, 0, 1), now, 0.15);
-    R.lfoT -= dt;
-    if (R.lfoT <= 0) {
-      R.lfoT = 0.4 + Math.random() * 0.8;
-      for (let i = 0; i < 2; i++) N.lfo[i].o.frequency.setTargetAtTime(P.chuckleLfo[0] + Math.random() * (P.chuckleLfo[1] - P.chuckleLfo[0]) * (0.6 + 0.4 * crest), now, 0.2);
-    }
-    for (let i = 0; i < 2; i++) N.lfo[i].d.gain.setTargetAtTime(ch * P.chuckleDepth * 0.5, now, 0.1);
-    // 3. slaps on bow slam (rate-limited, randomised)
-    R.slap -= dt;
-    if (hit > 0 && R.slap <= 0) {
-      R.slap = P.slapCool;
-      const a = P.slapGain * (0.35 + 0.65 * hit) * (0.75 + 0.5 * Math.random()), f = P.slapHz[0] + Math.random() * (P.slapHz[1] - P.slapHz[0]) * (0.5 + 0.5 * hit);
-      N.slBP.frequency.setValueAtTime(f, now);
-      burst(N.slG, a, 0.03 + 0.04 * Math.random(), now);
-      burst(N.thG, a * 0.9, 0.05 + 0.04 * hit, now);
-      burst(N.spG, a * 0.5, 0.08 + 0.12 * hit * Math.random(), now, 0.012);
-    }
-    // 4. lapping plops at low speed
-    R.plop -= dt;
-    if (R.plop <= 0) {
-      R.plop = P.plopEvery[0] + Math.random() * (P.plopEvery[1] - P.plopEvery[0]);
-      const calm = 1 - sm(P.plopUntil * 0.4, P.plopUntil, v);
-      if (calm > 0.05 && Math.random() < 0.8) {
-        const f = 220 + Math.random() * 380;
-        N.plBP.frequency.cancelScheduledValues(now); N.plBP.frequency.setValueAtTime(f, now); N.plBP.frequency.exponentialRampToValueAtTime(f * 1.7, now + 0.09);
-        burst(N.plG, P.plopGain * calm * (0.3 + 0.7 * Math.random()), 0.03 + 0.03 * Math.random(), now, 0.008);
-      }
+    if (!N) return;
+    const P = TUNE, v = clamp(num(s.speed), 0, 16), hs = clamp(num(s.hs), 0, 14), kn = num(s.aws) * 1.944, heel = clamp(num(s.heel), -1, 1), crest = clamp(num(s.crest), 0, 1.5);
+    const way = Math.min(2.4, (v / 4) ** 1.4) * sm(0.25, 1.1, v), fast = clamp(v / 9, 0, 1);
+    surge += (clamp(1 + 3.6 * num(s.immersion) / Math.sqrt(K), 0.25, 2.3) - surge) * Math.min(1, dt * 7);   // the bow goes down: louder and brighter
+    const bow = aboard(0, 0.2, bowZ + 0.06 * loa), lee = aboard((heel >= 0 ? 1 : -1) * beam * 0.5, 0, 0.02 * loa), stern = aboard(0, 0, sternZ + 0.05 * loa);
+    N.bow(P.bow * way * surge, { pos: bow, rate: deep * (0.88 + 0.2 * fast + 0.06 * surge), cut: 1500 + 9000 * fast + 3500 * surge });
+    N.chuckle(P.chuckle * sm(0.5, 2, v) * (0.35 + 0.65 * crest) * surge * (1 - 0.45 * fast), { pos: bow, rate: deep * (0.9 + 0.15 * surge) });
+    N.side(P.side * way * (0.45 + 1.4 * Math.abs(heel)), { pos: lee, rate: deep * (0.8 + 0.2 * fast), cut: 1100 + 7000 * fast });
+    N.wake(P.wake * way, { pos: stern, rate: deep * (0.68 + 0.2 * fast), cut: 1400 + 7000 * fast });
+    N.boil(P.boil * sm(0.7, 2.8, v) * (1 - 0.5 * fast), { pos: stern, rate: deep * 0.78 });
+    N.lap(P.lap * (1 - sm(0.8, 2.6, v)) * (0.35 + 0.65 * sm(0.02, 0.5, hs)), { pos: aboard((heel >= 0 ? -1 : 1) * beam * 0.42, 0, 0.18 * loa), rate: deep });
+    N.sea(P.sea * (0.05 + 0.4 * sm(0.15, 1.6, hs) + 0.75 * sm(1.4, 7, hs)), { rate: 1 - 0.22 * sm(1, 8, hs), cut: 2500 + 9000 * sm(0.3, 4, hs) }, 0.8);
+    N.roar(P.roar * (0.9 * sm(4, 12, v) + 0.3 * way * Math.max(0, surge - 0.8) + 0.75 * sm(1.6, 8, hs)), { rate: deep }, 0.25);
+
+    // the bow landing: how hard picks the recording, not just the level
+    slamT -= dt; const hit = num(s.slamHit);
+    if (hit > 0.12 && slamT <= 0) {
+      slamT = 0.35 + 0.5 * hit;
+      audio.shot(hit > 0.66 ? 'slam3' : hit > 0.33 ? 'slam2' : 'slam1', 'water', { gain: P.slam * (0.12 + hit ** 1.3), pos: bow, ref, rate: deep * (1.06 - 0.12 * hit), wet: 0.12 });
+      if (hit > 0.3) audio.duck(1 - 0.6 * hit, 0.15 + 0.3 * hit);
+      if (hit > 0.35 && kn > 14) audio.shot('spray', 'water', { gain: P.spray * hit * sm(12, 30, kn), pos: aboard((heel >= 0 ? -1 : 1) * beam * 0.25, 0.1 * loa, 0.12 * loa), ref, delay: 0.35 + 0.35 * Math.random() + 0.02 * loa, wet: 0.03 });   // what it threw up comes down on deck
     }
   }
-  return api;
+  return { update };
 }

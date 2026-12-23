@@ -215,10 +215,10 @@
   body.m #start .lang { min-height: 44px; }
   #start .sub { color: var(--dim); margin-bottom: 20px; }
   #start .lbl { margin: 0 0 8px; }
-  #start .boats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+  #start .boats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 18px; }
   #start .boat { display: flex; flex-direction: column; text-align: left; padding: 10px 12px 12px; }
   #start .boat[aria-checked="true"] { border-color: var(--acc); background: rgba(92,200,255,.1); box-shadow: 0 0 0 1px var(--acc) inset; }
-  #start .boat svg, #start .boat .mini { display: block; width: 100%; height: 160px; object-fit: contain; margin-bottom: 6px; }
+  #start .boat svg, #start .boat .mini { display: block; width: 100%; height: clamp(72px, 30vh - 122px, 160px);   /* two rows and the button fit a laptop screen */ object-fit: contain; margin-bottom: 6px; }
   #start .boat b { display: block; font-size: 13px; font-weight: 600; letter-spacing: .08em; }
   #start .boat .spec { color: var(--acc); font-size: 11px; margin: 3px 0 6px; font-variant-numeric: tabular-nums; }
   #start .boat .desc { color: var(--dim); font-size: 11px; line-height: 1.45; }
@@ -311,7 +311,7 @@ addEventListener('error', e => loadFail(/webgl/i.test(e.message) ? (UK ? 'Ваш
 <div id="soundp" class="panel shut"><div class="mh">SOUND</div><div class="btns"></div></div>
 <div id="profile" class="panel shut"><div class="mh">SKIPPER</div>
   <label class="lbl" for="mpName">NAME</label><input id="mpName" maxlength="20" spellcheck="false" autocomplete="off" title="Your name, shown above your boat to other players. Click to edit, Enter to save.">
-  <label class="lbl" for="boatSel">YACHT (reloads)</label><select id="boatSel"><option value="sloop">Sloop 10 m</option><option value="hanse460">Hanse 460 14 m</option><option value="comanche">Comanche 30.5 m</option><option value="endeavour">Endeavour J-class 39.6 m</option></select>
+  <label class="lbl" for="boatSel">YACHT (reloads)</label><select id="boatSel"><option value="optimist">Optimist 2.3 m</option><option value="sloop">Sloop 10 m</option><option value="hanse460">Hanse 460 14 m</option><option value="gipsymoth">Gipsy Moth IV 16.2 m</option><option value="maiden">Maiden 17.7 m</option><option value="australia2">Australia II 19.2 m</option><option value="comanche">Comanche 30.5 m</option><option value="endeavour">Endeavour J-class 39.6 m</option><option value="bluenose">Bluenose 43.6 m</option></select>
   <label class="lbl" for="langSel">LANGUAGE (reloads)</label><select id="langSel" class="lang"><option value="en">English</option><option value="uk">Українська</option></select>
 </div>
 <div id="help" class="panel collapsed">

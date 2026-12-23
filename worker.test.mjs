@@ -1,5 +1,6 @@
 // Server rules: honest races count, faked ones do not, and idle sockets cannot lock players out.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Session, ipKey, plausible } from './worker.js';
 import { layoutCourse } from './course.js';
 let now = 1e12; Date.now = () => now;
@@ -9,6 +10,11 @@ globalThis.Response = class { constructor(b, o) { Object.assign(this, o); } };
 const session = (socks = []) => new Session({ getWebSockets: () => socks, acceptWebSocket() {}, blockConcurrencyWhile: f => f(), storage: { get: async () => null, put() {}, setAlarm() {}, deleteAlarm() {} } }, {});
 const say = (S, w, m) => S.webSocketMessage(w, JSON.stringify(m));
 const open = (S, ip, hello = true) => { S.fetch({ headers: new Map([['Upgrade', 'websocket'], ['CF-Connecting-IP', ip]]) }); const w = Sock.last; if (hello && !w.closed) say(S, w, { t: 'hello', name: 'x' }); return w; };
+
+{ // every yacht in the menu is known to the server, or the others would see a sloop
+  const ids = readFileSync('main.js', 'utf8').match(/FLEET = \{([^}]*)\}/)[1].match(/\w+(?=:)/g), S = session(); assert.ok(ids.length > 7);
+  const me = open(S, '9.9.9.9'); ids.forEach((boat, i) => { say(S, open(S, '8.8.8.' + i, false), { t: 'hello', name: 'x', boat }); assert.equal(me.out.findLast(m => m.t === 'join').boat, boat); });
+}
 
 // ---- race ----
 const course = { bx: 100, bz: -50, d: .7, s: .4, rot: 20, laps: 2 }, c = layoutCourse(100, -50, .7, .4, 20 * Math.PI / 180);

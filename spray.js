@@ -127,7 +127,7 @@ export function createSpray(scene, mobile = false) {
     if (down > thr && cool <= 0) peak = Math.max(peak, down);
     if (peak && down < peak * 0.85) {          // the plunge has bottomed out: one sea thrown up, sized by the impact
       const hit = smooth(thr - 0.1 * sc, thr + 0.4 * sc, peak); peak = 0; cool = rnd(2.5, 4); points.userData.bursts++;
-      const up = (4.4 + 3.4 * hit) * K ** 0.25;
+      const up = (4.4 + 3.4 * hit) * K ** (K < 1 ? 0.6 : 0.25);   // a dinghy throws it no higher than her boom
       const much = RATE * Math.sqrt(K) * (0.25 + 0.75 * smooth(7, 15, tws));
       // most of it off the windward bow, so it flies across the foredeck to leeward; wings thrown outboard on both sides show
       // past the hull and the sails from astern

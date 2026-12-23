@@ -1,10 +1,11 @@
 // Weather on screen and in the ears; forecast.js decides what it is. Rain round the camera, squall curtains on the sea,
 // lightning and thunder, and the numbers daynight.js (light, haze, sky), clouds.js and water.js draw the rest from.
-//   const weather = createWeather({ scene, wind, clouds, lamps, isMuted, mobile })
+//   const weather = createWeather({ scene, wind, clouds, lamps, mobile })
 //   weather.update(dt, camera, ms, dark)     // ms = shared time; before dn.update
 //   weather.now { over, rain, fog, flash }   weather.report (a line for the VHF)   weather.force = 'storm' | null
 // ?weather=fair|haze|fog|rain|squall|storm holds a state.
 import * as THREE from 'three';
+import * as audio from './audio.js';
 import { haze, HAZE_GLSL, wx } from './atmo.js';
 import { TRACK, STATES, weatherAt, squallAt, cell, cellIndex, strikeAt, flashShape } from './forecast.js';
 
@@ -100,7 +101,7 @@ function boltGeometry() {
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
 }
 
-export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
+export function createWeather({ scene, wind, clouds, lamps, mobile }) {
   const q = new URLSearchParams(location.search).get('weather');
   const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);   // only for testing: online it would let one player dodge the squalls of a race
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -129,25 +130,13 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
   const bolt = new THREE.Mesh(boltGeometry(), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5.5, 8), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
   bolt.visible = false; bolt.frustumCulled = false; bolt.name = 'bolt'; scene.add(bolt);
 
-  // thunder (own context, like windsound.js; it follows the wind mute)
-  let ctx = null, noise = null, out = null, quiet = false;
-  const start = () => {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ctx = new AC(); out = ctx.createGain(); quiet = !!isMuted(); out.gain.value = quiet ? 0 : 1; out.connect(ctx.destination);   // the rumble is scheduled seconds ahead: mute it on the way out
-    noise = ctx.createBuffer(1, ctx.sampleRate * 7, ctx.sampleRate);
-    const d = noise.getChannelData(0);
-    for (let i = 0, l = 0; i < d.length; i++) { l = (l + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = l * 3.5; }
-  };
-  addEventListener('pointerdown', start); addEventListener('keydown', start);
+  // thunder comes at the speed of sound; rain on the sea all around and on the deck. Both go with the wind's mute button
+  let drum = null, hearT = 0;
+  audio.whenReady(() => { drum = [audio.loop('rain', 'wind'), audio.loop('deck', 'wind')]; });
   function thunder(dist) {
-    if (!ctx || ctx.state !== 'running') return;
-    const at = ctx.currentTime + dist / 343, s = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain(), peak = 0.9 / (1 + dist / 2500);
-    s.buffer = noise; lp.type = 'lowpass'; lp.frequency.value = 120 + 900 * Math.exp(-dist / 1500);   // far thunder is all rumble
-    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(peak, at + 0.08);
-    for (let k = 1; k < 6; k++) g.gain.linearRampToValueAtTime(peak * (0.25 + Math.random() * 0.75) * (1 - k / 7), at + k * 0.7);   // rolling
-    g.gain.linearRampToValueAtTime(0, at + 6.5);
-    s.connect(lp); lp.connect(g); g.connect(out); s.start(at); s.stop(at + 6.8);
+    const near = dist < 1100, k = 1 / (1 + dist / 1600);
+    audio.shot(near ? 'thunder1' : 'thunder2', 'wind', { gain: (near ? 1.5 : 1.25) * k, delay: dist / 343, wet: 0.35, rate: 1 - 0.1 * Math.random(), cut: 9000 * Math.exp(-dist / 2500) + 180 });
+    if (dist < 1500) setTimeout(() => audio.duck(0.45, 0.6), dist / 0.343);
   }
 
   // the four cells nearest the camera; returns how deep under one it is
@@ -171,7 +160,6 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
   const last = new THREE.Vector3(), vel = new THREE.Vector3(), wv = new THREE.Vector3(), v = new THREE.Vector3();
   function update(dt, camera, time, dark) {
     ms = time; t += dt;
-    if (out && quiet !== !!isMuted()) { quiet = !quiet; out.gain.setTargetAtTime(quiet ? 0 : 1, ctx.currentTime, 0.05); }
     weatherAt(ms, api.force, W);
     const [wet, over, mist, sq, electric] = W, p = camera.position;
     squalls = sq;
@@ -179,6 +167,7 @@ export function createWeather({ scene, wind, clouds, lamps, isMuted, mobile }) {
     squallAt(p.x, p.z, ms, TRACK, sq, here);
     now.over = Math.max(over, shade * 0.85); now.rain = Math.max(wet, here.rain); now.fog = mist;
     haze.mist.set([mist * MIST, MIST_H, now.rain, t % 1000]);
+    if (drum && (hearT -= dt) <= 0) { hearT = 0.25; drum[0](0.9 * now.rain ** 0.7, { cut: 3000 + 14000 * now.rain }, 0.6); drum[1](0.75 * now.rain ** 0.8, {}, 0.6); }
     for (let i = 0; i < 2; i++) { const l = lamps[i]; haze.lamp.set([l.x, l.y, l.z, mist * dark * (i ? 1.2 : 2.5)], i * 4); }
 
     curtains.visible = sq > 0.01;

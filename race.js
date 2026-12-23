@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { layoutCourse, signals, segSeg } from './course.js';
 import { createCommittee } from './committee.js';
 import { tr } from './i18n.js';
+import { blow } from './horn.js';
 
 // Windward-leeward race: buoys, committee boat, start sequence, mark roundings, penalties, HUD.
 // API: createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) -> { setup(), update(dt, t, camera), state, config }
@@ -123,18 +124,7 @@ export function createRace({ scene, ocean, islands, yacht, wind, laps = 2 }) {
   function showBest() { const b = getBest(); setT('best', b ? hms(b) : '--'); }
   function msg(t, warn = false) { setT('msg', t); if (msgWarn !== warn) { msgWarn = warn; el.msg.style.color = warn ? '#ffb454' : ''; } }
 
-  // ---- audio ----
-  let ac = null;
-  function horn(dur = 0.6) {
-    try {
-      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
-      if (ac.state === 'suspended') ac.resume();
-      const t0 = ac.currentTime, o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
-      o.type = 'sawtooth'; o.frequency.value = 196; f.type = 'lowpass'; f.frequency.value = 900;
-      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.3, t0 + 0.04); g.gain.setValueAtTime(0.3, t0 + dur - 0.08); g.gain.linearRampToValueAtTime(0, t0 + dur);
-      o.connect(f); f.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + dur + 0.05);
-    } catch { /* no audio */ }
-  }
+  const horn = (dur = 0.6) => blow('signal', course?.fCom?.obj.position, [196, 247], { dur, level: 0.45, ref: 120 });   // carries over the whole start area
 
   // ---- floaters ----
   function floater(obj, x, z, o = {}) {

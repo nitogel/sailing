@@ -1,6 +1,6 @@
 // marina.js - coastal town + marina of Hvar, on its west shore (about 900 m from the spawn), mooring practice.
 // Pure helpers (no scene): CALM / calmAt (wave damping zone, shared with water.js), marinaGround (dredged basin + reclaimed quay land,
-// applied inside islands.groundHeight), inMarinaZone. Scene part: createMarina({ scene, yacht, groundHeight, controls, pressKey, isMuted, camera })
+// applied inside islands.groundHeight), inMarinaZone. Scene part: createMarina({ scene, yacht, groundHeight, controls, pressKey, camera })
 //   -> { update(dt, t), marks, state, goTo(), ... }.  Everything is static + deterministic, so every player sees the same harbour.
 // Keys: 4 = next target berth, 5 = throw / cast off lines, 6 = fenders out / stowed.   World frame: Y up, heading h -> (sin h, 0, -cos h).
 import * as THREE from 'three';
@@ -10,6 +10,7 @@ import { boatParts } from './remote.js';
 import { bayCalm } from './anchorage.js';
 import { createTown } from './town.js';
 import { tr, localize } from './i18n.js';
+import * as audio from './audio.js';
 
 const KN = 1.943844, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -57,13 +58,13 @@ const nStatic = obst.length;
 
 // berths: axis = direction of travel when entering; tol* = allowed offset of the boat centre; outline = drawn rectangle
 const BERTHS = [
-  { id: 'V1', name: 'Visitor B7 (finger berth)', type: 'finger', cx: 399.3, cz: -456.5, ax: 1, az: 0, tA: 4, tC: 1.8, hx: 5.5, hz: 2.1, boats: ['sloop'], alignTol: 25,
+  { id: 'V1', name: 'Visitor B7 (finger berth)', type: 'finger', cx: 399.3, cz: -456.5, ax: 1, az: 0, tA: 4, tC: 1.8, hx: 5.5, hz: 2.1, boats: ['sloop', 'optimist'], alignTol: 25,
     cleats: [[396.3, -459], [401.3, -459], [396.3, -454], [401.3, -454]] },
-  { id: 'V2', name: 'Visitor A7 (finger berth)', type: 'finger', cx: 371.7, cz: -456.5, ax: -1, az: 0, tA: 4, tC: 1.8, hx: 5.5, hz: 2.1, boats: ['sloop'], alignTol: 25,
+  { id: 'V2', name: 'Visitor A7 (finger berth)', type: 'finger', cx: 371.7, cz: -456.5, ax: -1, az: 0, tA: 4, tC: 1.8, hx: 5.5, hz: 2.1, boats: ['sloop', 'optimist'], alignTol: 25,
     cleats: [[369.7, -459], [374.7, -459], [369.7, -454], [374.7, -454]] },
-  { id: 'Q1', name: 'Fuel / visitor quay (alongside)', type: 'quay', cx: 437.9, cz: -384, ax: 0, az: -1, tA: 3.5, tC: 1.7, hx: 2.1, hz: 7, boats: ['sloop', 'hanse460'], alignTol: 20,
+  { id: 'Q1', name: 'Fuel / visitor quay (alongside)', type: 'quay', cx: 437.9, cz: -384, ax: 0, az: -1, tA: 3.5, tC: 1.7, hx: 2.1, hz: 7, boats: ['sloop', 'hanse460', 'gipsymoth', 'maiden', 'australia2'], alignTol: 20,
     cleats: [[441, -390], [441, -384], [441, -378]] },
-  { id: 'Q2', name: 'Superyacht quay (alongside)', type: 'quay', cx: 436.75, cz: -421, ax: 0, az: -1, tA: 5, tC: 2.2, hx: 3.25, hz: 25, boats: ['sloop', 'hanse460', 'comanche', 'endeavour'], alignTol: 20,
+  { id: 'Q2', name: 'Superyacht quay (alongside)', type: 'quay', cx: 436.75, cz: -421, ax: 0, az: -1, tA: 5, tC: 2.2, hx: 3.25, hz: 25, boats: ['sloop', 'hanse460', 'gipsymoth', 'maiden', 'australia2', 'comanche', 'endeavour', 'bluenose'], alignTol: 20,
     cleats: [-444, -436, -428, -420, -412, -404, -398].map(z => [441, z]) },
 ];
 
@@ -95,7 +96,7 @@ function motorYacht(L, B) {
   const G = new THREE.Group(); G.add(new THREE.Mesh(f, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide })), new THREE.Mesh(mergeGeometries(rails), new THREE.MeshStandardMaterial({ color: 0xd6dade, roughness: 0.25, metalness: 0.9 }))); return G;
 }
 
-export function createMarina({ scene, yacht, groundHeight, controls, pressKey, isMuted = () => false, camera }) {
+export function createMarina({ scene, yacht, groundHeight, controls, pressKey, camera }) {
   const BOATID = yacht.id, LOA = yacht.dims.loa, BEAM = yacht.dims.beam, K = LOA / 10;
   const berths = BERTHS.filter(b => b.boats.includes(BOATID));
   const group = new THREE.Group(); group.name = 'marina'; scene.add(group);
@@ -302,20 +303,16 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
     if (hard) { toast(tr('Hard contact! ({0} kn)', kn.toFixed(1)), true); thud(kn); } else if (fendersOut) squeak(kn); else knock(kn);
   }
 
-  // ---------------------------------------------------------------- sound (own context, quiet; follows the water mute)
-  let ac = null, nb = null;
-  const initAudio = () => { if (ac) return; const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ac = new AC(); nb = ac.createBuffer(1, ac.sampleRate >> 1, ac.sampleRate);
-    const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; };
-  function tone(f0, f1, dur, vol, type = 'sine', noiseF = 0) {
-    if (!ac || isMuted()) return; if (ac.state === 'suspended') ac.resume();
-    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
-    if (noiseF) { const s = ac.createBufferSource(), lp = ac.createBiquadFilter(), ng = ac.createGain(); s.buffer = nb; lp.type = 'lowpass'; lp.frequency.value = noiseF; ng.gain.setValueAtTime(vol * 0.9, t); ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
-      s.connect(lp); lp.connect(ng); ng.connect(ac.destination); s.start(t); s.stop(t + dur); }
+  // ---------------------------------------------------------------- sound: hull on concrete, hull on wood, fenders squealing
+  const hit = (gain, rate) => audio.shot('bump', 'water', { gain, rate, pos: yacht.group.position, ref: 14 });
+  const thud = (kn) => { hit(clamp(0.5 + kn * 0.25, 0.5, 1.3), 0.9); audio.duck(0.6, 0.15); };
+  const knock = (kn) => hit(0.2 + kn * 0.1, 1.7);
+  function squeak(kn) {   // rubber: a stick-slip squeal
+    if (!audio.audible('water')) return; hit(0.12, 1.3);
+    const ctx = audio.ctx, t = ctx.currentTime, o = ctx.createOscillator(), f = audio.filter('bandpass', 1300, 3), g = ctx.createGain(), dur = 0.25 + Math.random() * 0.25, f0 = 280 + Math.random() * 160; o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * 1.5, t + dur * 0.6); o.frequency.linearRampToValueAtTime(f0 * 1.2, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12 + kn * 0.03, t + 0.05); g.gain.linearRampToValueAtTime(0, t + dur); o.connect(f); f.connect(g); g.connect(audio.point('water', yacht.group.position, { ref: 14 })); o.start(t); o.stop(t + dur);
   }
-  const thud = (kn) => tone(110, 38, 0.35, clamp(0.25 + kn * 0.12, 0.25, 0.7), 'sine', 500);
-  const knock = (kn) => tone(190, 90, 0.12, 0.12 + kn * 0.05, 'triangle', 700);
-  const squeak = (kn) => { tone(520, 880, 0.22, 0.05 + kn * 0.015, 'triangle'); tone(180, 120, 0.15, 0.1, 'sine', 400); };
 
   // ---------------------------------------------------------------- HUD (left column under the sound buttons; collapsible)
   const st = document.createElement('style');
@@ -340,7 +337,7 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
   const $ = (id) => hud.querySelector('#' + id), eTgt = $('mTgt'), eLines = $('mLines'), eFend = $('mFend'), bFb = $('mFb'), bTh = $('mThrow');
   hud.querySelector('.mh').onclick = () => hud.classList.toggle('col');
   for (const [id, fn] of [['mGo', () => goTo()], ['mNext', () => cycle()], ['mThrow', () => throwLines()], ['mFb', () => setFenders(!fendersOut)]]) {
-    const b = $(id); b.addEventListener('pointerdown', e => e.stopPropagation()); b.addEventListener('click', () => { initAudio(); fn(); b.blur(); }); }
+    const b = $(id); b.addEventListener('pointerdown', e => e.stopPropagation()); b.addEventListener('click', () => { fn(); b.blur(); }); }
   function toast(s, bad = false) { toastEl.textContent = s; toastEl.classList.toggle('bad', bad); toastEl.style.opacity = 1; msgT = 2.8; }
 
   // ---------------------------------------------------------------- targets, fenders, lines
@@ -355,7 +352,7 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
   function goTo() {
     cast(false); const h = 0; yacht.reset({ x: 418.5, z: -300, heading: h, speed: 1.2 });
     controls.mainReef = 3; controls.jibFurl = 1; controls.spinnaker = false; controls.throttle = 0.15; if (!controls.engineOn) pressKey('KeyI');
-    entered = false; toast(tr('At the harbour entrance - engine on, sails stowed. Aim between the lights.'));
+    entered = false; toast(tr(yacht.exhaust ? 'At the harbour entrance - engine on, sails stowed. Aim between the lights.' : 'At the harbour entrance - sail down, paddle in hand. Aim between the lights.'));
   }
   const tv = new THREE.Vector3(), anchors = [];
   { const bz = HULL.bowZ * 0.93, sz = HULL.sternZ * 0.93, hb = (z) => HULL.beam(z) * 0.9;
@@ -398,10 +395,8 @@ export function createMarina({ scene, yacht, groundHeight, controls, pressKey, i
   }
   const state = { last: null, get moored() { return moored?.b.id ?? null; }, get fenders() { return fendersOut; }, get run() { return run; }, get entered() { return entered; } };
 
-  addEventListener('pointerdown', initAudio, { once: true });
   addEventListener('keydown', e => {
     if (e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName || '')) return;
-    initAudio();
     if (e.code === 'Digit4' || e.code === 'Numpad4') cycle();
     else if (e.code === 'Digit5' || e.code === 'Numpad5') throwLines();
     else if (e.code === 'Digit6' || e.code === 'Numpad6') setFenders(!fendersOut);

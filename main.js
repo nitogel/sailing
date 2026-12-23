@@ -5,13 +5,14 @@ import { createShadows } from './atmo.js';   // also patches three's fog / shado
 import { createOcean, QUALITY } from './water.js';
 import { Wind } from './wind.js';
 import { createLee } from './lee.js';
-import { Yacht, HULL, _SHIM } from './yacht.js';
+import { Yacht, HULL, _SHIM, spec } from './yacht.js';
 import { createDayNight } from './daynight.js';
 import { createNavLights } from './navlights.js';
 import { createClouds, SLOTS as CLOUD_Q } from './clouds.js';
 import { createIslands, groundHeight } from './islands.js';
 import { createSpray } from './spray.js';
 import { createBowWave } from './bowwave.js';
+import * as audio from './audio.js';   // first of the sounds: it bakes them in a worker while the rest loads
 import { createWaterSound } from './watersound.js';
 import { createWindSound } from './windsound.js';
 import { createRace } from './race.js';
@@ -19,6 +20,8 @@ import { createMinimap } from './minimap.js';
 import { createCompass } from './compass.js';
 import { createLighthouse } from './lighthouse.js';
 import { createHorn } from './horn.js';
+import { createEngineSound } from './enginesound.js';
+import { createAmbience } from './ambience.js';
 import { createRadio } from './radio.js';
 import { createVHF } from './vhf.js';
 import { createInstruments } from './instruments.js';
@@ -41,7 +44,6 @@ import { createRigSound } from './rigsound.js';
 import { tr } from './i18n.js';
 import { createPace } from './pace.js';
 import { resume } from './resume.js';
-const horn = createHorn();
 
 const KN = 1.943844, D2R = Math.PI / 180;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -188,7 +190,9 @@ const chartItems = { buildings: islands.houses, solid: [] };   // the marina add
 const minimap = createMinimap(groundHeight, islands.places, chartItems), compass = createCompass(), instruments = createInstruments(), radio = createRadio(), vhf = createVHF(); // vhf after radio: it docks under #radio
 const voice = createVoice({ net, camera, getPeerPos: id => remotes.pos(id), vhf }); // shout (3D, open mic) + VHF ch16 PTT
 const _vhfPlaces = islands.places.filter(p => p.kind !== 'sea').map(p => p.name), _vhfRace = { state: '', timeText: '', legText: '', nextType: '', ocs: false };
-const _vhf = { windDirFrom: 0, windSpeed: 0, bft: 0, bftName: '', heading: 0, speed: 0, vesselName: { endeavour: 'Endeavour', hanse460: 'Hanse 460', comanche: 'Comanche' }[yacht.id] || 'Sloop', aground: false, race: _vhfRace, places: _vhfPlaces };
+const FLEET = { optimist: 'Optimist', sloop: 'Sloop', hanse460: 'Hanse 460', gipsymoth: 'Gipsy Moth IV', maiden: 'Maiden', australia2: 'Australia II', comanche: 'Comanche', endeavour: 'Endeavour', bluenose: 'Bluenose' };   // smallest first: the Y key goes through them in this order
+const MAST = Object.fromEntries(Object.keys(FLEET).map((id) => [id, spec(id).C.rig.mastTop]));
+const _vhf = { windDirFrom: 0, windSpeed: 0, bft: 0, bftName: '', heading: 0, speed: 0, vesselName: FLEET[yacht.id], aground: false, race: _vhfRace, places: _vhfPlaces };
 const lighthouse = createLighthouse(scene, groundHeight);
 const lhMark = { x: lighthouse.position.x, z: lighthouse.position.z, label: 'Fl(2)10s', kind: 'lighthouse', next: false };
 function raceMarks() { // minimap marker list from the live course (positions follow the floating buoys)
@@ -217,20 +221,21 @@ function nextMark() { // reused object: next leg's target (gate = midpoint of bu
 // ---- input ----
 const keys = new Set();
 let stowed = last.trim.mainReef === 3 && last.trim.jibFurl === 1 ? { main: 0, jib: 0 } : null; // settings saved by the '0' stow-all toggle
-const windSound = createWindSound(); // own AudioContext: engine-off suspend must not mute the wind
-const rigSound = createRigSound();  // creaks, halyards, winches; shares the wind's context, muted with the yacht sounds
-const waterSound = createWaterSound(), bowWave = createBowWave(scene, yacht, ocean);
+// ---- sound: everything plays through one desk (audio.js), each thing from its own place on the boat ----
+audio.attach(camera);
+const aboard = (x, y, z) => yacht.group.localToWorld(new THREE.Vector3(x, y, z)), hull = { aboard, loa: LOA, beam: yacht.dims.beam, bowZ: HULL.bowWL, sternZ: HULL.sternZ };
+const windSound = createWindSound(hull), waterSound = createWaterSound(hull), rigSound = createRigSound(hull), engineSound = yacht.exhaust ? createEngineSound({ ...hull, exhaust: yacht.exhaust }) : { update() {} };
+const horn = createHorn(() => aboard(0, 0.25 * LOA, 0));
+const bowWave = createBowWave(scene, yacht, ocean);
 const dolphins = createDolphins({ scene, ocean, yacht, camera, groundHeight: noMarina }); // built before the shader warm-up below
-addEventListener('pointerdown', () => { windSound.start(); waterSound.start(); dolphins.start(); rigSound.start(windSound.ctx); }, { once: true });
 addEventListener('keydown', e => {
-  windSound.start(); waterSound.start(); dolphins.start(); rigSound.start(windSound.ctx); // needs a user gesture; repeat calls are cheap
-  if (e.code === 'KeyM') { const m = !windSound.muted; setMute('wind', m); setMute('water', m); }
+  if (e.code === 'KeyM') { const m = !mute.wind; setMute('wind', m); setMute('water', m); }
   if (e.code === 'KeyH' && !e.repeat) horn.set(!mute.yacht);
   keys.add(e.code);
   if (!e.repeat) {
     if (e.code === 'KeyR') freshStart();
     if (e.code === 'KeyB') callRace();
-    if (e.code === 'KeyY') setBoat({ sloop: 'hanse460', hanse460: 'comanche', comanche: 'endeavour' }[yacht.id] || 'sloop');
+    if (e.code === 'KeyY') { const ids = Object.keys(FLEET); setBoat(ids[(ids.indexOf(yacht.id) + 1) % ids.length]); }
     if (e.code === 'KeyN') minimap.toggle();
     if (e.code === 'Digit7' || e.code === 'Numpad7') dn.cycleMode();   // time of day: auto / day / night
     if (e.code === 'KeyF') minimap.toggleSize();
@@ -246,7 +251,7 @@ addEventListener('keydown', e => {
       else { stowed = { main: controls.mainReef, jib: controls.jibFurl }; controls.mainReef = 3; controls.jibFurl = 1; controls.spinnaker = false; }
     }
     if (e.code === 'KeyP') controls.spinnaker = !controls.spinnaker;
-    if (e.code === 'KeyI') { controls.engineOn = !controls.engineOn; engineSound(controls.engineOn); } // key press = user gesture for WebAudio
+    if (e.code === 'KeyI') { controls.engineOn = !controls.engineOn; }
   }
   if (e.code === 'Space') { controls.throttle = 0; e.preventDefault(); }
   if (e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
@@ -258,12 +263,11 @@ const START = { rudder: 0, sheet: 0.5, mainReef: 0, jibFurl: 0, jibCar: 0, vang:
 const controls = { ...START, ...last.trim };
 yacht.reefM = controls.mainReef; yacht.jibF = controls.jibFurl;   // the sails as they were, not being lowered again
 function freshStart() {   // R or the RESET button: open water, everything as at the first start, no race. The wind stays as the players set it
-  if (controls.engineOn) engineSound(false);
   Object.assign(controls, START); stowed = null; yacht.reset(spawn()); leaveRace();
 }
 // on-screen helm: sail buttons (left of the instruments) and engine lever (right); buttons reuse the keyboard actions
 const pressKey = code => { dispatchEvent(new KeyboardEvent('keydown', { code })); dispatchEvent(new KeyboardEvent('keyup', { code })); };
-const throttleUI = createThrottle(controls, () => pressKey('KeyI')), sailUI = createSailPanel(controls, pressKey);
+const throttleUI = createThrottle(controls, () => pressKey('KeyI'), yacht.id === 'optimist'), sailUI = createSailPanel(controls, pressKey, yacht.id === 'optimist');
 let navOn = (() => { try { return localStorage.getItem('nav.on') !== '0'; } catch { return true; } })();   // nav lights switch, remembered
 const auxUI = createAuxPanel(() => navOn, v => { navOn = v; try { localStorage.setItem('nav.on', v ? '1' : '0'); } catch {} }, on => horn.set(on && !mute.yacht));
 
@@ -279,21 +283,19 @@ function showWind() {   // also when the keys or another player change it
 // ---- sound mute buttons (wind / water / yacht = engine + horn), in the SOUND panel; remembered per browser ----
 const mute = (() => { try { return { wind: false, water: false, yacht: false, ...JSON.parse(localStorage.getItem('snd.mute') || '{}') }; } catch { return { wind: false, water: false, yacht: false }; } })();
 const sndBtn = {};
-let au = null;   // engine sound graph (created on first ignition)
 function setMute(k, m) {
   mute[k] = !!m; try { localStorage.setItem('snd.mute', JSON.stringify(mute)); } catch {}
-  if (k === 'wind') windSound.setMuted(mute.wind); else if (k === 'water') { waterSound.setMuted(mute.water); dolphins.setMuted(mute.water); }
-  else if (mute.yacht) { horn.set(false); if (au) au.master.gain.setTargetAtTime(0, au.ctx.currentTime, 0.05); }
+  audio.setMuted(k, mute[k]);
   if (sndBtn[k]) { sndBtn[k].classList.toggle('muted', mute[k]); sndBtn[k].title = tr(mute[k] ? 'Unmute {0}' : 'Mute {0}', sndBtn[k].dataset.name); }
 }
 for (const [k, name, label] of [['wind', tr('wind sound'), tr('Wind')], ['water', tr('water sound'), tr('Water')], ['yacht', tr('yacht sounds (engine, horn)'), tr('Boat')]]) {
   const b = sndBtn[k] = document.createElement('button'); b.className = 'sndBtn'; b.dataset.name = name;
   b.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${k === 'yacht' ? 'horn' : k}"/></svg>${label}`;
-  b.addEventListener('click', () => { windSound.start(); waterSound.start(); setMute(k, !mute[k]); b.blur(); });
+  b.addEventListener('click', () => { setMute(k, !mute[k]); b.blur(); });
   document.querySelector('#soundp .btns').appendChild(b); setMute(k, mute[k]);
 }
 
-const marina = createMarina({ scene, yacht, groundHeight, controls, pressKey, isMuted: () => mute.water, camera }); // before the shader warm-up
+const marina = createMarina({ scene, yacht, groundHeight, controls, pressKey, camera }); // before the shader warm-up
 chartItems.buildings.push(...marina.houses); chartItems.solid.push(...marina.solid);
 const anchor = createAnchor({ scene, yacht, groundHeight, controls, pressKey, leaveBerth: () => { if (marina.state.moored) marina.throwLines(); } });
 if (last.fenders) marina.setFenders(true);
@@ -306,34 +308,7 @@ function saveBoat() {
 }
 addEventListener('pagehide', saveBoat); setInterval(saveBoat, 2000);   // the interval: a phone may drop the page without a word
 const harbour = createHarbour({ scene, ocean, camera, yacht, marina, wind, groundHeight, now: () => rig.now() });   // moored boats, people, gulls, flags, small craft
-
-// ---- engine sound (WebAudio): firing-rate saw + sub + filtered noise; created on the first ignition key press ----
-function engineSound(on) {
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
-  if (!au) {
-    const ctx = new AC(), master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.connect(master);
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
-    o1.type = 'sawtooth'; o2.type = 'square'; g2.gain.value = 0.4; o1.connect(lp); o2.connect(g2); g2.connect(lp);
-    const nb = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = nb.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const ns = ctx.createBufferSource(); ns.buffer = nb; ns.loop = true;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 400; const ng = ctx.createGain(); ng.gain.value = 0.1;
-    ns.connect(bp); bp.connect(ng); ng.connect(master);
-    o1.start(); o2.start(); ns.start();
-    au = { ctx, master, lp, o1, o2, ng };
-  }
-  if (on) au.ctx.resume(); else { au.master.gain.setTargetAtTime(0, au.ctx.currentTime, 0.1); setTimeout(() => { if (!controls.engineOn) au.ctx.suspend(); }, 800); }
-}
-function updateEngineSound(T) {
-  if (!au || !controls.engineOn) return;
-  const now = au.ctx.currentTime, rpm = T.rpm || 0, f = rpm / 30; // 4-stroke 4-cyl: 2 firings per revolution
-  au.o1.frequency.setTargetAtTime(f, now, 0.05); au.o2.frequency.setTargetAtTime(f / 2, now, 0.05);
-  au.lp.frequency.setTargetAtTime(120 + rpm * 0.15, now, 0.05);   // muffled: engine box closed
-  au.ng.gain.setTargetAtTime(0.05 + 0.1 * Math.abs(T.throttle || 0), now, 0.1);
-  au.master.gain.setTargetAtTime(mute.yacht || rig.frozen ? 0 : T.engineRunning ? 0.025 + 0.035 * Math.max(0, (rpm - 800) / 2200) : 0.02, now, 0.08);   // hushed (~-9 dB)
-}
+const ambience = createAmbience({ groundHeight, harbour, remotes, net, marina: { x: 385, y: 9, z: -430 } });   // the masts between the piers
 
 // ---- camera: views, handheld motion, movie and photo mode (camera.js) ----
 const rig = createCameraRig({ camera, renderer, scene, yacht, ocean, groundHeight, net, race,
@@ -423,7 +398,7 @@ function watchFps(raw) {
 // ---- loop ----
 const clock = new THREE.Clock();
 const seaWind = new THREE.Vector2(Math.sin(wind.dir) * wind.speed, -Math.cos(wind.dir) * wind.speed);
-let sndDt = 0, sndHit = 0, simT = 0, quiet = false;
+let sndDt = 0, sndHit = 0, simT = 0;
 function frame(now) {
   if (!pace.due(now)) { requestAnimationFrame(frame); return; }   // frame cap
   const raw = clock.getDelta(), real = Math.min(raw, 0.1), held = rig.frozen, dt = held ? 0 : real, t = simT += held ? 0 : raw;   // held: photo mode offline
@@ -460,7 +435,7 @@ function frame(now) {
   for (const q of remotes.list()) {
     const s = net.peers.get(q.id)?.s; if (!s || (s.mh ?? 1) < 0.1 && (s.jF ?? 0) > 0.9 && (s.sF ?? 0) < 0.1) continue;
     const ax = Math.sin(wind.dir) * wind.speed - Math.sin(q.heading) * (s.v || 0), az = -Math.cos(wind.dir) * wind.speed + Math.cos(q.heading) * (s.v || 0), a = Math.hypot(ax, az) || 1;
-    wind.boats.push({ x: q.x, z: q.z, ux: ax / a, uz: az / a, h: { hanse460: 22, comanche: 47, endeavour: 51 }[q.boat] ?? 14 });
+    wind.boats.push({ x: q.x, z: q.z, ux: ax / a, uz: az / a, h: MAST[q.boat] ?? MAST.sloop });
   }
   weather.update(dt, camera, rig.now(), dn.dark);
   dn.update(real, yacht.group.position, camera); renderer.toneMappingExposure *= rig.exposure;   // sun/moon/sky/fog/env before anything reads them
@@ -506,21 +481,15 @@ function frame(now) {
   updateStreaks(dt); streaks.visible = !rig.photo && !rig.movie;
   updateHud(t);
   sndHit = Math.max(sndHit, bw.slamHit);   // a slam lasts one frame: keep it until the sounds next look
-  if (quiet !== rig.frozen) {   // a paused world is silent; the mute buttons' own choice comes back afterwards
-    quiet = !quiet;
-    windSound.setMuted(quiet || mute.wind); waterSound.setMuted(quiet || mute.water); dolphins.setMuted(quiet || mute.water);
-  }
+  audio.hush(rig.frozen);
   if ((sndDt += real) >= 0.05) {             // 20 Hz: the audio parameters glide to their targets, and ~30 AudioParam calls a frame cost ~1 ms
-    updateEngineSound(yacht.telemetry);
-    const T = yacht.telemetry, mean = Math.hypot(seaWind.x, seaWind.y) || 1;
-    waterSound.update(sndDt, { speed: T.speed || 0, crest: bw.crest, slamHit: sndHit, slam: bw.slam,
-      heel: T.heel || 0, camDist: camera.position.distanceTo(yacht.group.position) / BK });
-    windSound.update(sndDt, { aws: T.aws || 0, awa: T.awa || 0, tws: T.tws || 0, gust01: clamp((wind.speed / mean - 1) / 0.3, 0, 1),
-      luff: T.luff || 0, mainFrac: T.mainFrac ?? 1, jibFurl: T.jibFurl || 0, heel: T.heel || 0, speed: T.speed || 0,
-      camYawRel: rig.yawRel(T.heading || 0), bft: 0 });
-    rigSound.setMuted(mute.yacht || quiet);
-    rigSound.update(sndDt, { aws: T.aws || 0, awa: T.awa || 0, heel: T.heel || 0, speed: T.speed || 0, sheet: controls.sheet, jibFurl: T.jibFurl || 0, mainFrac: T.mainFrac ?? 1,
-      boom: yacht.sails.main.theta, mainFlap: yacht.sails.main.flap, jibFlap: yacht.sails.jib.flap, slamHit: sndHit });
+    const T = yacht.telemetry, p = yacht.group.position, S = yacht.sails, aws = T.aws || 0, eye = camera.position, hs = ocean.hs * ocean.calmAt(p.x, p.z);
+    engineSound.update(T);
+    waterSound.update(sndDt, { speed: T.speed, crest: bw.crest, immersion: bw.immersion, slamHit: sndHit, heel: T.heel, hs, aws });
+    windSound.update(sndDt, { aws, awa: T.awa, camYawRel: rig.yawRel(T.heading || 0), sails: S, set: { main: T.mainFrac ?? 1, jib: 1 - (T.jibFurl || 0), spin: yacht.spinF } });
+    rigSound.update(sndDt, { aws, awa: T.awa || 0, heel: T.heel || 0, speed: T.speed || 0, sheet: controls.sheet, jibFurl: T.jibFurl || 0, mainFrac: T.mainFrac ?? 1,
+      boom: S.main.theta, mainFlap: S.main.flap, jibFlap: S.jib.flap, slamHit: sndHit });
+    ambience.update(sndDt, { eye, kn: wind.sample(eye.x, eye.z, _windV).length() * KN, hs, dark: dn.dark, hour: dn.tod, rain: weather.now.rain });
     sndDt = 0; sndHit = 0;
   }
   nav.update(camera, navOn ? dn.dark : 0, yacht.telemetry.engineRunning);
@@ -539,10 +508,10 @@ function draw() {
 const crew = createCrew(yacht, { mobile: MOBILE, mark: () => nextMark(), peers: () => remotes.list(), idle: () => !!marina.state.moored || anchor.tackle.down });   // before createShadows: they cast
 const post = MOBILE ? null : createPost(renderer);   // phones draw straight to the screen: the HDR passes cost too much battery
 const shadows = createShadows({ renderer, scene, sunLight, boat: yacht.group, loa: LOA, mobile: MOBILE, statics: [islands.group, marina.group, lighthouse.group] });
-const weather = createWeather({ scene, wind, clouds, lamps: [lighthouse.position, { x: 480, y: 7, z: -430 }], isMuted: () => mute.wind || rig.frozen, mobile: MOBILE });
+const weather = createWeather({ scene, wind, clouds, lamps: [lighthouse.position, { x: 480, y: 7, z: -430 }], mobile: MOBILE });
 const dn = createDayNight({ weather, renderer, scene, sky, sunLight, hemi, pmrem, ocean, clouds, spray, bowWave, islands, streaks, shim: _SHIM, hudEl: $('tod') });
 dn.update(0, yacht.group.position, camera);   // builds the first env map + night sky objects before the warm-up compiles everything
-window.game = { crew, rig, rigSound, weather, post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, waterSound, dolphins, net, remotes, voice, marina, anchor, harbour, controls, wind }; // debug/profiling handle
+window.game = { audio, crew, rig, weather, post, shadows, dn, nav, renderer, scene, camera, ocean, clouds, yacht, islands, spray, minimap, compass, lighthouse, race, instruments, radio, vhf, bowWave, dolphins, net, remotes, voice, marina, anchor, harbour, controls, wind }; // debug/profiling handle
 // Shader warm-up: compile every material once at load, incl. parts hidden at start (spinnaker, bow wave, furl roll,
 // exhaust...), for both the screen and the (linear, untonemapped) reflection target. Otherwise the first hoist or
 // first time a part appears freezes the game for up to ~2 s while its shaders compile.
@@ -574,14 +543,24 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
 // start screen: pick a yacht + name over the live scene. Skipped when the URL already names a boat (in-game switch reloads with ?boat=).
 {
   const BOATS = [
+    { id: 'optimist', name: 'Optimist', spec: '2.3 m · 1.1 m beam', desc: 'The boat most sailors started in, at the age of eight. One sail, one child, no engine but a paddle. Best under 20 knots of wind.',
+      hull: '#f4f6f8', L: [40, 88], mast: 78, H: 34, boom: 34, jib: 0 },
     { id: 'sloop', name: 'Sloop', spec: '10 m · 3.2 m beam', desc: 'Nimble and forgiving. Quick to tack. The best boat to learn on.',
       hull: '#f4f6f8', L: [18, 102], mast: 58, H: 50, boom: 34, jib: 0.85 },
     { id: 'hanse460', name: 'Hanse 460', spec: '14 m · 4.8 m beam', desc: 'Modern cruiser-racer. More power and momentum, still easy to handle.',
       hull: '#e9edf1', L: [12, 108], mast: 60, H: 58, boom: 40, jib: 0.9 },
+    { id: 'gipsymoth', name: 'Gipsy Moth IV', spec: '16.2 m · 3.2 m beam', desc: 'Francis Chichester sailed her alone around the world in 1966–67. Two masts, a long keel and a tiller.',
+      hull: '#f3f2ec', L: [12, 110], mast: 68, H: 54, boom: 26, jib: 0.97 },
+    { id: 'maiden', name: 'Maiden', spec: '17.7 m · 5.0 m beam', desc: 'Raced around the world in 1989–90 by the first all-woman crew. Stiff and fast in a blow.',
+      hull: '#474c52', L: [10, 110], mast: 62, H: 62, boom: 42, jib: 0.85 },
+    { id: 'australia2', name: 'Australia II', spec: '19.2 m · 3.6 m beam', desc: 'Took the America’s Cup from New York in 1983, after 132 years. The secret was the wings on her keel.',
+      hull: '#f4f4f1', L: [6, 114], mast: 63, H: 62, boom: 50, jib: 0.72 },
     { id: 'comanche', name: 'Comanche', spec: '30.5 m · 7.8 m beam', desc: 'Record-breaking ocean racer. Swings her keel to windward and planes at over 20 knots.',
       hull: '#c3141b', L: [8, 112], mast: 57, H: 67, boom: 48, jib: 0.97 },
     { id: 'endeavour', name: 'Endeavour J-class', spec: '39.6 m · 6.0 m beam', desc: 'Classic 1934 racer. Huge sails, long overhangs, slow to turn.',
       hull: '#1b2f4a', L: [4, 116], mast: 64, H: 68, boom: 46, jib: 0.8 },
+    { id: 'bluenose', name: 'Bluenose', spec: '43.6 m · 8.2 m beam', desc: 'The fishing schooner on Canada’s ten-cent coin. 258 tonnes under gaff sails: think well ahead.',
+      hull: '#111315', L: [8, 108], mast: 55, H: 62, boom: 44, jib: 0.75 },
   ];
   const svg = (b) => {   // side silhouette: hull with overhangs, mast, main and jib (bow to the right)
     const [a, z] = b.L, wl = 74, top = wl - 4 - b.H, m = b.mast;
@@ -615,7 +594,6 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
     if (pick !== yacht.id) { setBoat(pick); return; }
     $('mpName').value = myName; net.setName(myName); yacht.setName(myName);
     open = false; el.classList.add('hide');
-    windSound.start(); waterSound.start(); dolphins.start(); rigSound.start(windSound.ctx);   // the click is a user gesture: start the audio now
     tour.first();
   };
   $('startGo').onclick = go;
@@ -647,7 +625,7 @@ helpEl.querySelector('.hhead').onclick = () => toggleHelp();
         r.render(sc, cam);
         const img = new Image(); img.src = r.domElement.toDataURL('image/png'); img.alt = ''; img.className = 'mini';
         card.querySelector('svg')?.replaceWith(img);
-        sc.remove(b); for (const m of [u.main, u.jib, u.spin, u.stay]) m?.geometry.dispose(); u.nav.dispose(); u.label.material.map.dispose(); u.label.material.dispose();
+        sc.remove(b); for (const m of u.sails) m.geometry.dispose(); u.nav.dispose(); u.label.material.map.dispose(); u.label.material.dispose();
       }
       sc.environment.dispose(); pm.dispose();
     } catch (e) { console.warn('miniatures:', e); }   // the SVG sketches stay

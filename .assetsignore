@@ -24,6 +24,7 @@ LICENSE
 worker.test.mjs
 README.md
 rigsound.test.mjs
+soundbake.test.mjs
 crewpose.test.mjs
 watch.test.mjs
 tour.test.mjs
@@ -34,3 +35,4 @@ pace.test.mjs
 movie.test.mjs
 resume.test.mjs
 course.test.mjs
+.DS_Store

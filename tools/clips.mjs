@@ -1,0 +1,56 @@
+// clips.mjs - cuts sounds/* out of the CC0 recordings in tools/recordings (not in git; sounds/README.md says where they come from).
+// Run by hand after changing a cut: node tools/clips.mjs. Needs ffmpeg. The game only needs the results.
+// A loop is written with its first 0.4 s again at the end: audio.js plays 0.1 s .. 0.1 s + CLIPS[name], so silence added by an MP3 decoder cannot open the seam.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { CLIPS } from '../audio.js';
+import { bake } from '../soundbake.js';
+const SR = 44100, dir = new URL('./recordings/', import.meta.url).pathname, out = new URL('../sounds/', import.meta.url).pathname, files = readdirSync(dir);
+const raw = ['-f', 'f32le', '-ar', SR], floats = (b) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+const cut = (id, at, sec, ac, af) => floats(execFileSync('ffmpeg', ['-v', 'error', '-ss', at, '-t', sec, '-i', dir + files.find((f) => f.startsWith(id)), '-af', af, ...raw, '-ac', ac, '-'], { maxBuffer: 1e9 }));
+function save(name, x, ac, lufs) {   // as loud as the synthesised sound it stands in for, so levels in the game stay
+  const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...raw, '-ac', ac, '-i', '-', '-af', 'apad=pad_dur=1,ebur128', '-f', 'null', '-'], { input: Buffer.from(x.buffer), maxBuffer: 1e9 }).stderr.toString();
+  const db = lufs - +m.match(/Summary:[\s\S]*?I:\s+(-?[\d.]+) LUFS/)[1];
+  execFileSync('ffmpeg', ['-v', 'error', '-y', ...raw, '-ac', ac, '-i', '-', '-map_metadata', '-1', '-af', `volume=${db}dB,alimiter=limit=0.9:level=0:attack=1:release=30`, ...(/wav$/.test(name) ? ['-c:a', 'pcm_s16le'] : ['-q:a', '2']), out + name], { input: Buffer.from(x.buffer), maxBuffer: 1e9 });
+}
+const again = (x, ac) => { const y = new Float32Array(x.length + Math.round(0.4 * SR) * ac); y.set(x); y.set(x.subarray(0, y.length - x.length), x.length); return y; };
+
+const baked = {}; bake((name, { sr, ch }) => { (baked[name] ||= []).push((t) => { const i = t * sr | 0; return i >= 0 && i < ch[0].length ? ch[0][i] : 0; }); });   // synthesised layers, by time
+
+// water and halyards: evened out over a few seconds (the game sets the level), the end faded into the start
+function steady(name, id, at, ac, af, lufs, over = () => 0) {
+  const L = Math.round(CLIPS[name] * SR), X = SR, x = cut(id, at, CLIPS[name] + 1.1, ac, af), W = 3 * SR, e = [0];
+  for (let i = 0; i < x.length / ac; i++) { let q = 0; for (let c = 0; c < ac; c++) q += x[i * ac + c] ** 2; e.push(e[i] + q); }
+  const n = e.length - 1, mean = e[n] / n, y = new Float32Array(L * ac);
+  for (let i = 0; i < n; i++) { const a = Math.max(0, i - W / 2), b = Math.min(n, i + W / 2), k = (mean / ((e[b] - e[a]) / (b - a))) ** 0.35; for (let c = 0; c < ac; c++) x[i * ac + c] *= k; }
+  for (let i = 0; i < L; i++) for (let c = 0; c < ac; c++) { const a = i / X * Math.PI / 2; y[i * ac + c] = i < X ? x[i * ac + c] * Math.sin(a) + x[(L + i) * ac + c] * Math.cos(a) : x[i * ac + c]; }
+  for (let i = 0; i < y.length; i++) y[i] += over(i / ac / SR) * Math.sqrt(mean / ac);   // `over` is in units of the recording's own level
+  save(name + '.mp3', again(y, ac), ac, lufs);
+}
+steady('rush', 360631, 4, 1, 'pan=mono|c0=c0,highpass=f=80', -19.5);   // one microphone of the pair: both together comb
+steady('gurgle', 360631, 44, 1, 'pan=mono|c0=c1,highpass=f=150,lowpass=f=1800', -20.6);
+steady('lap', 551436, 0, 1, 'highpass=f=380,highpass=f=380,lowpass=f=7000', -19.4);   // an engine hums somewhere below
+steady('sea', 371169, 4, 2, 'highpass=f=110,lowpass=f=12000', -17);   // 2.4 dB under the baked one: it is denser, and would bury the slams in a storm
+steady('clink', 360633, 2, 1, 'pan=mono|c0=c0,highpass=f=350', -17, (t) => 12 * baked.clink[0](t % 17));   // masts whistling and rattling; the clinks are far off, so the baked ones go on top
+
+// the engine, recorded at 915 rpm. idle: whole cycles of it. load: the same strokes laid closer, 2200 rpm, so the block keeps its own ring. Recorded inside the engine box; the player hears it closed
+{
+  const x = cut(264864, 5, 40, 1, 'pan=mono|c0=0.5*c0+0.5*c1,highpass=f=30,treble=g=-9:f=1600'), P = 0.13112 * SR, L = Math.round(CLIPS.idle * SR), X = Math.round(P * 2), y = new Float32Array(L);
+  let best = -1, o = 0; for (let s = 0; s < P * 40; s += 3) { let a = 0, p = 0, q = 0; for (let i = 0; i < X; i += 7) { a += x[s + i] * x[s + L + i]; p += x[s + i] ** 2; q += x[s + L + i] ** 2; } if (a / Math.sqrt(p * q) > best) { best = a / Math.sqrt(p * q); o = s; } }
+  for (let i = 0; i < L; i++) y[i] = i < X ? x[o + i] * i / X + x[o + L + i] * (1 - i / X) : x[o + i];
+  console.log('idle: the ends match', best.toFixed(3)); save('idle.mp3', again(y, 1), 1, -23.9);
+  const F = P / 4, G = CLIPS.load * SR / 512, z = new Float32Array(Math.round(CLIPS.load * SR)), A = Math.round(0.003 * SR), D = Math.round(F * 0.95); let t = 0;
+  for (let j = 0; j < 512; j++) {   // each stroke from its loudest point, softly in and out
+    let at = 0, pk = 0; for (let i = 0; i < F; i++) { const k = Math.round(t + i) + A, v = Math.abs(x[k] + x[k + 1] + x[k + 2] + x[k + 3]); if (v > pk) { pk = v; at = k; } }
+    for (let i = -A; i < D; i++) z[(Math.round(j * G) + i + z.length) % z.length] += x[at + i] * (i < 0 ? 1 + i / A : Math.cos(Math.PI / 2 * i / D) ** 2);
+    t += F;
+  }
+  save('load.mp3', again(z, 1), 1, -22.9);
+}
+
+// single claps of the cloth, in slots of 0.5 s, with the baked crack on top: this was a rug, sailcloth is stiffer
+{
+  const at = [0.9, 2.17, 10.83, 15.56, 17.13, 17.37, 17.68, 18.66], dur = [0.45, 0.45, 0.35, 0.45, 0.22, 0.29, 0.45, 0.24], S = SR / 2, y = new Float32Array(S * at.length);
+  at.forEach((t, k) => { const x = cut(448975, t - 0.03, 0.5, 1, 'pan=mono|c0=c0,highpass=f=55,treble=g=9:f=1800'); let pk = 0; const n = dur[k] * SR; for (let i = 0; i < n; i++) x[i] *= Math.min(1, i / 300) * Math.min(1, (n - i) / (0.08 * SR)); for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(x[i])); for (let i = 0; i < n; i++) y[k * S + i] = 0.7 * x[i] / pk + 0.45 * baked.flog[k % 6]((i / SR - 0.025) * 1.06 ** (k / 6 | 0)); });
+  save('flog.wav', y, 1, -23);
+}

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { shapeSpin, spinCloth } from './spinnaker.js';
+import { OPTIMIST, PRAM_VH, ART, buildPram, pramMaterials, sailArt, setSprit } from './optimist.js';
 
-// Boat id, read once at load: ?boat=endeavour (J-class), ?boat=comanche (100 ft racer) or ?boat=hanse460 (14 m cruiser); anything else the 10 m sloop.
+// Boat id, read once at load: ?boat=<one of these>; anything else the 10 m sloop.
 const _b = new URLSearchParams(globalThis.location?.search ?? '').get('boat');
-export const BOAT = ['endeavour', 'comanche', 'hanse460'].includes(_b) ? _b : 'sloop';
-const END = BOAT === 'endeavour', HAN = BOAT === 'hanse460', COM = BOAT === 'comanche';
+export const BOAT = ['endeavour', 'comanche', 'hanse460', 'gipsymoth', 'maiden', 'australia2', 'bluenose', 'optimist'].includes(_b) ? _b : 'sloop';
+const END = BOAT === 'endeavour', HAN = BOAT === 'hanse460', COM = BOAT === 'comanche', OPT = BOAT === 'optimist';
+const RACER = COM || BOAT === 'maiden' || BOAT === 'australia2', OLD = END || BOAT === 'bluenose', CRUISER = !RACER && !OLD;   // RACER: a bare deck; OLD: wood and brass, no electronics; CRUISER: cushions, sprayhood, radar
 
 // ---------------------------------------------------------------------------
 // All tunable physical constants. SI units. Model frame: +X starboard, +Y up,
@@ -84,7 +86,7 @@ const C0 = {
   },
 
   // safety
-  maxSpeed: 25, maxOmega: 4, capsizeHeel: 100 * Math.PI / 180, turtle: 12,   // s she lies upside down before a wave rolls her back
+  maxSpeed: 25, maxOmega: 4, capsizeHeel: 100 * Math.PI / 180, turtle: 12, recover: 1.4, right: 0.2,   // s she lies upside down before a wave rolls her back, the heel at which that push stops, its lever (x beam)
 
   // ---- size / look / geometry (cosmetic + sizes other modules read through yacht.dims) ----
   dims: { loa: 10, beam: 3.24, draft: 2.1, wake: [4, 4.5, 1] },   // wake = [Kelvin source ahead of origin, stern foam behind it, width scale] (m)
@@ -143,7 +145,7 @@ const ENDEAVOUR = {
   // 1934 as built: blue topsides with a thin white cove line, varnished-wood underbody, holystoned pale deck with mahogany
   // covering board / skylights, cream spars, brass winches, no lifelines
   look: { cloth: { rough: 0.82, trans: 0.5, scrim: 0 }, hull: 0x223d5c, trim: 0x5a2a16, anti: 0x7a4a26, boot: 0x223d5c, cove: 0xe8e2cc, foil: 0x7a4a26, sail: 0xeee4c8, spin: [[0.93, 0.89, 0.78], [0.80, 0.68, 0.40]],
-    deck: 'pale', name: 'ENDEAVOUR', no: 'J K4', wood: 0x5a2a16, spar: 0xd8d2c2, brass: 0xb8923a, railK: 2.4 },
+    deck: 'pale', name: 'ENDEAVOUR', gilt: true, no: 'J K4', wood: 0x5a2a16, spar: 0xd8d2c2, brass: 0xb8923a, railK: 2.4 },
   rig: {
     mastTop: 51, mastBase: 1.2, mastR: [0.1, 0.35], spr: [15, 27, 38], sw: 3.2, sprR: 0.06, cableR: 0.035, capD: 3.5, stayF: -18.6, stayA: 19.4, stayTop: 36.8,   // forestay to the yankee's head, not the masthead
     boomY: 3.0, boomLen: 20, boomOff: 10.05, boomR: [0.15, 0.18],
@@ -216,7 +218,7 @@ const HANSE460 = {
     sheet: { z: 1.65, y: 2.04, w: 0, at: 3.0, bridle: 0.6 }, jcar: [0.55, -2.1, 1.72], solar: false, cowls: [], table: [4.55, 5.25],
     hatchK: 1.35, helmZ: 5.68, helmY: 0.66, helmK: 1.1, binnacle: false, hardware: true,
     twinHelm: 0.92, sprit: 0.74, coam: 0.48, bench: 5.52, benchW: 0.55, fore: [4.15, 0.36], helmSeat: [6.4, 6.57, 0.5], hood: 0.55, hoodF: 1.95, bimini: BIMINI,   // coam: coaming width; bench: aft end of the cockpit benches; fore: the short leg of the L across the front [aft edge z, inner x]; helmSeat: [z0, z1, inner x]; hood: how far the sprayhood reaches aft of the coachroof, hoodF: its front edge, clear of the mainsheet bridle
-    bulwark: true, clean: true, gate: 0.62,   // moulded bulwark for a toe rail; lines and windlass under the deck, liferaft in its locker, teak on the coachroof; opening in the stern rail over the folded bathing platform
+    bulwark: 0.1, clean: true, gate: 0.62,   // moulded bulwark (its height, m) for a toe rail; lines and windlass under the deck, liferaft in its locker, teak on the coachroof; opening in the stern rail over the folded bathing platform
     hw: { SZ: [-4.6, -3.1, -1.6, -0.1, 1.4, 2.9, 4.4, 5.6], HT: 0.68, cleats: [[1.98, 6.15], [2.12, 0.5]], winches: [[1.67, 4.62, 0.19], [1.68, 5.6, 0.19]], swim: null, track: 1.5 },   // winches on the coaming: jib sheet, mainsheet by the wheels
   },
 };
@@ -261,6 +263,7 @@ const COMANCHE = {
     flakeLen: 13, flakeK: 3, furlR: [0.06, 0.3], windexK: 2.6, ttK: 3.2, puffK: 2, k: 2.4, panel: 2.6, panelS: 1.7,
   },
   geo: {
+    pedestals: [7.4, 8.7],   // grinding pedestals
     keel: { y0: -0.3, depth: 5.95, z0: [0.3, 0.12], c: [1.25, -0.4], t: 0.13, bulb: [4.4, 0.36, -6.1, 0.75], hinge: -0.35 },
     rudder: { pivot: [0, 0, 14.0], st: [[0.45, -0.24, 0.85], [-1.5, -0.17, 0.72], [-3.0, 0.02, 0.36]], t: 0.12, twin: 2.6, cantOut: 0.2 },   // twin: x of the stocks, cantOut: how far they lean out (rad)
     boards: { x: 2.9, z: -0.4, c: 1.15, len: 6.1, up: 4.7, lean: 0.1 },   // daggerboards outboard of the mast: chord, length, how much of it stands above the deck when it is up
@@ -270,7 +273,186 @@ const COMANCHE = {
     hw: { SZ: [-12.6, -10.4, -8.2, -6, -3.8, -1.6, 0.6, 2.8, 5, 7.2, 9.4, 11.6, 13.8], HT: 0.66, cleats: [[3.55, 13.6], [3.6, 1.2]], winches: [[2.62, 6.4], [2.66, 9.6]], wk: 1.8, swim: null, track: 0 },
   },
 };
-const C = END ? merge(C0, ENDEAVOUR) : HAN ? merge(C0, HANSE460) : COM ? merge(C0, COMANCHE) : C0;
+// ---- the three below and Bluenose: published sizes, everything else estimated (hull lines, weights of the parts, foils, freeboard). Sail plans read off the drawings and photos named.
+// Gipsy Moth IV (1966, Illingworth & Primrose for Francis Chichester, who sailed her round the world alone, one stop, 226 days at sea): ketch, LOA 16.15 m, LWL 11.73, beam 3.20, draft 2.82, 11.4 t,
+// 79 m2 of sail without the genoas, tiller. Tender: 30 deg of heel in 7 Bft, as he complained (Wikipedia, National Historic Ships, YACHT; masts from photos of the boat and of the model at Buckler's Hard).
+const GIPSYMOTH = {
+  mass: 11400,
+  com: [0, -0.9, 0.1], box: [3.0, 3.6, 13.5],
+  buoyStations: 14, buoyZ0: -5.5, buoyZ1: 5.8, buoyAreaTotal: 17.1, buoyY: -0.57, buoyH: 1.8, heaveDamp: 1500,
+  wlHull: true, squat: 3.4,
+  hullFriction: 38, hullSpeed: 4.28, waveDrag: 2200, heelDragK: 1, hullDragY: -0.5,
+  keel: { pos: [0, -1.4, -0.9], area: 7.5, slope: 2.2, AR: 1.6 },   // a long keel with the rudder on the end of it: steady, slow to answer
+  rudder: { pos: [0, -1.3, 4.0], area: 1.5, slope: 3, AR: 1.8 },
+  yawDamp: 35000, yawDamp2: 110000, yawDampU: 25000, rollDamp: 20000, rollDamp2: 18000, pitchDamp: 150000, helmHeel: 1100,
+  main: { area: 40, AR: 4.5, ceY: 6.8, ceBoom: 1.25, z0: -0.1, rate: 2.6 },   // mainsail 27 + mizzen 13; z0: the point between the two masts they swing about
+  jib: { area: 39, AR: 4.2, ceY: 6.2, ceZ: -4.5, rate: 2.6 },   // jib and staysail
+  spin: { area: 95, ceY: 8, ceZ: -5.5, rate: 0.9, wn: 3.4, hoist: 5, douse: 3, tack: [0, 1.95, -8.2], head: [0, 16.4, -2.8], bulge: 1.3, chord: 9, spritR: 0 },
+  mastZ: -2.45,
+  windageCdA: 4, windageY: 3.4,
+  reef: { jibLuffZ: -6, windMain: 0.8, windJib: 0.7 },
+  engine: { Tmax: 3600, vPitch: 5.8, pos: [0, -1.0, 4.6], washV: 1.5, propWalk: 1500, foldDrag: 6, spin: 55, k: 1.2, exh: [0.75, 8.0] },
+  hullPts: [
+    [0, -2.75, -0.2], [0, -2.75, 1.2], [0, -2.7, 2.6], [0, -2.2, 3.9],
+    [0, -0.6, -3.5], [0, 0.4, -6.2], [0, 1.3, -8], [0, -0.3, 5], [0, 0.7, 8],
+    [1.0, -0.5, 0.5], [-1.0, -0.5, 0.5]],
+  dims: { loa: 16.15, beam: 3.2, draft: 2.82, wake: [5.4, 6, 1.1] },
+  look: { cloth: { rough: 0.75, trans: 0.6 }, hull: 0xf3f2ec, trim: 0xeeede6, anti: 0x7c1a20, boot: 0x7c1a20, cove: 0x20242a, foil: 0x7c1a20, sail: 0xf1ece0, canvas: 0x8f969c, wood: 0x6b3417, spar: 0xd9dcdf,
+    name: 'GIPSY MOTH IV', ink: 0x20242a, deck: 'white', deckCol: 0xdedfd8, no: 'GM IV', spin: [[0.86, 0.86, 0.82], [0.05, 0.2, 0.5], [0.7, 0.04, 0.05]] },
+  rig: {
+    mastTop: 17.5, mastBase: 1.3, mastR: [0.055, 0.1], spr: [7, 12.2], sw: 0.9, sprR: 0.025, cableR: 0.013, capD: 0.6, stayF: -7.75, stayTop: 17.2, stayA: null,
+    boomY: 2.6, boomLen: 4.15, boomOff: 2.12, boomR: [0.055, 0.065],
+    mainLuff0: 2.75, mainLuffH: 14.2, mainFoot: 3.95, roach: 0.1,
+    jy0: 1.95, jdy: 14.5, jz0: -7.6, jdz: 4.9, jfoot: 4.5, jroach: 0, jrise: 1.3,
+    stay: { y0: 1.75, dy: 9.4, z0: -5.7, dz: 3.05, foot: 3.1, roach: 0 },
+    mast2: { z: 4.9, top: 11.7, base: 1.1, r: [0.045, 0.075], spr: [6.6], sw: 0.65, boomY: 2.3, boomLen: 3.1, boomOff: 1.6, boomR: [0.04, 0.045], luff0: 2.45, luffH: 8.8, foot: 2.9 },   // mizzen
+    wires: [[[0, 11.5, 4.9], [0.45, 1.25, 7.8]], [[0, 11.2, -2.45], [1.2, 1.3, 1.0]]],   // drawn on both sides: mizzen backstays, runners
+    flakeLen: 3.7, flakeK: 1, furlR: [0.025, 0.12], windexK: 1.1, ttK: 1.2, puffK: 1.1, k: 1.2, panel: 1.0, panelS: 1.2,
+  },
+  geo: {
+    keel: { y0: -0.6, depth: 2.18, z0: [-2.0, 1.7], c: [5.3, -2.4], t: 0.1, bulb: null },
+    rudder: { pivot: [0, -0.4, 3.35], st: [[0, 0, 1.0], [-1.1, -0.18, 0.95], [-2.0, -0.42, 0.85]], t: 0.08 },
+    roof: { z0: -1.7, z1: 1.75, H: 0.5, wmax: 0.95, wedge: 0.5, ramp: 0.9, ports: [[-0.5, 0.1], [0.4, 1.0]], hatchZ: -0.9, fhatchZ: -4.4 },
+    hullWin: [], sheet: { z: 1.0, y: 1.86, w: 0.3, at: 3.6 }, jcar: [1.15, -0.2], jcar2: [0.95, -2.1], solar: false, cowls: [[0.42, -1.1]], bowName: [-6.1, 0.3, 1.9], vane: 7.5,   // bowName: [z, below the sheer, length]; vane: the sail of the self-steering gear at this z
+    binnacle: false, tiller: 1.25, helmZ: 2.35,
+    hw: { SZ: [-6.2, -4.6, -3, -1.4, 0.2, 1.8, 3.4, 5, 6.6], HT: 0.65, cleats: [[1.0, 5.6], [1.25, -0.8]], winches: [[1.0, 2.9], [1.02, 2.2]], swim: null, track: 0 },
+  },
+};
+
+// Maiden (1979, Bruce Farr's design 81, built as Disque d'Or 3): Tracy Edwards and her all-woman crew sailed her in the 1989-90 Whitbread and won two legs; restored in 2018, winner of the 2023-24 Ocean Globe Race.
+// As refitted: LOA 17.71 m, LWL 15.24, beam 5.02, draft 3.20, 21.8 t (Yachting World); designed with P 20.7, E 7.7, I 18.45, J 6.05 (Farr's sail plan, farrdesign.com/yacht/81, where mast, boom, sheer and wheel stand too).
+const MAIDEN = {
+  mass: 21800,
+  com: [0, -0.9, 0.1], box: [4.4, 4, 15.5],
+  buoyStations: 16, buoyZ0: -6.7, buoyZ1: 7.4, buoyAreaTotal: 36.7, buoyY: -0.5, buoyH: 1.8, heaveDamp: 2700,
+  wlHull: true, trimStiff: 1.5, squat: 4.4,
+  hullFriction: 50, hullSpeed: 4.87, waveDrag: 4000, heelDragK: 1.2, hullDragY: -0.4,
+  keel: { pos: [0, -1.7, -0.4], area: 7.6, slope: 2.7, AR: 2.8 },
+  rudder: { pos: [0, -1.2, 6.7], area: 1.5, slope: 3.7, AR: 3.4 },
+  yawDamp: 35000, yawDamp2: 130000, yawDampU: 20000, rollDamp: 70000, rollDamp2: 60000, pitchDamp: 340000, helmHeel: 2300,
+  main: { area: 87, AR: 5, ceY: 10.3, ceBoom: 2.7, rate: 1.9 },
+  jib: { area: 88, AR: 4.2, ceY: 7.9, ceZ: -4.0, rate: 1.9 },
+  spin: { area: 210, ceY: 10.5, ceZ: -5.5, rate: 0.8, wn: 2.9, hoist: 6, douse: 4, tack: [0, 2.2, -8.9], head: [0, 21, -2.4], bulge: 1.9, chord: 13, spritR: 0 },
+  mastZ: -2.0,
+  windageCdA: 4.8, windageY: 4,
+  reef: { rate: 1.2, jibRate: 0.4, jibLuffZ: -6.2, windMain: 1.2, windJib: 1 },
+  engine: { Tmax: 10000, vPitch: 6.6, pos: [0, -0.95, 4.6], washV: 3.5, propWalk: 3000, foldDrag: 5, spin: 50, k: 1.6, exh: [0.5, 9.0] },
+  hullPts: [
+    [0, -3.12, -0.5], [0, -3.12, 0.4], [0, -3.12, 1.3],
+    [0, -0.5, -4], [0, 0.3, -7], [0, 1.6, -8.6], [0, -0.6, 3], [0, 0.1, 8.4],
+    [0, -2.4, 6.9], [1.6, -0.45, 0.5], [-1.6, -0.45, 0.5]],
+  dims: { loa: 17.71, beam: 5.02, draft: 3.2, wake: [7, 8, 1.5] },
+  look: { cloth: { rough: 0.5, trans: 0.7, scrim: 0.05 }, hull: 0x474c52, trim: 0xe6e7e6, anti: 0xe9eaea, boot: 0xeeeeec, cove: 0x474c52, foil: 0xdfe1e2, sail: 0xf0eee8, canvas: 0, cover: 0xa3202a, deck: 'white', deckCol: 0xd3d6d7, wood: 0xdfe1e2, spar: 0xe4e6e7, grip: 0xd8427e,
+    name: 'MAIDEN', ink: 0xf0f0ee, no: 'MAIDEN', spin: [[0.9, 0.9, 0.9], [0.62, 0.05, 0.2], [0.06, 0.065, 0.075]] },
+  rig: {
+    mastTop: 24.7, mastBase: 1.6, mastR: [0.07, 0.14], spr: [9.3, 15.6], sw: 1.35, sprR: 0.03, cableR: 0.017, capD: 4.2, swept: true, sweep: 0.5, stayF: -8.1, stayTop: 20.3, stayA: 8.1,
+    boomY: 3.15, boomLen: 7.95, boomOff: 4.02, boomR: [0.075, 0.095],
+    mainLuff0: 3.3, mainLuffH: 20.7, mainFoot: 7.6, roach: 0.8,
+    jy0: 2.05, jdy: 17.5, jz0: -8.0, jdz: 5.6, jfoot: 7.6, jroach: 0,
+    flakeLen: 7, flakeK: 1.4, furlR: [0.03, 0.18], windexK: 1.4, ttK: 1.5, puffK: 1.4, k: 1.5, panel: 1.6, panelS: 1.5,
+  },
+  geo: {
+    keel: { y0: -0.55, depth: 2.6, z0: [-1.2, 0.75], c: [3.0, -1.2], t: 0.13, bulb: null },
+    rudder: { pivot: [0, 0, 6.5], st: [[0.1, -0.2, 1.05], [-1.2, -0.05, 0.8], [-2.4, 0.1, 0.55]], t: 0.11 },
+    roof: { z0: -4.4, z1: 0.75, H: 0.34, H0: 0.12, wmax: 1.35, wedge: 1.0, ramp: 1.2, ports: [], hatchZ: -3.2, fhatchZ: -5.8 }, hood: 0,
+    hullWin: [], stripes: [[0.62, 0.72, 0x101113], [0.72, 0.84, 0xd99a1f], [0.86, 0.9, 0xc4202a]],   // the bands along her topsides: [from, to, colour]
+    sheet: { z: 4.9, y: 1.5, w: 1.1, at: 6.9 }, jcar: [1.75, 0.9], solar: false, cowls: [], bowName: [-6.3, 0.42, 2.6],
+    helmZ: 6.1, helmY: 0.75, helmK: 1.15, binnacle: false, twinHelm: 0.72, bench: 5.3, benchW: 0.4, pedestals: [2.6, 3.9],
+    hw: { SZ: [-6.6, -4.9, -3.2, -1.5, 0.2, 1.9, 3.6, 5.3, 6.9], HT: 0.66, cleats: [[1.35, 7.4], [2.3, -0.6]], winches: [[1.78, 2.4], [1.72, 4.3]], wk: 1.3, swim: null, track: 0 },
+  },
+};
+
+// Australia II (KA 6, 1982, Ben Lexcen): the 12 Metre with the winged keel that won the America's Cup in 1983, the first challenger to do so in 132 years. LOA 19.21 m, LWL 13.10, beam 3.64, draft 2.72,
+// 21.8 t, 175 m2 (Wikipedia; mast, boom and sails scaled off the side view on Wikimedia Commons, keel and wheels from photos taken in the Western Australian Museum). The real one has no engine.
+const AUSTRALIA2 = {
+  mass: 21800,
+  com: [0, -1.75, 0.1],                // three quarters of her weight is lead, most of it in the lower half of the keel
+  box: [3.4, 4.6, 16.5],
+  buoyStations: 16, buoyZ0: -6.3, buoyZ1: 6.4, buoyAreaTotal: 28.4, buoyY: -0.67, buoyH: 1.75, heaveDamp: 2300,
+  wlHull: true, squat: 3.9,
+  hullFriction: 44, hullSpeed: 4.6, waveDrag: 4000, heelDragK: 0.7, hullDragY: -0.6,
+  keel: { pos: [0, -1.75, -0.3], area: 8.5, slope: 2.8, AR: 3.4 },   // AR: the wings keep the water from slipping round the tip
+  rudder: { pos: [0, -1.2, 5.7], area: 1.3, slope: 3.6, AR: 3 },
+  yawDamp: 45000, yawDamp2: 150000, yawDampU: 25000, rollDamp: 65000, rollDamp2: 55000, pitchDamp: 360000, helmHeel: 2300,
+  main: { area: 107, AR: 4.2, ceY: 9.7, ceBoom: 3.9, rate: 1.9 },
+  jib: { area: 68, AR: 4.4, ceY: 7, ceZ: -3.6, rate: 1.9 },
+  spin: { area: 230, ceY: 10.5, ceZ: -5.5, rate: 0.8, wn: 2.9, hoist: 6, douse: 4, tack: [0, 1.75, -10.0], head: [0, 20.5, -3.0], bulge: 2, chord: 13.5, spritR: 0 },
+  mastZ: -2.6,
+  windageCdA: 4.2, windageY: 4.4,
+  reef: { rate: 1.2, jibRate: 0.4, jibLuffZ: -6.4, windMain: 1.4, windJib: 1 },
+  engine: { Tmax: 6500, vPitch: 5.8, pos: [0, -0.85, 4.6], washV: 3, propWalk: 2200, foldDrag: 3, spin: 50, k: 1.3, exh: [0.75, 9.4] },
+  hullPts: [
+    [0, -2.65, -0.9], [0, -2.65, 0.8], [0, -2.6, 2.6], [1.3, -2.5, 2.2], [-1.3, -2.5, 2.2],
+    [0, -0.7, -3], [0, 0.2, -6.6], [0, 1.1, -9.5], [0, -0.3, 5], [0, 0.7, 9.4], [0, -2.0, 5.9],
+    [1.1, -0.6, 0.5], [-1.1, -0.6, 0.5]],
+  dims: { loa: 19.21, beam: 3.64, draft: 2.72, wake: [6, 7, 1.25] },
+  look: { cloth: { rough: 0.55, trans: 0.6, scrim: 0.12 }, hull: 0xf4f4f1, trim: 0xf0f0ec, anti: 0xe7e9ea, boot: 0x1f7f9c, cove: 0xe3a51d, foil: 0x1f7f9c, sail: 0xefe7d2, canvas: 0, deck: 'white', deckCol: 0xdfe2de, wood: 0xe3a51d, spar: 0xc9ced4,
+    name: 'AUSTRALIA II', ink: 0x14181c, no: 'KA 6', spin: [[0.9, 0.55, 0.03], [0.01, 0.24, 0.1], [0.9, 0.9, 0.88]] },
+  rig: {
+    mastTop: 24.6, mastBase: 1.1, mastR: [0.07, 0.14], spr: [8.2, 14.2], sw: 1.3, sprR: 0.03, cableR: 0.016, capD: 4, stayF: -9.0, stayTop: 23.6, stayA: 9.2,
+    boomY: 2.35, boomLen: 11.3, boomOff: 5.7, boomR: [0.08, 0.11],
+    mainLuff0: 2.5, mainLuffH: 21.5, mainFoot: 10.9, roach: 0.3,
+    jy0: 1.65, jdy: 15.4, jz0: -8.1, jdz: 5.3, jfoot: 7.6, jroach: 0,
+    wires: [[[0, 17.2, -2.6], [1.25, 1.1, 5.6]], [[0, 17.1, -2.75], [0, 1.4, -8.2]]],   // running backstays, jib stay
+    flakeLen: 10.4, flakeK: 1.5, furlR: [0.03, 0.18], windexK: 1.4, ttK: 1.6, puffK: 1.3, k: 1.5, panel: 1.5, panelS: 1.5,
+  },
+  geo: {
+    keel: { y0: -0.6, depth: 2.05, z0: [0.1, -1.2], c: [2.7, 1.2], t: 0.14, bulb: null, wings: { y: -2.45, z: 1.0, c: [1.9, 0.9], span: 1.45, droop: 0.33 } },   // longer at the bottom than at the hull, wings on its after half
+    rudder: { pivot: [0, 0, 5.4], st: [[0.1, -0.2, 0.95], [-1.1, -0.1, 0.8], [-2.05, 0.05, 0.6]], t: 0.11 },
+    roof: { z0: -1.6, z1: -0.2, flush: true, sky: [], prisms: [], wmax: 0.8, wedge: 0.8, H: 0, hatchZ: 0, fhatchZ: -4.6 },
+    hullWin: [], sheet: { z: 6.9, y: 1.2, w: 0.75, at: 9.4 }, jcar: [1.42, 0.6], solar: false, cowls: [],
+    helmZ: 4.9, helmY: 0.86, helmK: 0.95, binnacle: false, twinHelm: 0.46, bench: 4.4, benchW: 0.32, pedestals: [0.9, 2.3],   // coffee grinders
+    hw: { SZ: [], HT: 0, cleats: [[0.95, 7.6], [1.6, -1.4]], winches: [[1.3, 1.4], [1.26, 3.2]], wk: 1.5, swim: null, track: 0 },   // no lifelines
+  },
+};
+
+// Bluenose (1921, W. J. Roue, Lunenburg): the Grand Banks fishing schooner on Canada's dime, never beaten in a series for the fishermen's trophy. LOA 43.6 m without the bowsprit, LWL 34.1, beam 8.2, draft 4.85, 258 t,
+// 930 m2 of sail, mainsail 386 of it, mainmast 38.4 m and foremast 31.3 above the deck, booms 24.7 and 9.9 m, 5.3 m of bowsprit (Wikipedia, wjroue.ca). Gaffs, sheer and place of the masts from W. R. MacAskill's photo of 1921.
+// Two 250 hp diesels as in Bluenose II of 1963: 8 kn. ponytail: her masts stand upright, the real ones rake aft by about 4 deg.
+const BLUENOSE = {
+  mass: 258000,
+  com: [0, -1.5, 0.1], box: [8, 9, 38],
+  buoyStations: 16, buoyZ0: -16, buoyZ1: 16.6, buoyAreaTotal: 196.6, buoyY: -1.2, buoyH: 3.2, heaveDamp: 19000,
+  wlHull: true, trimStiff: 1, squat: 10,
+  hullFriction: 280, hullSpeed: 7.29, waveDrag: 34000, heelDragK: 0.6, hullDragY: -1.5,
+  keel: { pos: [0, -2.9, -0.4], area: 80, slope: 1.9, AR: 1.8 },
+  rudder: { pos: [0, -2.4, 16.2], area: 8.5, slope: 3, AR: 2 },
+  yawDamp: 2.2e6, yawDamp2: 1.2e7, yawDampU: 3.2e6, rollDamp: 2e6, rollDamp2: 1.5e6, pitchDamp: 2.3e7, helmHeel: 42000,
+  main: { area: 650, AR: 3, ceY: 15, ceBoom: 7.2, z0: -0.9, rate: 0.8 },   // mainsail, foresail and both topsails; z0: the point between the masts they swing about
+  jib: { area: 280, AR: 3.6, ceY: 12.5, ceZ: -15.8, rate: 0.8 },
+  spin: { area: 620, ceY: 16.5, ceZ: -14.5, rate: 0.45, wn: 2, hoist: 20, douse: 10, tack: [0, 4.3, -27.1], head: [0, 31.4, -9.3], bulge: 3.4, chord: 21, spritLen: 8.6, spritR: 0.2 },
+  mastZ: 2.6,
+  windageCdA: 58, windageY: 9,
+  reef: { rate: 0.6, jibRate: 0.25, jibLuffZ: -20, windMain: 12, windJib: 8 },
+  engine: { startTime: 2, idleRpm: 600, maxRpm: 1800, Tmax: 36000, vPitch: 6.5, pos: [0, -2.4, 14.6], propWalk: 40000, foldDrag: 80, spin: 28, k: 3.6, exh: [1.9, 21.9] },
+  hullPts: [
+    [0, -4.0, -8], [0, -4.5, -2], [0, -4.8, 5], [0, -4.8, 12], [0, -4.6, 16.4],
+    [0, -1.6, -12], [0, 0.1, -16.8], [0, 3.0, -21.5], [0, 0.1, 17.5], [0, 1.4, 21.6],
+    [3, -1.6, -2], [-3, -1.6, -2], [3, -1.6, 6], [-3, -1.6, 6]],
+  dims: { loa: 43.6, beam: 8.2, draft: 4.85, wake: [15.5, 17, 2.4] },
+  look: { cloth: { rough: 0.85, trans: 0.45, scrim: 0 }, hull: 0x111315, trim: 0xe9e6dc, anti: 0x6d241c, boot: 0xe9e6dc, cove: 0xc99a2e, foil: 0x6d241c, sail: 0xe9dfc6, canvas: 0, cover: 0xd9ceb2, deck: 'pale', wood: 0x6a3d1c, spar: 0xc9a56a, brass: 0xb8923a, railK: 2, gilt: true,
+    name: 'BLUENOSE', no: '1', spin: [[0.9, 0.85, 0.72], [0.82, 0.75, 0.6]] },
+  rig: {
+    mastTop: 40.2, mastBase: 1.6, mastR: [0.13, 0.27], spr: [24, 24.8], sw: 1.6, sprR: 0.05, cableR: 0.03, capD: 2, stayF: -26.9, stayTop: 30, stayA: null, foreZ: -8.3,   // foreZ: the jibs hang on the foremast
+    boomY: 3.95, boomLen: 24.7, boomOff: 12.4, boomR: [0.14, 0.2],
+    mainLuff0: 4.2, mainLuffH: 17, mainFoot: 23.6, roach: 0, head: 10.3, rise: 9, topY: 38.6,   // gaff: reaches `head` m out and `rise` m up from its jaws; topY: head of the topsail above it
+    jy0: 4.6, jdy: 23.6, jz0: -26.6, jdz: 17.2, jfoot: 14, jroach: 0, jrise: 3.6,
+    stay: { y0: 3.9, dy: 16.5, z0: -20.6, dz: 11.6, foot: 8.8, roach: 0 },
+    mast2: { z: -8.3, top: 33.2, base: 1.7, r: [0.12, 0.25], spr: [21.6], sw: 1.4, boomY: 3.95, boomLen: 10, boomOff: 5.05, boomR: [0.11, 0.14], luff0: 4.2, luffH: 14.8, foot: 9.6, head: 7.9, rise: 5.6, topY: 31.6 },   // foremast
+    wires: [[[0, 32.6, -8.3], [0, 4.2, -26.9]], [[0, 24, 2.6], [3.7, 1.9, 9.5]]],
+    flakeLen: 22, flakeK: 2.3, furlR: [0.08, 0.4], windexK: 3, ttK: 4, puffK: 3, k: 3, panel: 0.75, panelS: 1.5,
+  },
+  geo: {
+    keel: { y0: -1.5, depth: 3.3, z0: [-11, 5], c: [24.6, -6.2], t: 0.04, bulb: null },
+    rudder: { pivot: [0, -0.2, 16.6], st: [[0.2, -0.1, 1.5], [-2.2, -0.25, 1.9], [-4.3, -0.5, 1.7]], t: 0.12 },
+    roof: { z0: 9.6, z1: 14.2, flush: true, sky: [[-13.2, 1.5, 1.5, 0.5], [-2.2, 2.2, 2.2, 0.55], [6.6, 1.8, 2.2, 0.55]], prisms: [], wmax: 1.6, wedge: 1.4, H: 0, hatchZ: 0, fhatchZ: -17.6 }, trunks: [[11.9, 3.6, 4.4, 0.75]],   // hatches of the fish hold; trunks: low cabin tops [z, width, length, height]
+    hullWin: [], bulwark: 0.62, sheet: { z: 20.6, y: 2.75, w: 1.0, at: 17.9 }, jcar: [2.9, -5.6], jcar2: [2.4, -8.8], solar: false, cowls: [], bowName: [-17.6, 0.5, 3.4],
+    helmZ: 17.2, helmY: 0.95, helmK: 1.6, binnacle: false, hardware: false, classicWheel: true, deckWinch: [5.4, 8.2], hatchK: 2.2,
+    lifelines: { SZ: [], HT: 0 },
+  },
+};
+const OVER = { sloop: {}, hanse460: HANSE460, gipsymoth: GIPSYMOTH, maiden: MAIDEN, australia2: AUSTRALIA2, comanche: COMANCHE, endeavour: ENDEAVOUR, bluenose: BLUENOSE, optimist: OPTIMIST };
+const C = merge(C0, OVER[BOAT]);
 
 export const _C = C;   // debug/tuning handle
 const Y = new THREE.Vector3(0, 1, 0), _sp = new THREE.Vector3();
@@ -312,24 +494,46 @@ const VH0 = {
   chine: 0, foot: 0,                                                           // height of a soft chine that runs from the stem to midships (0 = none), radius of the forefoot
   bowOff: 0.45, foamN: 32, spRef: 4.5, fk: 1,                                  // waterline bow offset from the stem, foam points / speed scale / size scale
 };
-// Hanse: read off the builder's profile drawing (57.7 px = 1 m, scaled on the 13.87 m hull and the 2.25 m draft): the keel line is one shallow arc, 0.81 m deep, that meets the water
-// at the stem and at the transom; the sheer is all but straight; the chine lies 0.33 m above the water from the stem to midships. The outline from above follows the deck plan within 2 %: full beam to the stern
-const VH = HAN ? { ...VH0, z0: -6.95, z1: 6.92, ov: -0.18, tr: 0.14, ns: 40, cpA: 30, cpB: 39, sole: 0.55, rb: 0.9,   // ov < 0: the stem rakes aft going up
-  B: 2.395, bowP: 2.6, sB: 0.71, sK: 0, cut: 0.05, fb: 1.49, shB: -0.05, shS: 0.3, yb0: -0.726, rock: 0, sF: 0.54, kF: 0.549, pF: 1.54, sA: 0.54, kA: 0.846, pA: 2,
-  chine: 0.41, foot: 0.2, cv: [0.225, 0.205, 0.1], bowOff: 0.05, foamN: 40, spRef: 6.3, fk: 1.4 } : END ? { ...VH0, z0: -19.8, z1: 19.4, ov: 0, tr: 0.4, ns: 48, cpA: 36, cpB: 43, sole: 0.5, rb: 0.9, rbF: 0.45,
-  B: 3.0, bowP: 1.6, sB: 0.5, sK: 0.42, fb: 1.22, shB: 0.55, shS: 0.12, yb0: -1.45, rock: 0.25, sF: 0.46, kF: 2.85, pF: 1.5, sA: 0.52, kA: 2.1, pA: 1.25,
-  cv: [0.62, 0.5, 0.25], bowOff: 6.8, foamN: 56, spRef: 7.8, fk: 2.2 } : COM ? { ...VH0, z0: -15.24, z1: 15.24, ov: -0.35, tr: 0.02, ns: 48, cpA: 31, cpB: 48, sole: 0.85, rb: 0.9,
+const VHS = {
+  sloop: VH0,
+  // Hanse: read off the builder's profile drawing (57.7 px = 1 m, scaled on the 13.87 m hull and the 2.25 m draft): the keel line is one shallow arc, 0.81 m deep, that meets the water
+  // at the stem and at the transom; the sheer is all but straight; the chine lies 0.33 m above the water from the stem to midships. The outline from above follows the deck plan within 2 %: full beam to the stern
+  hanse460: { ...VH0, z0: -6.95, z1: 6.92, ov: -0.18, tr: 0.14, ns: 40, cpA: 30, cpB: 39, sole: 0.55, rb: 0.9,   // ov < 0: the stem rakes aft going up
+    B: 2.395, bowP: 2.6, sB: 0.71, sK: 0, cut: 0.05, fb: 1.49, shB: -0.05, shS: 0.3, yb0: -0.726, rock: 0, sF: 0.54, kF: 0.549, pF: 1.54, sA: 0.54, kA: 0.846, pA: 2,
+    chine: 0.41, foot: 0.2, cv: [0.225, 0.205, 0.1], bowOff: 0.05, foamN: 40, spRef: 6.3, fk: 1.4 },
+  endeavour: { ...VH0, z0: -19.8, z1: 19.4, ov: 0, tr: 0.4, ns: 48, cpA: 36, cpB: 43, sole: 0.5, rb: 0.9, rbF: 0.45,
+    B: 3.0, bowP: 1.6, sB: 0.5, sK: 0.42, fb: 1.22, shB: 0.55, shS: 0.12, yb0: -1.45, rock: 0.25, sF: 0.46, kF: 2.85, pF: 1.5, sA: 0.52, kA: 2.1, pA: 1.25,
+    cv: [0.62, 0.5, 0.25], bowOff: 6.8, foamN: 56, spRef: 7.8, fk: 2.2 },
   // plumb stem, full beam carried to the stern, sheer falling aft, a hard chine 0.6 m above the water: from the photos (the transom scaled on her beam)
-  B: 3.9, bowP: 1.9, sB: 0.74, sK: 0.02, cut: 0.03, fb: 2.2, shB: -0.3, shS: 0.8, yb0: -0.42, rock: 0, sF: 0.5, kF: 0.34, pF: 1.8, sA: 0.55, kA: 0.42, pA: 1.7,
-  chine: 0.6, hard: true, foot: 0.25, cv: [0.2, 0.12, 0.06], bowOff: 0.1, foamN: 56, spRef: 10, fk: 2.1 } : VH0;
+  comanche: { ...VH0, z0: -15.24, z1: 15.24, ov: -0.35, tr: 0.02, ns: 48, cpA: 31, cpB: 48, sole: 0.85, rb: 0.9,
+    B: 3.9, bowP: 1.9, sB: 0.74, sK: 0.02, cut: 0.03, fb: 2.2, shB: -0.3, shS: 0.8, yb0: -0.42, rock: 0, sF: 0.5, kF: 0.34, pF: 1.8, sA: 0.55, kA: 0.42, pA: 1.7,
+    chine: 0.6, hard: true, foot: 0.25, cv: [0.2, 0.12, 0.06], bowOff: 0.1, foamN: 56, spRef: 10, fk: 2.1 },
+  // the keel lines below cross the water where the published waterline length puts them; pF and pA (how the ends rise) are fitted to that
+  gipsymoth: { ...VH0, z0: -8.1, z1: 7.9, ov: 0, tr: 0.25, ns: 40, cpA: 25, cpB: 31, sole: 0.62, rb: 0.95, rbF: 0.55,
+    B: 1.6, bowP: 1.75, sB: 0.5, sK: 0.55, fb: 1.18, shB: 0.42, shS: 0.02, yb0: -0.95, rock: 0, sF: 0.5, kF: 2.45, pF: 2.5, sA: 0.5, kA: 1.72, pA: 1.85,
+    cv: [0.2, 0.17, 0.08], bowOff: 2.4, foamN: 40, spRef: 5.5, fk: 1.3 },
+  maiden: { ...VH0, z0: -8.75, z1: 8.3, ov: 0, tr: 0.7, ns: 40, cpA: 23, cpB: 38, sole: 0.62, rb: 0.85, rbF: 0.5, boot: 0.54,   // boot: top of the stripe over the waterline
+    B: 2.51, bowP: 1.7, sB: 0.58, sK: 0.42, fb: 1.42, shB: 0.45, shS: 0.05, yb0: -0.68, rock: 0, sF: 0.5, kF: 2.4, pF: 5, sA: 0.55, kA: 0.95, pA: 1.8,
+    cv: [0.2, 0.12, 0.06], bowOff: 1.7, foamN: 40, spRef: 7, fk: 1.5 },
+  australia2: { ...VH0, z0: -9.6, z1: 9.4, ov: 0, tr: 0.2, ns: 40, cpA: 20, cpB: 33, sole: 0.34, rb: 0.95, rbF: 0.5,
+    B: 1.82, bowP: 1.75, sB: 0.5, sK: 0.5, fb: 1.08, shB: 0.32, shS: 0.08, yb0: -0.88, rock: 0, sF: 0.5, kF: 2.1, pF: 2, sA: 0.45, kA: 1.55, pA: 1.4,
+    cv: [0.17, 0.12, 0.05], bowOff: 3.05, foamN: 44, spRef: 6.5, fk: 1.4 },
+  bluenose: { ...VH0, z0: -21.8, z1: 21.5, ov: 0, tr: 0.35, ns: 48, cpA: 41, cpB: 46, sole: 1.62, rb: 1.9, rbF: 0.5,
+    B: 4.1, bowP: 1.8, sB: 0.48, sK: 0.42, fb: 1.72, shB: 1.7, shS: -0.6, yb0: -2.2, rock: 0, sF: 0.48, kF: 5.3, pF: 3, sA: 0.55, kA: 3.7, pA: 1.86,
+    cv: [0.34, 0.24, 0.06], bowOff: 5.2, foamN: 56, spRef: 8, fk: 2.5 },
+  optimist: { ...VH0, ...PRAM_VH },   // pram: her own shape functions, flat panels between two transoms
+};
+const VH = VHS[BOAT];
 const vz = (s) => VH.z0 + s * (VH.z1 - VH.z0);
 const sOfZ = (z) => clamp((z - VH.z0) / (VH.z1 - VH.z0), 0, 1);
 function vB(s) {                                   // half-beam at the sheer: fine entry, max beam aft of mid, wide transom
+  if (VH.pram) return VH.pram.B(s);
   const x = Math.min(1, s / VH.sB), a = s > VH.sB ? VH.sK * ((s - VH.sB) / (1 - VH.sB)) ** 1.5 : 0;
   return VH.B * (1 - (1 - x) ** VH.bowP) * (1 - a);
 }
-const vYd = (s) => VH.fb + VH.shB * (1 - s) ** 2.2 - VH.shS * s;     // sheer line rising to the bow
+const vYd = (s) => VH.pram ? VH.pram.yd(s) : VH.fb + VH.shB * (1 - s) ** 2.2 - VH.shS * s;     // sheer line rising to the bow
 function vYb(s) {                                  // keel line: shallow canoe body, slight rocker, forefoot + stern lift
+  if (VH.pram) return VH.pram.yb(s);
   let y = VH.yb0 + VH.rock * ((s - 0.5) / 0.5) ** 2;
   if (s < VH.sF) y += VH.kF * ((VH.sF - s) / VH.sF) ** VH.pF;
   if (s > VH.sA) y += VH.kA * ((s - VH.sA) / (1 - VH.sA)) ** VH.pA;
@@ -352,12 +556,14 @@ export function sternGrid(pos, ix, m, at) {
   for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) { const a = o + j * n + i, c = a + n; ix.push(a, a + 1, c, a + 1, c + 1, c); }
 }
 function hz(s, y, yb, yd, u = 1) {
+  if (VH.pram) return VH.pram.z(s, y);
   return vz(s) + (VH.cut ? sternCut(VH.cut, s, u) : 0) - VH.ov * Math.max(0, 1 - s / 0.25) ** 2 * clamp((y + 0.1) / 1.3, 0, 1)
     + VH.tr * Math.max(0, (s - 0.8) / 0.2) ** 2 * (1 - clamp((y - yb) / (yd - yb), 0, 1))
     + (VH.foot ? VH.foot * Math.max(0, 1 - s / 0.06) * (1 - Math.sqrt(1 - clamp(1 - (y - yb) / VH.foot, 0, 1) ** 2)) : 0);
 }
 const _bow = (u, n) => Math.pow(1 - Math.pow(1 - clamp(u, 0, 1), n), 1 / n);   // superellipse quarter, 0 at the keel
 function vSecX(s, y) {                             // half-breadth at height y: superellipse bilge + flared topsides
+  if (VH.pram) return VH.pram.x(s, y);
   const yb = vYb(s), yd = vYd(s), B = vB(s);
   if (VH.chine) {   // one full curve from the keel to the deck, and ahead of midships the same up to the chine with flat, flared topsides above it
     const n = 1.5 + 1.2 * smooth(0, 0.7, s), arc = (top) => _bow((y - yb) / (1.35 * (top - yb)), n) / _bow(1 / 1.35, n);   // 1.35: it still widens where it ends
@@ -377,12 +583,12 @@ function edgePt(sx, s, off, h) {
 }
 // The leeward shrouds, a plane from the mast to the chainplates, stop the boom and hold the mainsail: nothing of the main goes ahead of them.
 // k: how far the plane runs aft per metre outboard, gap: room for the wires and spreaders
-const SHR = (() => {
+const SHR = C.rig.bare ? { boom: () => Math.PI / 2, push: () => 0 } : (() => {
   const R = C.rig, cp = edgePt(1, sOfZ(C.mastZ + R.sweep), 0.1, 0.02), k = (R.sweep + 0.05) / cp[0], x = cp[0] * (R.spr[1] - R.boomY) / (R.spr[1] - cp[1]);
   const bag = C.look.canvas ? R.boomR[1] * 0.8 + 0.1 * Math.sqrt(C.dims.loa / 10) : R.boomR[1] * 0.85;
   return { k, gap: 2.73 * R.sprR + 0.015,
     boom: (b) => Math.atan2(1, k) - Math.asin(Math.min(1, (Math.max(bag, 1.3 * (0.04 + 0.22 * b) * R.flakeK) + 2 * R.cableR) / (x * Math.hypot(1, k)))),   // widest boom angle; b = part of the main stowed on it
-    push: (x, z) => Math.max(0, C.mastZ + Math.abs(x) * k + SHR.gap - z) };   // how far aft the shrouds push the cloth at (x, z)
+    push: (x, z, mz = C.mastZ) => Math.max(0, mz + Math.abs(x) * k + SHR.gap - z) };   // how far aft the shrouds push the cloth at (x, z)
 })();
 
 function teakTexture(pale = false) {
@@ -502,6 +708,7 @@ export const SAIL_REST = { flap: 0, ph: 0, depth: 1, e: 0.82, flut: 0 };
 export function sailOff(u, v, len, d, s, camber, k) {
   const w = Math.pow(u, d.e);
   let off = -s * camber * d.depth * len * 4 * w * (1 - w) * (1 - 0.35 * v);
+  if (d.lace) off *= 1 - v ** 4;   // the head is laced to a straight gaff
   if (d.flap > 0.002) {   // irregular waves running luff -> leech, growing aft; head to wind the whole cloth shakes
     const p = d.ph + k, q = Math.sin(p - u * 8 + v * 3) * 0.55 + Math.sin(p * 1.63 - u * 12 - v * 7 + k) * 0.3 + Math.sin(p * 0.47 - u * 4 + v * 11) * 0.25;
     off += d.flap * len * 0.19 * Math.pow(u, 1.4 - 0.7 * d.flap) * (0.75 + 0.25 * Math.sin(p * 0.23 + v * 5)) * q;
@@ -515,8 +722,8 @@ export function sailOff(u, v, len, d, s, camber, k) {
 // sail number and class letters (dark ink on alpha), read by the cloth shader
 function markTexture(txt) {
   if (typeof document === 'undefined') return null;
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const g = cv.getContext('2d'), [a, b] = txt.split(' '); g.fillStyle = '#000'; g.fillRect(0, 0, 512, 256); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = '700 118px "Helvetica Neue", Arial, sans-serif'; g.fillText(a, 256, 66); g.fillText(b, 256, 190); const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; return t;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const g = cv.getContext('2d'), [a, b = ''] = txt.split(' '); g.fillStyle = '#000'; g.fillRect(0, 0, 512, 256); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 118px "Helvetica Neue", Arial, sans-serif'; g.fillText(a, 256, b ? 66 : 128); g.fillText(b, 256, 190); const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; return t;
 }
 export const SAIL = { trans: 0.7, seam: 0.16, weave: 0.025, foot: 0.12, crease: 3.2 };   // tuning: backlight strength, seam darkness, weave contrast, foot shading, crease depth
 // creases that follow the loads, in cloth metres: x from the luff, h up from the sail's own foot, L = local chord
@@ -557,14 +764,15 @@ const sailCloth = (mat, o) => {
   if (o.trans) U.uTrans.value = o.trans;
   mat.userData.sail = U;
   if (o.mark) U.uMark = { value: o.mark };
+  if (o.art) { U.uArt = { value: o.art }; U.uArtK = { value: new THREE.Vector3(...ART, o.peak / o.H) }; }   // the whole sail as a picture (optimist.js)
   if (o.sun) U.uSun = { value: new THREE.Color(o.sun) };   // dark strips against the sun: leech and foot of the jib (what stays outside when it is rolled up), upper leech of the main
-  mat.customProgramCacheKey = () => 'sailcloth' + (o.ink ?? '') + !!o.mark + !!o.crease + (o.sun ? o.jib ? 'j' : 'm' : '');
+  mat.customProgramCacheKey = () => 'sailcloth' + (o.ink ?? '') + !!o.art + !!o.mark + !!o.crease + (o.sun ? o.jib ? 'j' : 'm' : '');
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sl; varying vec2 vSu; varying float vSl;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSu = uv; vSl = sl;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vSu; varying float vSl; uniform vec4 uSail; uniform float uTrans, uSeamK, uWeaveK, uFootK, uScrim; uniform vec3 uReef;${o.mark ? '\nuniform sampler2D uMark;' : ''}${o.sun ? '\nuniform vec3 uSun;' : ''}${o.crease ? CREASE : ''}
+varying vec2 vSu; varying float vSl; uniform vec4 uSail; uniform float uTrans, uSeamK, uWeaveK, uFootK, uScrim; uniform vec3 uReef;${o.mark ? '\nuniform sampler2D uMark;' : ''}${o.art ? '\nuniform sampler2D uArt; uniform vec3 uArtK;' : ''}${o.sun ? '\nuniform vec3 uSun;' : ''}${o.crease ? CREASE : ''}
 float sTh = 1.0, sWv = 0.0;
 float sLine(float d, float w, float aa) { return 1.0 - smoothstep(w, w + aa, d); }
 float sHash(float n) { return fract(sin(n * 127.1) * 43758.5); }
@@ -595,7 +803,8 @@ float sFan(vec2 p, float r, float aa) {   // layered triangular corner patches: 
   if (uScrim > 0.0) {   // laminate: load-path yarns glued between films, fanning from the clew and the head
     vec2 a = vec2(L - x, h + 0.4 * k), b = vec2(x + 0.3 * k, H + 0.5 * k - h); float fa = atan(a.y, a.x) * 70.0, fb = atan(b.x, b.y) * 90.0;
     diffuseColor.rgb *= 1.0 - uScrim * (sLine(abs(fract(fa) - 0.5), 0.06, fwidth(fa)) * (1.0 - smoothstep(0.2, 0.6, fwidth(fa))) + sLine(abs(fract(fb) - 0.5), 0.06, fwidth(fb)) * (1.0 - smoothstep(0.2, 0.6, fwidth(fb)))); }
-  sTh = max(sTh, 0.0);${o.sun ? `
+  sTh = max(sTh, 0.0);${o.art ? `
+  diffuseColor.rgb *= texture2D(uArt, vec2(0.5 * (x / uArtK.x + (gl_FrontFacing ? 0.0 : 1.0)), h * (1.0 + uArtK.z * x / max(L, 0.01)) / uArtK.y)).rgb;` : ''}${o.sun ? `
   { float w = ${o.jib ? '0.42 * k' : '0.8 * k * clamp((h / H - 0.3) / 0.7, 0.0, 1.0)'}, s = step(0.001, w) * (1.0 - smoothstep(w, w + aa, ${o.jib ? 'min(L - x, h)' : 'L - x'}));
     diffuseColor.rgb = mix(diffuseColor.rgb, uSun * (1.0 - dk * uSeamK), s); sTh += s; }` : ''}${o.mark ? `
   { float w = 0.2 * H, side = gl_FrontFacing ? 1.0 : -1.0; vec2 q = vec2((x - 0.4 * L) / w * side + 0.5, (h - 0.6 * H) / (w * 0.5) + 0.5); vec2 gx = dFdx(vec2(x * side, h * 2.0)) / w, gy = dFdy(vec2(x * side, h * 2.0)) / w;   // number, readable from both sides
@@ -621,7 +830,8 @@ float sFan(vec2 p, float r, float aa) {   // layered triangular corner patches: 
 // shared with remote.js (other players' boats)
 export { sailCloth, teakTexture, mergeGeos };
 export const liveried = (m) => { addShimmer(m, LIVERY()); return m; };   // ponytail: another Comanche's paint gets wet where ours does; its own uWet if anybody ever sees it
-export const LOOKS = { sloop: C0.look, endeavour: ENDEAVOUR.look, hanse460: HANSE460.look, comanche: COMANCHE.look };
+export const LOOKS = Object.fromEntries(Object.entries(OVER).map(([id, o]) => [id, o.look ?? C0.look]));
+export const spec = (id) => ({ C: merge(C0, OVER[id]), VH: VHS[id] });   // numbers of any boat, not only the one sailed
 // Comanche's topsides: red bow, slashes of white and red, black from there to the stern
 const LIVERY = () => { const c = (h) => `vec3(${new THREE.Color(h).toArray().map((v) => v.toFixed(4))})`, L = COMANCHE.look; return `
       { float q = vShL.z - 0.9 * vShL.y, w = fwidth(q);
@@ -686,16 +896,23 @@ export function nameMaterial(gilt, text, ink = 0x1b2c47) {
   };
   m.userData.set(text); return m;
 }
+const DWIN = C.geo.deckWinch ?? [6.5, 8.8];   // z of the big deck winches (boats without `hardware`)
 function buildBoat(G, M) {
+  if (OPT) {
+    M.name = nameMaterial(false, C.look.name, C.look.ink); const m = M.pram = pramMaterials(C.look), P = buildPram(m, mergeGeos, M.name); G.add(P.group);
+    addShimmer(m.hull); M.ss = m.alu; M.blk = m.dark; M.r1 = M.r2 = M.r3 = m.line; M.foil = m.foil;
+    P.rudder.userData = { turn: [P.rudder], wheels: [], bimini: new THREE.Group(), pram: P }; return P.rudder;
+  }
   const DS = THREE.DoubleSide, V3 = THREE.Vector3, NS = VH.ns, R = VH.R, W = 2 * R + 1;
   const phys = (c, o) => new THREE.MeshPhysicalMaterial({ color: c, ...o });
   M.gel = phys(C.look.hull, { roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05 });
   M.gelDS = M.gel.clone(); M.gelDS.side = DS; M.gelDS.color.setHex(C.look.trim);
+  M.gelIn = M.gel.clone(); M.gelIn.side = DS;
   M.anti = new THREE.MeshStandardMaterial({ color: C.look.anti, roughness: 0.8 }); addShimmer(M.anti);
   M.boot = phys(C.look.boot, { roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.08 });
   M.cove = phys(C.look.cove, { roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 });
   for (const m of [M.gel, M.boot, M.cove]) addShimmer(m, C.look.paint && m !== M.boot ? LIVERY() : '');
-  const tex = COM ? null : teakTexture(C.look.deck === 'pale');
+  const white = RACER || C.look.deck === 'white', tex = white ? null : teakTexture(C.look.deck === 'pale');
   M.teak = new THREE.MeshStandardMaterial({ color: tex ? 0xffffff : 0x9a6a3a, map: tex, roughness: 0.75, side: DS });
   M.glass = phys(0x0b121a, { roughness: 0.04, metalness: 0.2, clearcoat: 1, side: DS });
   M.ss = new THREE.MeshStandardMaterial({ color: 0xd2d6db, roughness: 0.22, metalness: 0.95, side: DS });
@@ -710,8 +927,9 @@ function buildBoat(G, M) {
   M.wood = C.look.wood ? phys(C.look.wood, { roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1, side: DS }) : M.teak;   // varnished mahogany trim
   M.brass = C.look.brass ? new THREE.MeshStandardMaterial({ color: C.look.brass, roughness: 0.3, metalness: 0.9, side: DS }) : M.ss;   // grey non-slip deck (only used when geo.deckGrey)
 
-  if (COM) {   // white non-slip deck, dark cockpit floor with white seams, red foils and bowsprit
-    M.teak = M.grip.clone(); M.teak.color.setHex(0xe3e6e8); M.paint = phys(C.look.paint, { roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 });
+  if (white) { M.teak = M.grip.clone(); M.teak.color.setHex(C.look.deckCol ?? 0xe3e6e8); }   // white non-slip deck
+  if (COM) {   // dark cockpit floor with white seams, red foils and bowsprit
+    M.paint = phys(C.look.paint, { roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 });
     let map = null; if (typeof document !== 'undefined') { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 128; g.fillStyle = '#3a3e44'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#d5d8da'; for (const x of [0, 43, 86]) g.fillRect(x, 0, 2, 128); map = new THREE.CanvasTexture(c); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; }
     M.sole = new THREE.MeshStandardMaterial({ color: map ? 0xffffff : 0x3a3e44, map, roughness: 0.9, side: DS });
   }
@@ -734,10 +952,10 @@ function buildBoat(G, M) {
 
   // ---- hull: 33 stations x 41 points, one indexed mesh, smooth normals, 4 material groups ----
   {
-    const lo = C.restWL - 0.035, hi = C.restWL + 0.035;   // antifouling top / boot stripe top, around the design waterline
+    const lo = C.restWL - 0.035, hi = C.restWL + (VH.boot ?? 0.035);   // antifouling top / boot stripe top, around the design waterline
     const pos = [], zone = [[], [], [], []];
     const levels = (s) => {                              // where the keel line rises above the waterline (overhangs) the waterline bands ride on it
-      const yb = vYb(s), yd = vYd(s), ys = [], l0 = Math.max(lo, yb + 0.02), h0 = l0 + (hi - lo);
+      const yb = vYb(s), yd = vYd(s), ys = [], l0 = Math.max(lo, yb + 0.02), h0 = VH.boot ? Math.max(hi, l0 + 0.01) : l0 + (hi - lo);
       for (let m = 0; m <= 11; m++) ys.push(yb + (l0 - yb) * (1 - Math.cos(m / 11 * Math.PI / 2)));
       ys.push(h0); const cl = yd - VH.cv[0], yc = VH.chine; for (let q = 1; q <= 5; q++) ys.push(!yc ? h0 + (cl - h0) * q / 5 : q < 3 ? h0 + (yc - h0) * q / 2 : yc + (cl - yc) * (q - 2) / 3);   // with a chine, one row runs along it
       ys.push(yd - VH.cv[1], yd - VH.cv[2], yd);
@@ -752,7 +970,7 @@ function buildBoat(G, M) {
       }
     }
     for (let i = 0; i < NS; i++) for (let p = 0; p < W - 1; p++) {
-      const ks = p < R ? R - p - 1 : p - R, z = ks < 11 ? 0 : ks === 11 ? 1 : ks === 17 ? 3 : 2;
+      const ks = p < R ? R - p - 1 : p - R, z = ks < 12 && vYb(i / NS) > hi ? 2 : ks < 11 ? 0 : ks === 11 ? 1 : ks === 17 ? 3 : 2;
       const a = i * W + p, b = a + 1, c = a + W, d = c + 1; zone[z].push(a, b, c, b, d, c);
     }
     // transom: its own vertices (hard edge), rows at the heights of the last ring, the top one along the crown of the deck
@@ -789,7 +1007,7 @@ function buildBoat(G, M) {
       addQuads(q, qi, sole(s0, -0.6), sole(s1, -0.6), sole(s1, 0.6), sole(s0, 0.6));                        // sole
     }
     for (const i of open ? [A] : [A, Bn]) { const s = i / NS; for (let j = 2; j < 6; j++) addQuads(wq, wi, top(s, U[j]), top(s, U[j + 1]), sole(s, U[j + 1]), sole(s, U[j])); }
-    put(M.sole ?? M.teak, indexed(q, qi)); put(END ? M.wood : M.gelDS, indexed(wq, wi));
+    put(M.sole ?? M.teak, indexed(q, qi)); put(OLD ? M.wood : M.gelDS, indexed(wq, wi));
     // coamings (gelcoat) + teak benches
     const sA = A / NS, sB = Bn / NS, cw = C.geo.coam ?? 0.07, prof = rrect(0.07, 0.2, 0.015), benchZ = C.geo.bench ?? vz(sB) - 0.1, BW = C.geo.benchW ?? 0.34, bw = (z) => 0.6 * vB(sOfZ(z)) - BW / 2;
     for (const sx of [-1, 1]) {
@@ -809,9 +1027,10 @@ function buildBoat(G, M) {
     // helm: stainless binnacle on the sole (z=HZ), compass + grab bar, throttle; wheel plane 0.14 m aft of the column, axle at HY
     const HZ = C.geo.helmZ, HY = VH.sole + C.geo.helmY, HT = VH.sole + 0.8, WR = 0.45, TW = C.geo.twinHelm;
     M.helm = new THREE.MeshStandardMaterial({ color: 0xe4e7ea, roughness: 0.2, metalness: 1 });
-    M.leather = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.7 });
+    M.leather = new THREE.MeshStandardMaterial({ color: C.look.grip ?? 0x15161a, roughness: 0.7 });
     M.dome = new THREE.MeshStandardMaterial({ color: 0xbfd4e0, roughness: 0.05, transparent: true, opacity: 0.35, side: DS, depthWrite: false, forceSinglePass: true });
-    if (TW) for (const sx of [-1, 1]) { put(M.gelDS, sweep([[sx * TW, VH.sole, HZ - 0.02], [sx * TW, HY + 0.16, HZ - 0.1]], [[-0.17, -0.1], [0.17, -0.1], [0.14, 0.14], [-0.14, 0.14]])); cy(M.helm, 0.022, 0.022, 0.2, sx * TW, HY, HZ + 0.07, Math.PI / 2); }   // moulded consoles, wheel axle
+    if (C.geo.tiller);   // built with the wheels, below
+    else if (TW) for (const sx of [-1, 1]) { put(M.gelDS, sweep([[sx * TW, VH.sole, HZ - 0.02], [sx * TW, HY + 0.16, HZ - 0.1]], [[-0.17, -0.1], [0.17, -0.1], [0.14, 0.14], [-0.14, 0.14]])); cy(M.helm, 0.022, 0.022, 0.2, sx * TW, HY, HZ + 0.07, Math.PI / 2); }   // moulded consoles, wheel axle
     else if (!C.geo.binnacle) cy(C.geo.classicWheel ? M.wood : M.helm, 0.12, 0.2, HY - VH.sole, 0, VH.sole + (HY - VH.sole) / 2, HZ - 0.05, 0, 0, 0, 20);   // plain pedestal
     else {
     cy(M.helm, 0.075, 0.095, 0.8, 0, VH.sole + 0.4, HZ, 0, 0, 0, 24);
@@ -827,7 +1046,10 @@ function buildBoat(G, M) {
     }
     // wheel(s): rotating groups (axle = local z), animated in _updateVisuals via rp.userData.wheels. Steel parts merged into one mesh, grip separate.
     wheelRef = [];
-    for (const wx of TW ? [-TW, TW] : [0]) {
+    if (C.geo.tiller) {   // on the rudder head, its end at the helmsman's hand
+      const L = C.geo.tiller, g = new THREE.Group(), m = new THREE.Mesh(sweep([[0, 0, 0.12], [0, 0.03, -0.3 * L], [0, 0.12, -0.7 * L], [0, 0.14, -L]], circle(0.024, 8)), M.wood); m.castShadow = true;
+      g.position.set(0, HY - 0.14, HZ + 0.14 * C.geo.helmK + L); g.add(m); G.add(g); g.userData.tiller = true; wheelRef.push(g); cy(M.ss, 0.04, 0.05, HY - 0.1 - VH.sole, 0, (HY - 0.1 + VH.sole) / 2, g.position.z);
+    } else for (const wx of TW ? [-TW, TW] : [0]) {
       const wheel = new THREE.Group(); wheel.position.set(wx, HY, HZ + 0.14 * C.geo.helmK); wheel.scale.setScalar(C.geo.helmK);
       const wm = (g, m4) => { if (m4) g.applyMatrix4(m4); return g; }, steel = [];
       if (C.geo.classicWheel) {   // varnished wooden wheel: 8 spokes ending in turned handles beyond the rim, brass hub
@@ -861,8 +1083,13 @@ function buildBoat(G, M) {
   // ---- toe rail ----
   for (const sx of [-1, 1]) {
     const path = []; for (let i = NS >> 4; i <= NS; i++) { const s = i / NS, B = vB(s), x = sx * (B - (C.geo.bulwark ? 0.045 : 0.025)), y = dk(s, x / B) + 0.005; path.push([x, y, hz(s, y, vYb(s), vYd(s), x / B)]); }
-    const rk = C.look.railK ?? 1; put(C.geo.bulwark ? M.gelDS : M.wood, sweep(path, C.geo.bulwark ? rrect(0.1, 0.11, 0.018) : rrect(0.045 * rk, 0.07 * rk, 0.012 * rk)));
-    if (C.geo.roof.flush && !COM) { const mp = []; for (let i = NS / 16; i <= NS; i++) { const s = i / NS, B = vB(s), x = sx * Math.max(0, B - 0.55), y = dk(s, B > 1e-6 ? x / B : 0) + 0.004; mp.push([x, y, hz(s, y, vYb(s), vYd(s))]); } put(M.wood, sweep(mp, rrect(0.16, 0.012, 0.004))); }   // margin plank
+    const rk = C.look.railK ?? 1; if (!(C.geo.bulwark > 0.3)) put(C.geo.bulwark ? M.gelDS : M.wood, sweep(path, C.geo.bulwark ? rrect(0.1, 0.11, 0.018) : rrect(0.045 * rk, 0.07 * rk, 0.012 * rk)));
+    if (C.geo.bulwark > 0.3) {   // a schooner's: painted planks standing on the deck edge, a wooden rail on top
+      const h = C.geo.bulwark, at = (y0) => Array.from({ length: NS + 1 }, (_, i) => edgePt(sx, Math.max(0.006, i / NS), 0.07, y0));
+      put(M.gelIn, sweep(at(0), rrect(0.1, h, 0.01))); put(M.wood, sweep(at(h), rrect(0.26, 0.09, 0.02)));
+      if (sx > 0) for (const [m, y0, p] of [[M.gelIn, 0, rrect(0.1, h, 0.01)], [M.wood, h, rrect(0.26, 0.09, 0.02)]]) { const e = edgePt(1, 1, 0.07, y0); put(m, sweep([[-e[0], e[1], e[2]], [0, e[1], e[2]], e], p)); }   // across the stern
+    }
+    if (C.geo.roof.flush && !RACER) { const mp = []; for (let i = NS / 16; i <= NS; i++) { const s = i / NS, B = vB(s), x = sx * Math.max(0, B - 0.55), y = dk(s, B > 1e-6 ? x / B : 0) + 0.004; mp.push([x, y, hz(s, y, vYb(s), vYd(s))]); } put(M.wood, sweep(mp, rrect(0.16, 0.012, 0.004))); }   // margin plank
   }
 
   // ---- coachroof with portlights, hatches ----
@@ -920,6 +1147,7 @@ function buildBoat(G, M) {
     if (K.hinge) { keel = new THREE.Group(); keel.position.y = K.hinge; G.add(keel); }   // swings about its hinge, see _updateVisuals
     const fin = (g, m4) => { if (!keel) return put(M.foil, g, m4); if (m4) g.applyMatrix4(m4); const m = new THREE.Mesh(g.translate(0, -K.hinge, 0), M.foil); m.castShadow = true; keel.add(m); };
     fin(foilGeo(st));
+    if (K.wings) { const w = K.wings; for (const sx of [-1, 1]) fin(foilGeo([[0, 0, w.c[0]], [1, w.c[0] - w.c[1], w.c[1]]].map(([k, z0, c]) => ({ y: -k * w.span, z0, c, t: 0.1 })), 10), T(0, w.y, w.z, 0, 0, sx * (Math.PI / 2 - w.droop))); }
     if (K.bulb) {
     const pr = [], [L, Rb, by, bz] = K.bulb;
     for (let i = 0; i <= 24; i++) {
@@ -953,7 +1181,7 @@ function buildBoat(G, M) {
 
   // ---- stanchions, lifelines, bow pulpit, stern pushpit ----
   const LL = C.geo.lifelines ?? (C.geo.hardware && C.geo.hw);
-  if (LL) {
+  if (LL?.HT) {
     const SZ = LL.SZ, HT = LL.HT, tubeR = 0.011 * Math.sqrt(C.dims.loa / 10), lineR = 0.0055 * Math.sqrt(C.dims.loa / 10), off = 0.1;
     const s0 = sOfZ(SZ[0]), s1 = sOfZ(SZ[SZ.length - 1]), sf = 0.075, sa = 0.985;
     for (const sx of [-1, 1]) {
@@ -976,11 +1204,15 @@ function buildBoat(G, M) {
     for (const sx of [-1, 1]) { for (const [s, h] of [[sf, HT], [sa, HT]]) rod(M.ss, edgePt(sx, s, off, 0), edgePt(sx, s, off, h), tubeR); }
   }
 
-  if (!C.geo.hardware) for (const sx of [-1, 1]) for (const z of [6.5, 8.8]) {           // big deck winches by the deckhouse
+  if (!C.geo.hardware) for (const sx of [-1, 1]) for (const z of DWIN) {           // big deck winches by the deckhouse
     const x = sx * (vB(sOfZ(z)) - 0.65), y = deckAt(x, z);
     cy(M.blk, 0.3, 0.34, 0.1, x, y + 0.05, z); cy(M.brass, 0.22, 0.27, 0.35, x, y + 0.27, z, 0, 0, 0, 16); cy(M.blk, 0.26, 0.26, 0.08, x, y + 0.48, z, 0, 0, 0, 16);
   }
 
+  for (const [z, w, l, h] of C.geo.trunks ?? []) {   // low cabin tops: painted sides, a wooden roof edge, small windows, a hatch at the after end
+    const y = deckAt(w / 2, z) - 0.02; bx(M.gelDS, w, h, l, 0, y + h / 2, z); bx(M.wood, w + 0.14, 0.07, l + 0.14, 0, y + h, z); bx(M.gelDS, w - 0.05, 0.05, l - 0.05, 0, y + h + 0.05, z); bx(M.wood, 0.95, 0.4, 1.1, 0, y + h + 0.2, z + l / 2 - 0.5);
+    for (const sx of [-1, 1]) for (const k of [-0.28, 0.05, 0.36]) cy(M.glass, 0.13, 0.13, 0.03, sx * w / 2, y + h * 0.55, z + k * l, 0, 0, Math.PI / 2, 18);
+  }
   fitOut();
 
   // ---- everything that makes a hull a boat: windows, sprayhood, cushions, tackle, lines, ground tackle, stern gear, name
@@ -997,19 +1229,30 @@ function buildBoat(G, M) {
     for (const [z0, z1, d, h] of GE.hullWin) for (const sx of [-1, 1]) for (const [mat, g, off] of [[M.blk, 0.018, 0.003], [M.glass, 0, 0.007]])
       put(mat, pane(z0 - g, z1 + g, h + g, GE.winR ?? h + g, (z, y) => skin(sx, z, (GE.winY ?? vYd(sOfZ(z))) - d + y, off)));
     if (!RF.flush) for (const [z0, z1, m = 0.51, h = 0.21] of RF.ports) for (const sx of [-1, 1]) put(M.glass, pane(z0, z1, h, Math.min(h, 0.08), (z, y) => cSide(z, m + y, sx, 0.008)));   // cabin windows, height as a share of the coachroof side
-    for (const [a, b] of GE.stripes ?? []) for (const sx of [-1, 1]) put(M.boot, grid(160, 1, (u, v) => skin(sx, vz(0.004 + 0.994 * (sx < 0 ? u : 1 - u)), a + (b - a) * v, 0.006)));   // thin lines above the boot top
+    for (const [a, b, c] of GE.stripes ?? []) for (const sx of [-1, 1]) put(c ? M['line' + c] ??= phys(c, { roughness: 0.3 }) : M.boot, grid(160, 1, (u, v) => { const y = a + (b - a) * v, s0 = Math.max(0.004, HULL.entry(y)); return skin(sx, vz(s0 + (0.998 - s0) * (sx < 0 ? u : 1 - u)), y, 0.006); }));   // thin lines above the boot top
     if (GE.clean) for (const sx of [-1, 1]) { const at = (z) => [sx * (0.6 * vB(sOfZ(z)) + GE.coam + 0.004), dk(sOfZ(z), 0.6) + 0.075, z]; for (let i = 0, a = ZC1 + 0.06, n = 4, d = (4.48 - a) / n; i < n; i++, a += d) bxAB(M.glass, at(a), at(a + d), 0.01, 0.07); }   // the window line runs on along the coaming
     if (COM) racer(tube);
-    if (!END && !COM && !GE.bulwark) for (const sx of [-1, 1]) tube(M.ss, Array.from({ length: 41 }, (_, i) => { const z = vz(0.02 + 0.975 * i / 40); return skin(sx, z, vYd(sOfZ(z)) - 0.035, 0.004); }), 0.014 * k, 6);
+    for (const z of GE.pedestals ?? []) {
+      cy(M.blk, 0.07, 0.11, 0.85, 0, SO + 0.42, z, 0, 0, 0, 16); cy(M.ss, 0.05, 0.05, 0.3, 0, SO + 0.88, z, 0, 0, Math.PI / 2, 12);
+      for (const sx of [-1, 1]) { bx(M.blk, 0.025, 0.36, 0.05, sx * 0.16, SO + 0.88 + sx * 0.16, z); cy(M.blk, 0.022, 0.022, 0.3, sx * 0.32, SO + 0.88 + sx * 0.32, z, 0, 0, Math.PI / 2, 10); }
+    }
+    if (CRUISER && !GE.bulwark) for (const sx of [-1, 1]) tube(M.ss, Array.from({ length: 41 }, (_, i) => { const z = vz(0.02 + 0.975 * i / 40); return skin(sx, z, vYd(sOfZ(z)) - 0.035, 0.004); }), 0.014 * k, 6);
     // name on the transom, outlets
-    if (typeof document !== 'undefined') { M.name = nameMaterial(END, C.look.name, C.look.ink);
+    if (typeof document !== 'undefined') { M.name = nameMaterial(!!C.look.gilt, C.look.name, C.look.ink);
       const yb = vYb(1), yd = vYd(1), y = END ? (yb + yd) / 2 : open ? 0.56 : yd - 0.2 * k, w = Math.min(1.75 * K ** 0.6, vB(1) * 1.5, (yd - yb) * 8); put(M.name, new THREE.PlaneGeometry(w, w / 8), T(0, y, hz(1, y, yb, yd, 0) + 0.02, -Math.atan(VH.tr / (yd - yb)))); }
+    const bow = GE.bowName && M.name && nameMaterial(!!C.look.gilt, C.look.name, C.look.ink);   // the yacht's own name; the one on the stern becomes the player's
+    if (bow) for (const sx of [-1, 1]) {   // on both bows, laid on the planking
+      const [z, d, w] = GE.bowName, g = new THREE.PlaneGeometry(w, w / 8, 16, 2), P = g.attributes.position;
+      for (let i = 0; i < P.count; i++) { const q = z - sx * P.getX(i); P.setXYZ(i, ...skin(sx, q, vYd(sOfZ(q)) - d + P.getY(i), 0.01)); }
+      g.computeVertexNormals(); put(bow, g);
+    }
+    if (GE.vane) { const z = GE.vane, y = deckAt(0, z); rod(M.ss, [0, y, z], [0, y + 1.5, z], 0.025, 10); put(M.gelDS, new THREE.BoxGeometry(0.02, 1.25, 0.8), T(0, y + 2.0, z + 0.25, 0, 0.25, 0)); for (const sx of [-1, 1]) rod(M.ss, [sx * 0.3, y, z - 0.25], [0, y + 1.1, z], 0.013); }
     const zE = vz(1) + VH.tr * 0.7;
     const xE = vB(1) * (GE.gate ? 0.67 : 0.55);   // clear of the platform's seam
-    cy(M.ss, 0.045 * k, 0.045 * k, 0.05, xE, C.engine.exh[0] + 0.02, zE + 0.01, Math.PI / 2, 0, 0, 14); cy(M.blk, 0.033 * k, 0.033 * k, 0.055, xE, C.engine.exh[0] + 0.02, zE + 0.012, Math.PI / 2, 0, 0, 14);
+    if (vYd(1) - vYb(1) > 0.5 || BOAT === 'endeavour') { cy(M.ss, 0.045 * k, 0.045 * k, 0.05, xE, C.engine.exh[0] + 0.02, zE + 0.01, Math.PI / 2, 0, 0, 14); cy(M.blk, 0.033 * k, 0.033 * k, 0.055, xE, C.engine.exh[0] + 0.02, zE + 0.012, Math.PI / 2, 0, 0, 14); }   // a stern thinner than that has no room for the pipe
 
     // cockpit: cushions on the benches, back pads, table
-    if (!END && !COM) { for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) { const L = (GE.bench ?? zB - 0.1) - zA - 0.2, a = zA + 0.16 + L * i / 3, b = a + L / 3 - 0.03, W = GE.benchW ?? 0.34, x = (z) => sx * (0.6 * vB(sOfZ(z)) - W / 2);
+    if (CRUISER) { for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) { const L = (GE.bench ?? zB - 0.1) - zA - 0.2, a = zA + 0.16 + L * i / 3, b = a + L / 3 - 0.03, W = GE.benchW ?? 0.34, x = (z) => sx * (0.6 * vB(sOfZ(z)) - W / 2);
         put(M.cushion, sweep([[x(a), SO + 0.245, a], [x((a + b) / 2), SO + 0.245, (a + b) / 2], [x(b), SO + 0.245, b]], rrect(W - 0.02, 0.075, 0.026)));
         const w = (z) => sx * (0.6 * vB(sOfZ(z)) - 0.03); put(M.cushion, sweep([[w(a), SO + 0.36, a], [w(b), SO + 0.36, b]], rrect(0.05, Math.max(0.1, dk(sOfZ(a), 0.6) - SO - 0.3), 0.018))); }
       if (GE.fore) { const [b, x0] = GE.fore, a = zA + 0.12, x1 = 0.6 * vB(sOfZ(b)) - GE.benchW - 0.01, z = (a + b) / 2, h = Math.max(0.1, dk(sOfZ(a), 0.6) - SO - 0.3); for (const sx of [-1, 1]) {
@@ -1019,8 +1262,8 @@ function buildBoat(G, M) {
         tube(M.ss, [[sx * 0.3, SO + 0.05, a - 0.03], [sx * 0.3, SO + 0.72, a - 0.03], [sx * 0.58, SO + 0.72, a - 0.03], [sx * 0.58, SO + 0.05, a - 0.03]], 0.014); } } }
     // plotter(s) at the helm; a brass binnacle on the J
     const HZ = GE.helmZ, HY = SO + GE.helmY; let pod;
-    if (END) { cy(M.wood, 0.2, 0.26, 0.95, 0, SO + 0.48, HZ - 1.1, 0, 0, 0, 20); cy(M.brass, 0.21, 0.21, 0.08, 0, SO + 0.98, HZ - 1.1, 0, 0, 0, 24); put(M.brass, new THREE.SphereGeometry(0.2, 20, 10, 0, 6.3, 0, Math.PI / 2), T(0, SO + 1.0, HZ - 1.1)); for (const sx of [-1, 1]) put(M.brass, new THREE.SphereGeometry(0.075, 14, 10), T(sx * 0.3, SO + 0.85, HZ - 1.1)); }
-    else {
+    if (OLD) { cy(M.wood, 0.2, 0.26, 0.95, 0, SO + 0.48, HZ - 1.1, 0, 0, 0, 20); cy(M.brass, 0.21, 0.21, 0.08, 0, SO + 0.98, HZ - 1.1, 0, 0, 0, 24); put(M.brass, new THREE.SphereGeometry(0.2, 20, 10, 0, 6.3, 0, Math.PI / 2), T(0, SO + 1.0, HZ - 1.1)); for (const sx of [-1, 1]) put(M.brass, new THREE.SphereGeometry(0.075, 14, 10), T(sx * 0.3, SO + 0.85, HZ - 1.1)); }
+    else if (!GE.tiller) {
       const t = screenTexture(); M.screen = new THREE.MeshStandardMaterial({ color: 0x050608, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: t ? 0.5 : 0, roughness: 0.15 });
       pod = (x, y, z, w, h, rx) => { const m = T(x, y, z, rx); put(M.blk, sweep([[0, 0, -0.035], [0, 0, 0.03]], rrect(w + 0.05, h + 0.05, 0.025)).translate(0, -h / 2 - 0.025, 0), m.clone()); put(M.screen, new THREE.PlaneGeometry(w, h), m.clone().multiply(T(0, 0, 0.034))); };
       if (GE.twinHelm) for (const sx of [-1, 1]) { bx(M.gelDS, 0.36, 0.2, 0.2, sx * GE.twinHelm, HY + 0.2, HZ - 0.12, -0.5); pod(sx * GE.twinHelm, HY + 0.32, HZ - 0.06, 0.27, 0.17, -0.55); }
@@ -1038,17 +1281,17 @@ function buildBoat(G, M) {
     }
     // traveller with car, tail of the mainsheet
     const SH = GE.sheet, HB = 0.6 * vB(sOfZ(SH.z)); if (SH.bridle) for (const sx of [-1, 1]) { const y = roofY(SH.bridle, SH.z); rod(M.blk, [sx * SH.bridle, y, SH.z], [0, SH.y, SH.z], 0.011 * k, 7); cy(M.ss, 0.03 * k, 0.035 * k, 0.03, sx * SH.bridle, y + 0.01, SH.z); }   // fixed bridle over the companionway
-    else bx(M.blk, END ? 2 * SH.w + 0.3 : Math.min(2 * HB, 2 * SH.w + 0.5), 0.045 * k, 0.05 * k, 0, SH.y - 0.03 * k, SH.z); if (END) for (const sx of [-1, 1]) cy(M.brass, 0.05, 0.05, SH.y - deckAt(sx * 1.4, SH.z), sx * 1.4, (SH.y + deckAt(sx * 1.4, SH.z)) / 2, SH.z);
-    if (!GE.clean) coil(M.r1, 0.32 * K, SO + 0.03, zA + (END ? 1.2 : 0.35), 0.13 * k, Math.PI / 2); if (!GE.clean) coil(M.r3, -0.3 * K, SO + 0.03, zA + (END ? 1.6 : 0.5), 0.12 * k, Math.PI / 2);
+    else bx(M.blk, OLD ? 2 * SH.w + 0.3 : Math.min(2 * HB, 2 * SH.w + 0.5), 0.045 * k, 0.05 * k, 0, SH.y - 0.03 * k, SH.z); if (OLD) for (const sx of [-1, 1]) cy(M.brass, 0.05, 0.05, SH.y - deckAt(sx * 1.4, SH.z), sx * 1.4, (SH.y + deckAt(sx * 1.4, SH.z)) / 2, SH.z);
+    if (!GE.clean) coil(M.r1, 0.32 * K, SO + 0.03, zA + (OLD ? 1.2 : 0.35), 0.13 * k, Math.PI / 2); if (!GE.clean) coil(M.r3, -0.3 * K, SO + 0.03, zA + (OLD ? 1.6 : 0.5), 0.12 * k, Math.PI / 2);
     // jib sheet tracks, cars, and the sheets led aft to the winches
     if (GE.jcar.length < 3) for (const [cx, cz] of [GE.jcar, GE.jcar2].filter(Boolean)) for (const sx of [-1, 1]) { const y = deckAt(cx, cz), L = 0.9 * k; bx(M.blk, 0.035 * k, 0.018, 2 * L, sx * cx, y + 0.01, cz); cy(M.ss, 0.045 * k, 0.045 * k, 0.03 * k, sx * cx, y + 0.07 * k, cz, 0, 0, Math.PI / 2, 14); bx(M.blk, 0.05 * k, 0.05 * k, 0.11 * k, sx * cx, y + 0.03 * k, cz);
-      const w = END ? [vB(sOfZ(6.5)) - 0.65, 6.5] : GE.hw.winches[0]; rod(M.r1, [sx * cx, y + 0.06 * k, cz], [sx * (w[0] + 0.05), deckAt(w[0], w[1]) + (END ? 0.3 : 0.08), w[1]], 0.008 * k, 5); }
+      const w = GE.hardware ? GE.hw.winches[0] : [vB(sOfZ(DWIN[0])) - 0.65, DWIN[0]]; rod(M.r1, [sx * cx, y + 0.06 * k, cz], [sx * (w[0] + 0.05), deckAt(w[0], w[1]) + (OLD ? 0.3 : 0.08), w[1]], 0.008 * k, 5); }
     // windlass / capstan, chain to the stem; furler drum
-    if (!COM) { const z = VH.z0 + (GE.clean ? 0.085 : 0.1) * (VH.z1 - VH.z0), y = deckAt(0, z), m = END ? M.brass : M.ss; if (!GE.clean) cy(m, 0.055 * K ** 0.7, 0.08 * K ** 0.7, 0.16 * K ** 0.7, 0, y + 0.08 * K ** 0.7, z, 0, 0, 0, 18); if (!GE.clean) cy(M.blk, 0.1 * K ** 0.7, 0.11 * K ** 0.7, 0.04, 0, y + 0.02, z, 0, 0, 0, 18); if (!GE.clean) cy(m, 0.075 * K ** 0.7, 0.075 * K ** 0.7, 0.025 * K ** 0.7, 0, y + 0.17 * K ** 0.7, z, 0, 0, 0, 18);
+    if (!COM) { const z = VH.z0 + (GE.clean ? 0.085 : 0.1) * (VH.z1 - VH.z0), y = deckAt(0, z), m = OLD ? M.brass : M.ss; if (!GE.clean) cy(m, 0.055 * K ** 0.7, 0.08 * K ** 0.7, 0.16 * K ** 0.7, 0, y + 0.08 * K ** 0.7, z, 0, 0, 0, 18); if (!GE.clean) cy(M.blk, 0.1 * K ** 0.7, 0.11 * K ** 0.7, 0.04, 0, y + 0.02, z, 0, 0, 0, 18); if (!GE.clean) cy(m, 0.075 * K ** 0.7, 0.075 * K ** 0.7, 0.025 * K ** 0.7, 0, y + 0.17 * K ** 0.7, z, 0, 0, 0, 18);
       for (let q = z - 0.12 * k, i = 0; q > VH.z0 + 0.2; q -= 0.055 * k, i++) put(M.ss, new THREE.TorusGeometry(0.02 * k, 0.006 * k, 4, 8), T(0, deckAt(0, q) + 0.02 * k, q, i % 2 ? 0 : Math.PI / 2, i % 2 ? Math.PI / 2 : 0, 0)); }
-    if (!END) { const J = C.rig; cy(M.blk, 0.085 * k, 0.085 * k, 0.09 * k, 0, J.jy0 - 0.13 * k, J.jz0 - 0.04, 0.33, 0, 0, 20); for (const o of [-0.05, 0.05]) cy(M.ss, 0.1 * k, 0.1 * k, 0.012, 0, J.jy0 - 0.13 * k + o * k, J.jz0 - 0.04 + o * 0.33 * k, 0.33, 0, 0, 20); }
+    if (!OLD) { const J = C.rig; cy(M.blk, 0.085 * k, 0.085 * k, 0.09 * k, 0, J.jy0 - 0.13 * k, J.jz0 - 0.04, 0.33, 0, 0, 20); for (const o of [-0.05, 0.05]) cy(M.ss, 0.1 * k, 0.1 * k, 0.012, 0, J.jy0 - 0.13 * k + o * k, J.jz0 - 0.04 + o * 0.33 * k, 0.33, 0, 0, 20); }
     // cowl ventilators on teak boxes
-    for (const [x, z] of GE.cowls) for (const sx of [-1, 1]) { const y = RF.flush ? deckAt(x, z) : cTop(z) - 0.02, q = END ? 1.9 : 1, m = END ? M.brass : M.ss; bx(M.wood, 0.17 * q, 0.09 * q, 0.24 * q, sx * x, y + 0.045 * q, z); cy(m, 0.042 * q, 0.05 * q, 0.13 * q, sx * x, y + 0.15 * q, z - 0.03 * q, 0, 0, 0, 16);
+    for (const [x, z] of GE.cowls) for (const sx of [-1, 1]) { const y = RF.flush ? deckAt(x, z) : cTop(z) - 0.02, q = OLD ? 1.9 : 1, m = OLD ? M.brass : M.ss; bx(M.wood, 0.17 * q, 0.09 * q, 0.24 * q, sx * x, y + 0.045 * q, z); cy(m, 0.042 * q, 0.05 * q, 0.13 * q, sx * x, y + 0.15 * q, z - 0.03 * q, 0, 0, 0, 16);
       put(m, new THREE.SphereGeometry(0.078 * q, 18, 12, 0, 6.3, 0, 1.9), T(sx * x, y + 0.23 * q, z - 0.04 * q, 1.35)); put(m, new THREE.TorusGeometry(0.075 * q, 0.008 * q, 6, 20), T(sx * x, y + 0.225 * q, z - 0.065 * q)); }
 
     if (!RF.flush) {
@@ -1059,13 +1302,14 @@ function buildBoat(G, M) {
         put(m, grid(3, 5, (a, b) => { const x = sx * hx + (a - 0.5) * (w + g), q = z + (b - 0.5) * (l + g); return [x, (q > ZC0 ? roofY(x, q) : deckAt(x, q)) + h, q]; }));
       const mats = [M.r1, M.r2, M.r3, M.r1]; if (!GE.clean) for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) { const p = [[sx * 0.07 * k, 0, C.mastZ + 0.12], [sx * (0.2 + i * 0.035) * k, 0, C.mastZ + 0.2 + i * 0.03], [sx * (0.2 + i * 0.05) * k, 0, zf - 0.1]].map(([x, , z]) => [x, topY(z, Math.min(1, Math.abs(x) / wt(z))) + 0.022, z]); tube(mats[i], p, 0.0065 * k, 5); bx(M.blk, 0.036 * k, 0.05 * k, 0.15 * k, p[2][0], p[2][1] + 0.012, zf - 0.1); bx(mats[(i + 1) % 4], 0.024 * k, 0.014 * k, 0.09 * k, p[2][0], p[2][1] + 0.045 * k, zf - 0.07, 0.15); }
       if (!GE.clean) for (const sx of [-1, 1]) { const x = sx * 0.62 * wt(zf), y = topY(zf - 0.18, 0.62); cy(M.blk, 0.075 * k, 0.082 * k, 0.03, x, y + 0.015, zf - 0.18); cy(M.ss, 0.05 * k, 0.062 * k, 0.09 * k, x, y + 0.07 * k, zf - 0.18, 0, 0, 0, 18); cy(M.blk, 0.062 * k, 0.062 * k, 0.022, x, y + 0.125 * k, zf - 0.18, 0, 0, 0, 18); }
-      // sprayhood: canvas over two steel bows, vinyl windows
+      if (GE.hood !== 0) {   // sprayhood: canvas over two steel bows, vinyl windows
       const top = Math.min(C.rig.boomY - C.rig.boomR[1] * 1.3 - 0.08, cTop(ZC1) + 0.7), W0 = 0.86 * wt(zf), W1 = 0.6 * vB(sOfZ(za)) + 0.02, y0 = topY(zf, 0.8) - 0.03, y1 = dk(sOfZ(za), 0.6) + 0.16;
       const hood = (t, a, o = 0) => { const e = Math.sin(Math.min(1, t * 1.15) * Math.PI / 2) ** 0.75, w = W0 + (W1 - W0) * Math.min(1, t * 1.25), b = y0 + (y1 - y0) * t ** 2, h = (top - b) * e + 0.03, c = Math.cos(a), s = Math.sin(a); return [-Math.sign(c) * Math.abs(c) ** 0.5 * (w + o), b + (h + o) * s ** 0.62, zf + (za - zf) * t]; };
       put(M.canvas, grid(28, 12, (u, v) => hood(v, u * Math.PI)));
       for (const [a, b] of [[0.32, 0.98], [1.08, 2.06], [2.16, 2.82]]) put(M.vinyl, grid(10, 6, (u, v) => hood(0.24 + 0.44 * v, a + (b - a) * u, 0.008)));
       for (const [t, r] of [[1, 0.013], [0.7, 0.008]]) tube(t === 1 ? M.ss : M.canvas, Array.from({ length: 33 }, (_, i) => hood(t, i / 32 * Math.PI, 0.008)), r * k);
       tube(M.ss, Array.from({ length: 13 }, (_, i) => { const p = hood(1, 0.9 + i / 12 * 1.34, -0.03); return [p[0], p[1] - (i % 12 ? 0.05 : 0), p[2] + (i % 12 ? 0.05 : 0)]; }), 0.012 * k);   // grab rail for the crew
+      }
       if (GE.bimini) {   // roof over the cockpit on two folding bows, under the boom; its own meshes, so the helm view can look through it
         const B = GE.bimini, cloth = M.canvas.clone(), steel = M.ss.clone(), px = 0.6 * vB(sOfZ(B.foot)) + 0.4, foot = (sx) => [sx * px, dk(sOfZ(B.foot), 0.6) + 0.1, B.foot]; cloth.userData.bimini = steel.userData.bimini = true;
         put(cloth, grid(32, 8, (u, v) => biminiAt(B, u, v)));
@@ -1080,7 +1324,7 @@ function buildBoat(G, M) {
     }
     // stern rail: horseshoe buoy, liferaft canister, coil, ensign staff
     const LL = GE.lifelines ?? GE.hw, h = LL.HT, zs = vz(0.985);
-    { const p = edgePt(-1, 0.93, 0.1, h * 0.62), q = edgePt(1, 0.95, 0.12, h * 0.55), R = 0.2 * k ** 0.6; put(M.buoy, new THREE.TorusGeometry(R, 0.055 * k ** 0.6, 10, 26, 4.9), T(p[0] + 0.05, p[1], p[2], 0, Math.PI / 2, 0).multiply(T(0, 0, 0, 0, 0, Math.PI / 2 + 0.7)));
+    if (h) { const p = edgePt(-1, 0.93, 0.1, h * 0.62), q = edgePt(1, 0.95, 0.12, h * 0.55), R = 0.2 * k ** 0.6; put(M.buoy, new THREE.TorusGeometry(R, 0.055 * k ** 0.6, 10, 26, 4.9), T(p[0] + 0.05, p[1], p[2], 0, Math.PI / 2, 0).multiply(T(0, 0, 0, 0, 0, Math.PI / 2 + 0.7)));
       if (!GE.clean) { const cap = new THREE.CapsuleGeometry(0.15 * k ** 0.6, 0.42 * k ** 0.6, 6, 16); put(M.gelDS, cap, T(q[0] - 0.12, q[1] - 0.05, q[2] - 0.25, Math.PI / 2)); for (const o of [-0.14, 0.14]) put(M.blk, new THREE.TorusGeometry(0.153 * k ** 0.6, 0.012, 5, 20), T(q[0] - 0.12, q[1] - 0.05, q[2] - 0.25 + o)); }
       if (!open) coil(M.r2, p[0] * 0.55, p[1] - 0.04, zs + 0.02, 0.11 * k); }
     if (GE.gate) {   // bathing platform, folded up to close the stern: its seam, hinges and teak top edge
@@ -1090,12 +1334,12 @@ function buildBoat(G, M) {
       for (const sx of [-1, 1]) cy(M.ss, 0.022, 0.022, 0.2, sx * w * 0.4, y0, at(w * 0.4, y0)[2] + 0.012, 0, 0, Math.PI / 2, 10);
       bx(M.teak, 2 * w, 0.03, 0.2, 0, yd + 0.075, vz(1) - 0.1);
     }
-    if (!COM) { const b = [vB(1) * 0.45, vYd(1) + 0.05, zs], L = 1.35 * k, t = [b[0], b[1] + L * 0.93, b[2] + L * 0.36]; rod(M.wood, b, t, 0.014 * k, 8); put(END ? M.brass : M.ss, new THREE.SphereGeometry(0.028 * k, 10, 8), T(...t));   // ensign, drooping and folded by the wind
+    if (!COM && !C.rig.mast2) { const b = [vB(1) * 0.45, vYd(1) + 0.05, zs], L = 1.35 * k, t = [b[0], b[1] + L * 0.93, b[2] + L * 0.36]; rod(M.wood, b, t, 0.014 * k, 8); put(OLD ? M.brass : M.ss, new THREE.SphereGeometry(0.028 * k, 10, 8), T(...t));   // ensign, drooping and folded by the wind
       const fw = 0.72 * k, fh = 0.46 * k, f = (u, v) => { const d = 1 - 0.06 - v * fh / L; return [b[0] + Math.sin(u * 5.5 + v) * 0.07 * k * u, b[1] + (t[1] - b[1]) * d - u * u * 0.22 * k, b[2] + (t[2] - b[2]) * d + u * fw * 0.92]; };
       put(M.flagA, grid(12, 5, (u, v) => f(u, v * 0.5))); put(M.flagB, grid(12, 5, (u, v) => f(u, 0.5 + v * 0.5))); }
   }
 
-  // Comanche: bowsprit held by struts and a bobstay, hatches at the front of the cockpit, grinding pedestals, slots of the daggerboards
+  // Comanche: bowsprit held by struts and a bobstay, hatches at the front of the cockpit, slots of the daggerboards
   function racer(tube) {
     const [, ty, tz] = C.spin.tack, zA = vz(VH.cpA / NS), tip = [0, ty - 0.12, tz], SO = VH.sole;
     tube(M.paint, [[0, dk(0.01, 0) + 0.02, VH.z0 + 0.5], tip], 0.085, 14);
@@ -1105,10 +1349,6 @@ function buildBoat(G, M) {
       const x = sx * 0.95, y = deckAt(x, zA - 0.7); bx(M.blk, 0.95, 0.14, 1.2, x, y + 0.05, zA - 0.62); bx(M.glass, 0.8, 0.02, 0.95, x, y + 0.125, zA - 0.62);
       bx(M.blk, 0.85, dk(sOfZ(zA), 0) - SO - 0.12, 0.03, x, (dk(sOfZ(zA), 0) + SO) / 2, zA + 0.02);   // way down below
       const D = C.geo.boards, bz = D.z + D.c / 2; bx(M.blk, 0.34, 0.05, D.c + 0.35, sx * D.x, deckAt(D.x, bz) + 0.01, bz);
-    }
-    for (const z of [7.4, 8.7]) {
-      cy(M.blk, 0.07, 0.11, 0.85, 0, SO + 0.42, z, 0, 0, 0, 16); cy(M.ss, 0.05, 0.05, 0.3, 0, SO + 0.88, z, 0, 0, Math.PI / 2, 12);
-      for (const sx of [-1, 1]) { bx(M.blk, 0.025, 0.36, 0.05, sx * 0.16, SO + 0.88 + sx * 0.16, z); cy(M.blk, 0.022, 0.022, 0.3, sx * 0.32, SO + 0.88 + sx * 0.32, z, 0, 0, Math.PI / 2, 10); }
     }
   }
 
@@ -1136,7 +1376,7 @@ const _Fl = new THREE.Vector3(), _Tl = new THREE.Vector3(), _vL = new THREE.Vect
 const TT_N = 6, TT_LEN = 0.42 * C.rig.ttK, TT_W = 0.02 * C.rig.ttK, TT_OFF = 0.03 * C.rig.ttK, // ponytail: oversized vs real (25cm) so they read from the chase cam
   _tp = new THREE.Vector3(), _tq = new THREE.Vector3(),
   TT_COL = [[1.6, 0.08, 0.05], [0.05, 1.5, 0.25], [0.5, 0.3, 0.28], [0.27, 0.42, 0.3]];   // port, stbd, port/stbd seen through the cloth
-const _cover = new THREE.Color(0x2b4a78), _WL = new THREE.Vector3(), _w = new THREE.Vector3(), _t = new THREE.Vector3(), _ax = new THREE.Vector3();
+const _cover = new THREE.Color(C.look.cover ?? 0x2b4a78), _WL = new THREE.Vector3(), _w = new THREE.Vector3(), _t = new THREE.Vector3(), _ax = new THREE.Vector3();
 
 // ---------------------------------------------------------------------------
 // Hull / water interaction visuals (cosmetic only, no physics).
@@ -1152,19 +1392,20 @@ export const HULL = { bowZ: VH.z0, bowWL: VH.z0 + VH.bowOff, sternZ: VH.z1, beam
 // where the crew (crew.js) stands, sits and pulls: the numbers buildBoat draws the deck with
 export const DECK = {
   at: deckAt, sole: VH.sole, zA: vz(VH.cpA / VH.ns), zB: vz(VH.cpB / VH.ns), well: (z) => 0.6 * HULL.beam(z),   // cockpit well: floor, ends, half width
-  seat: VH.sole + (END || COM ? 0.245 : 0.32), benchW: C.geo.benchW ?? 0.34, fore: C.geo.fore,
+  seat: VH.sole + (CRUISER ? 0.32 : 0.245), benchW: C.geo.benchW ?? 0.34, fore: C.geo.fore,
   wheelX: C.geo.twinHelm ? [-C.geo.twinHelm, C.geo.twinHelm] : [0], wheelY: VH.sole + C.geo.helmY, wheelZ: C.geo.helmZ + 0.14 * C.geo.helmK, wheelR: 0.45 * C.geo.helmK,
-  winches: C.geo.hardware ? C.geo.hw.winches.map(([x, z, h = 0]) => [x, deckAt(x, z) + 0.17 * (C.geo.hw.wk ?? 1) + h, z]) : [6.5, 8.8].map((z) => { const x = HULL.beam(z) - 0.65; return [x, deckAt(x, z) + 0.54, z]; }),   // [x (mirrored), top y, z]
+  tiller: C.geo.tiller && [VH.sole + C.geo.helmY, C.geo.helmZ + 0.14 * C.geo.helmK + C.geo.tiller, C.geo.tiller],   // height of its end, z of the rudder head, length
+  winches: C.geo.hardware ? C.geo.hw.winches.map(([x, z, h = 0]) => [x, deckAt(x, z) + 0.17 * (C.geo.hw.wk ?? 1) + h, z]) : DWIN.map((z) => { const x = HULL.beam(z) - 0.65; return [x, deckAt(x, z) + 0.54, z]; }),   // [x (mirrored), top y, z]
   sheet: C.geo.sheet, boomY: C.rig.boomY, boomR: C.rig.boomR[1] * 1.35, boomLen: C.rig.boomLen, mastZ: C.mastZ,
   hoodZ: C.geo.roof.flush ? C.geo.roof.z1 : C.geo.roof.z1 + (C.geo.hood ?? 0.42 * (C.dims.loa / 10) ** 0.7),   // aft edge of the sprayhood
   lifeline: (C.geo.lifelines ?? (C.geo.hardware && C.geo.hw))?.HT ?? 0,
 };
 
 function buildWaterMask() {
-  const NS = VH.ns, K = 5, IN = 0.06, p = [], ix = [], ringN = 2 * (K + 1);
+  const NS = VH.ns, K = 5, IN = C.geo.maskIn ?? 0.06, p = [], ix = [], ringN = 2 * (K + 1);
   for (let i = 0; i <= NS; i++) {
     const s = i / NS, yb = vYb(s) + 0.04, yd = vYd(s);
-    const top = Math.max(C.geo.open && i >= VH.cpA ? VH.sole - 0.04 : yd - 0.07, yb + 0.05);   // just under the deck, straight across the open cockpit: no sea in the well when she heels or a crest passes. With an open stern only up to the floor: you see the sea through the opening
+    const top = Math.max(C.geo.open && i >= VH.cpA ? VH.sole - 0.04 : yd - (VH.pram ? 0.02 : 0.07), yb + 0.05);   // just under the deck, straight across the open cockpit: no sea in the well when she heels or a crest passes. With an open stern only up to the floor: you see the sea through the opening
     const dz = i === 0 ? 0.08 : i === NS ? -0.08 : 0;
     const ring = [];
     for (let k = 0; k <= K; k++) { const y = yb + (top - yb) * k / K; ring.push([Math.max(0, vSecX(s, y) - IN), y, hz(s, y, vYb(s), yd) + dz]); }
@@ -1270,7 +1511,7 @@ const _one = new THREE.Vector3(1, 1, 1), _wp = new THREE.Vector3();
 export class Yacht {
   constructor(scene, ocean) {
     this.ocean = ocean;
-    this.id = BOAT; this.dims = C.dims; this.hullPts = C.hullPts;   // hullPts: islands.js grounding points (sloop: its own default list)
+    this.id = BOAT; this.dims = C.dims; this.exhaust = C.engine.exh; this.hullPts = C.hullPts;   // hullPts: islands.js grounding points (sloop: its own default list)
     this.group = new THREE.Group();
     this.group.name = 'yacht';
     scene.add(this.group);
@@ -1351,7 +1592,7 @@ export class Yacht {
     // reef / furl animation (main ~2 s for 0..3, jib 0..1 in 2 s)
     const tm = clamp(Math.round(controls.mainReef || 0), 0, 3), tj = clamp(controls.jibFurl || 0, 0, 1);
     this.reefM += clamp(tm - this.reefM, -C.reef.rate * dt, C.reef.rate * dt);
-    this.jibF += clamp(tj - this.jibF, -C.reef.jibRate * dt, C.reef.jibRate * dt);
+    this.jibF += clamp(tj - this.jibF, -C.reef.jibRate * dt, C.reef.jibRate * dt); if (!C.jib.area) this.jibF = 1;   // no jib: rolled up for good
     // jib sheet car: -1 forward (sheet pulls down -> tight leech, little twist), +1 aft (sheet pulls back -> open, twisted head)
     this.jibCar += clamp(clamp(controls.jibCar || 0, -1, 1) - this.jibCar, -dt * 0.8, dt * 0.8);
     this.jibMesh.twist = JIB_TWIST * (1 + 0.85 * this.jibCar);
@@ -1360,7 +1601,7 @@ export class Yacht {
     this.vang += clamp(clamp(controls.vang ?? 0.5, 0, 1) - this.vang, -dt * 0.8, dt * 0.8);
     this.vangOpen = (1 - 2 * this.vang) * smooth(0.08, 0.4, clamp(controls.sheet ?? 0.5, 0, 1));
     this.mainMesh.twist = MAIN_TWIST * (1 + 0.8 * this.vangOpen);
-    this.spinF += clamp((controls.spinnaker ? 1 : 0) - this.spinF, -dt / C.spin.douse, dt / C.spin.hoist);
+    this.spinF += clamp((controls.spinnaker && C.spin.area ? 1 : 0) - this.spinF, -dt / C.spin.douse, dt / C.spin.hoist);
     { const a = C.reef.area, i = Math.min(2, Math.floor(this.reefM)); this.mainFrac = a[i] + (a[i + 1] - a[i]) * (this.reefM - i); this.mainH = Math.sqrt(this.mainFrac); }
     // engine: ignition, starter delay, throttle, rpm
     {
@@ -1435,7 +1676,7 @@ export class Yacht {
     const sl = this.sails[key], w = this.w, com = this.com;
     let mx, my, mz;
     // reefed main: head comes down, CE drops; furled jib: clew rolls toward the luff, CE moves forward
-    if (key === 'main') { mx = S.ceBoom * Math.sin(sl.theta); my = C.rig.boomY + (S.ceY - C.rig.boomY) * this.mainH * (1 - 0.06 * this.vangOpen); mz = C.mastZ + S.ceBoom * Math.cos(sl.theta); }
+    if (key === 'main') { mx = S.ceBoom * Math.sin(sl.theta); my = C.rig.boomY + (S.ceY - C.rig.boomY) * this.mainH * (1 - 0.06 * this.vangOpen); mz = (S.z0 ?? C.mastZ) + S.ceBoom * Math.cos(sl.theta); }
     else { mx = 0; my = S.ceY * (1 - 0.08 * this.jibCar); mz = C.reef.jibLuffZ + (S.ceZ - C.reef.jibLuffZ) * (1 - this.jibF); }
     const rx = mx - com.x, ry = my - com.y, rz = mz - com.z;
     // apparent wind at CE in body frame (mast axis component ignored)
@@ -1519,7 +1760,7 @@ export class Yacht {
   // this.cant: + = bulb to starboard
   _ballast(heel, h) {
     const K = C.cant, aw = this._awLocal, lee = aw ? clamp(6 * aw.x / (Math.hypot(aw.x, aw.z) + 1), -1, 1) : 0;   // + = the wind blows to starboard; fades within 10 deg of head to wind
-    const want = -K.max * lee * smooth(K.h0, K.h1, heel * Math.sign(lee)) * (1 - smooth(1, 1.3, Math.abs(heel))) + K.max * Math.sign(heel) * smooth(1.9, 2.4, Math.abs(heel));
+    const want = -K.max * lee * smooth(K.h0, K.h1, heel * Math.sign(lee)) * (1 - smooth(1, 1.3, Math.abs(heel))) + (K.m ? K.max * Math.sign(heel) * smooth(1.9, 2.4, Math.abs(heel)) : 0);
     this.cant += clamp(want - this.cant, -K.rate * h, K.rate * h);
     const s = Math.sin(this.cant), x = K.m * K.arm * s + K.side * s / Math.sin(K.max), y = K.m * K.arm * (1 - Math.cos(this.cant));   // kg m out to the side, and up
     _Tl.z -= C.g * (x * Math.cos(heel) + y * Math.sin(heel));
@@ -1635,7 +1876,7 @@ export class Yacht {
     _Tl.z -= C.rollDamp * w.z + C.rollDamp2 * Math.abs(w.z) * w.z;
     _Tl.x -= C.pitchDamp * w.x;
 
-    if (this.over > C.turtle) _Tl.z += Math.sign(heel) * C.mass * g * 0.2 * C.dims.beam;
+    if (this.over > C.turtle) _Tl.z += Math.sign(heel) * C.mass * g * C.right * C.dims.beam;
     // --- integrate ---
     _t.copy(_Fw).applyQuaternion(_qi); _Fl.add(_t);
     _t.copy(_Tw).applyQuaternion(_qi); _Tl.add(_t);
@@ -1647,7 +1888,7 @@ export class Yacht {
     this.dry = 1 - smooth(1.4, 1.75, Math.abs(heel));
     if (this.dry < 1) w.z /= 1 + (1 - this.dry) * 0.5 * C.rhoW * (C.main.area * this.mainFrac * C.main.ceY ** 3 + C.jib.area * (1 - this.jibF) * C.jib.ceY ** 3) * Math.abs(w.z) * h / this.I.z;
     // past the point of no return she lies upside down. ponytail: a steady push stands in for the wave that rolls her back up; the real wait depends on the sea
-    this.over = Math.abs(heel) > C.capsizeHeel ? this.over + h : Math.abs(heel) < 1.4 ? 0 : this.over;
+    this.over = Math.abs(heel) > C.capsizeHeel ? this.over + h : Math.abs(heel) < C.recover ? 0 : this.over;
     const wm = w.length(); if (wm > C.maxOmega) w.multiplyScalar(C.maxOmega / wm);
     this.pos.addScaledVector(vel, h);
     if (wm > 1e-9) { _dq.setFromAxisAngle(_ax.copy(w).divideScalar(wm), wm * h); q.multiply(_dq).normalize(); }
@@ -1674,7 +1915,7 @@ export class Yacht {
     T.sailAngle = this.sails.main.theta;                                     // + = boom to starboard
     T.leeway = T.speed > 0.3 ? Math.atan2(vx * rx + vz * rz, vx * fx + vz * fz) : 0; // + = drifting to starboard
     T.capsized = Math.abs(this.heel) > C.capsizeHeel;
-    T.luff = Math.max(this.sails.main.flap, this.sails.jib.flap);
+    T.luff = Math.max(this.sails.main.flap, C.jib.area ? this.sails.jib.flap : 0);
     T.rudder = this.rudderAngle; T.sheet = this.sheet;
     T.spin = this.spinF; T.spinCollapsed = this.spinF > 0.005 ? this.sails.spin.flap : 0;
     T.mainReef = this.reefM; T.mainFrac = this.mainFrac; T.jibFurl = this.jibF; T.jibCar = this.jibCar; T.vang = this.vang;
@@ -1693,28 +1934,30 @@ export class Yacht {
     this.rudderPivot = buildBoat(G, M); ({ turn: this.rudders, keel: this.keelPivot, boards: this.boards } = this.rudderPivot.userData); this.setName = (n) => M.name.userData.set(n); this.wheels = this.rudderPivot.userData.wheels; this.bimini = this.rudderPivot.userData.bimini;
     // mast, boom, rigging
     const RG = C.rig, mz = C.mastZ, mTop = RG.mastTop, [sp0, sp1] = RG.spr;
-    const oval = (g, a, b) => g.scale(a, 1, b), rk = RG.k, dl = Math.sqrt(C.dims.loa / 10);
+    const oval = (g, a, b) => RG.bare ? g : g.scale(a, 1, b), rk = RG.k, dl = Math.sqrt(C.dims.loa / 10), swept = COM || RG.swept, fz = RG.foreZ ?? mz;   // fz: the mast the jibs hang on
     add(oval(new THREE.CylinderGeometry(RG.mastR[0], RG.mastR[1], mTop - RG.mastBase, 20), 0.92, 1.4), M.alu, 0, RG.mastBase + (mTop - RG.mastBase) / 2, mz);   // oval extrusion
     this.boomPivot = new THREE.Group(); this.boomPivot.position.set(0, RG.boomY, mz); G.add(this.boomPivot);
     { const bg = oval(new THREE.CylinderGeometry(RG.boomR[0], RG.boomR[1], RG.boomLen, 18), 0.85, 1.35); bg.rotateX(Math.PI / 2); bg.translate(0, 0, RG.boomOff); add(bg, M.alu, 0, 0, 0, this.boomPivot); }
     const tip = (y) => { const cp = edgePt(1, sOfZ(mz + RG.sweep), 0.1, 0.02), f = (mTop - RG.capD - y) / (mTop - RG.capD - cp[1]); return [cp[0] * f, RG.sweep * f]; };   // where a swept spreader ends on the cap shroud: [out, aft]
     for (const y of RG.spr) {
-      for (const sx of [-1, 1]) { const [w, a] = COM ? [Math.hypot(...tip(y)), Math.atan2(...tip(y).reverse())] : [RG.sw, 0], sp = add(oval(new THREE.CylinderGeometry(RG.sprR * 0.8, RG.sprR * 1.3, w, 12), 0.55, 2.1), M.alu, sx * w / 2 * Math.cos(a), y, mz + w / 2 * Math.sin(a)); sp.rotation.set(0, -sx * a, -sx * Math.PI / 2); }   // airfoil spreaders
+      for (const sx of [-1, 1]) { const [w, a] = swept ? [Math.hypot(...tip(y)), Math.atan2(...tip(y).reverse())] : [RG.sw, 0], sp = add(oval(new THREE.CylinderGeometry(RG.sprR * 0.8, RG.sprR * 1.3, w, 12), 0.55, 2.1), M.alu, sx * w / 2 * Math.cos(a), y, mz + w / 2 * Math.sin(a)); sp.rotation.set(0, -sx * a, -sx * Math.PI / 2); }   // airfoil spreaders
     }
     const cable = (a, b, r = RG.cableR, mat = M.rope, parent = G) => {
+      if (RG.bare) return;                             // a mast that stands by itself
       const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A);
       const m = add(new THREE.CylinderGeometry(r, r, d.length(), 5), mat, 0, 0, 0, parent);
       m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(Y, d.normalize()); m.castShadow = false;
     };
     const top = [0, mTop - 0.2, mz], tack = [0, deckAt(0, RG.stayF) + 0.12, RG.stayF];
-    cable(RG.stayTop ? [0, RG.stayTop, mz] : top, tack);                                         // forestay
-    { const a = [0, deckAt(0, RG.stayA) + 0.05, RG.stayA + 0.05], y = RG.staySplit;           // backstay, split into two legs if it says so
+    cable(RG.stayTop ? [0, RG.stayTop, fz] : top, tack);                                         // forestay
+    for (const [a, b] of RG.wires ?? []) for (const sx of b[0] ? [-1, 1] : [1]) cable([sx * a[0], a[1], a[2]], [sx * b[0], b[1], b[2]]);
+    if (RG.stayA !== null) { const a = [0, deckAt(0, RG.stayA) + 0.05, RG.stayA + 0.05], y = RG.staySplit;           // backstay, split into two legs if it says so
       if (RG.stays2) this._runners = [-1, 1].map((sx) => { const m = add(new THREE.CylinderGeometry(RG.cableR, RG.cableR, 1, 5).translate(0, 0.5, 0), M.rope); m.userData.sx = sx; m.castShadow = false; return m; });   // one to each corner of the stern, see _updateRopes
       else if (!y) cable(top, a); else { const m = [0, y, top[2] + (a[2] - top[2]) * (top[1] - y) / (top[1] - a[1])]; cable(top, m); for (const sx of [-1, 1]) cable(m, edgePt(sx, sOfZ(RG.stayA), 0.35, 0.05)); } }
     for (const sx of [-1, 1]) {
       const cz = mz + RG.sweep, cp = edgePt(sx, sOfZ(cz), 0.1, 0.02);   // chainplate on the deck edge (swept aft by RG.sweep)
       cable([0, mTop - RG.capD, mz], cp);                      // cap shroud
-      if (COM) { RG.spr.forEach((y, i) => { const [x, z] = tip(y); cable([sx * x, y, mz + z], [0, RG.spr[i + 1] ?? mTop - RG.capD, mz]); }); cable([0, sp0, mz], [cp[0], cp[1], cz - 0.1]); continue; }   // a diagonal in every panel
+      if (swept) { RG.spr.forEach((y, i) => { const [x, z] = tip(y); cable([sx * x, y, mz + z], [0, RG.spr[i + 1] ?? mTop - RG.capD, mz]); }); cable([0, sp0, mz], [cp[0], cp[1], cz - 0.1]); continue; }   // a diagonal in every panel
       cable([sx * 0.0, sp1, mz], [cp[0], cp[1], cz + 0.05]);   // lower via spreader
       cable([sx * RG.sw, sp0, mz], [cp[0], cp[1], cz - 0.1]);
       cable([sx * RG.sw, sp0, mz], [0, sp1, mz]);
@@ -1724,20 +1967,30 @@ export class Yacht {
     for (const sx of [-1, 1]) { const cz = mz + RG.sweep, cp = edgePt(sx, sOfZ(cz), 0.1, 0.02); for (const [p, q] of [[[0, mTop - RG.capD, mz], cp], [[0, sp1, mz], [cp[0], cp[1], cz + 0.05]], [[sx * RG.sw, sp0, mz], [cp[0], cp[1], cz - 0.1]]]) { const A = new THREE.Vector3(...p), B = new THREE.Vector3(...q), e = B.clone().addScaledVector(A.sub(B).normalize(), 0.42 * dl); cable(e.toArray(), q, RG.cableR * 1.9, M.ss); } }
     cable([0, RG.boomY + 0.1, mz + RG.mastR[1] * 1.36], [0, mTop - 0.2, mz + RG.mastR[0] * 1.36], 0.012 * dl, M.blk);
     for (const [x, m] of [[-0.55, M.r1], [0.6, M.r3], [0.15, M.r2]]) cable([x * RG.mastR[1] * 1.3, RG.mastBase + 0.1, mz - RG.mastR[1] * 1.36], [x * RG.mastR[0] * 1.3, mTop - 0.3, mz - RG.mastR[0] * 1.45], 0.007 * dl, m);
-    for (const sx of [-1, 1]) { const w = add(new THREE.CylinderGeometry(0.045 * dl, 0.055 * dl, 0.11 * dl, 16), C.look.brass ? M.brass : M.ss, sx * (RG.mastR[1] + 0.05 * dl), RG.boomY - 0.45 * dl, mz); w.rotation.z = -sx * Math.PI / 2; }
+    if (!RG.bare) for (const sx of [-1, 1]) { const w = add(new THREE.CylinderGeometry(0.045 * dl, 0.055 * dl, 0.11 * dl, 16), C.look.brass ? M.brass : M.ss, sx * (RG.mastR[1] + 0.05 * dl), RG.boomY - 0.45 * dl, mz); w.rotation.z = -sx * Math.PI / 2; }
     if (COM) { add(new THREE.CylinderGeometry(0.004, 0.007, 0.95 * dl, 5), M.blk, 0.05, mTop + 0.45 * dl, mz + 0.05);
       const red = nameMaterial(false, C.look.name, C.look.paint); for (const sx of [-1, 1]) add(new THREE.PlaneGeometry(3.6, 0.45), red, sx * (0.85 * RG.boomR[1] + 0.012), -0.02, 5.2, this.boomPivot).rotation.y = sx * Math.PI / 2; }   // her name on the boom
-    else if (!END) { const y = mTop * 0.37, z = mz - RG.mastR[1] * 1.3; add(new THREE.CylinderGeometry(0.22 * dl, 0.24 * dl, 0.16 * dl, 28), M.gelDS, 0, y, z - 0.3 * dl); add(new THREE.SphereGeometry(0.22 * dl, 28, 8, 0, 6.3, 0, Math.PI / 2).scale(1, 0.3, 1), M.gelDS, 0, y + 0.08 * dl, z - 0.3 * dl); add(new THREE.BoxGeometry(0.1 * dl, 0.03 * dl, 0.42 * dl), M.alu, 0, y - 0.1 * dl, z - 0.16 * dl);
+    else if (!OLD && !RG.bare) { const y = mTop * 0.37, z = mz - RG.mastR[1] * 1.3; if (CRUISER && !RG.mast2) { add(new THREE.CylinderGeometry(0.22 * dl, 0.24 * dl, 0.16 * dl, 28), M.gelDS, 0, y, z - 0.3 * dl); add(new THREE.SphereGeometry(0.22 * dl, 28, 8, 0, 6.3, 0, Math.PI / 2).scale(1, 0.3, 1), M.gelDS, 0, y + 0.08 * dl, z - 0.3 * dl); add(new THREE.BoxGeometry(0.1 * dl, 0.03 * dl, 0.42 * dl), M.alu, 0, y - 0.1 * dl, z - 0.16 * dl); }   // radar
       add(new THREE.CylinderGeometry(0.004, 0.007, 0.95 * dl, 5), M.blk, 0.05, mTop + 0.45 * dl, mz + 0.05); add(new THREE.CylinderGeometry(0.035, 0.035, 0.09, 12), M.gelDS, -0.05, mTop + 0.05, mz + 0.03); cable([0, mTop + 0.02, mz - 0.03], [0, mTop + 0.18, mz - 0.55 * dl], 0.008, M.alu); add(new THREE.SphereGeometry(0.03, 10, 8), M.blk, 0, mTop + 0.2, mz - 0.55 * dl); }
-    else for (const sx of [-1, 1]) cable([0, RG.stayTop, mz], [sx * 2.3, deckAt(2.3, 10.5) + 0.1, 10.5]);   // running backstays
+    else if (END) for (const sx of [-1, 1]) cable([0, RG.stayTop, mz], [sx * 2.3, deckAt(2.3, 10.5) + 0.1, 10.5]);   // running backstays
     // stack-pack sail bag along the boom with lazy jacks, vang; mainsheet, vang and jib sheets are re-stretched every frame
     if (C.look.canvas && !COM) {
       const L = RG.mainFoot * 0.97, N = 16; for (const sx of [-1, 1]) { const p = [], ix = []; for (let i = 0; i <= N; i++) { const u = i / N, z = 0.16 + (L - 0.16) * u, t = (0.4 - 0.2 * u) * dl * Math.min(1, 0.4 + u * 6), s = (1 + 0.12 * Math.sin(u * 19 + sx)) * Math.min(1, 0.4 + u * 6); p.push(sx * RG.boomR[1] * 0.8, 0.02, z, sx * (RG.boomR[1] * 0.8 + 0.09 * dl * s), t * 0.45, z, sx * 0.075 * dl * s, t, z); }
           for (let i = 0; i < N; i++) for (let j = 0; j < 2; j++) { const a = i * 3 + j; ix.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); add(g, M.canvas, 0, 0, 0, this.boomPivot);
         for (const u of [0.3, 0.58, 0.86]) cable([sx * 0.04, (sp0 - RG.boomY) * 1.02, 0.12], [sx * 0.085 * dl, (0.4 - 0.2 * u) * dl, u * L], 0.004 * dl, M.r1, this.boomPivot); } }
     { const seg = (rr, mat, off = [0]) => { const gs = off.map((x) => new THREE.CylinderGeometry(rr, rr, 1, 6).translate(x, 0.5, 0)); return add(gs.length > 1 ? mergeGeos(gs) : gs[0], mat); }, d = 0.022 * dl;
-      this._ropes = { main: seg(0.007 * dl, M.r1, [-d, 0, d]), vang: seg(0.022 * dl, M.ss), jib: seg(0.009 * dl, M.r3), stay: RG.stay && seg(0.009 * dl, M.r3), spin: seg(0.011 * dl, M.r2), tackL: seg(0.012 * dl, M.r1), haly: seg(0.01 * dl, M.r2) }; for (const o of [C.geo.sheet.at, 0.24 * RG.mainFoot]) add(new THREE.CylinderGeometry(0.04 * dl, 0.04 * dl, 0.035 * dl, 14).rotateZ(Math.PI / 2), M.blk, 0, -RG.boomR[1] * 1.35 - 0.04 * dl, o, this.boomPivot);
-      this.sheetCar = add(new THREE.BoxGeometry(0.11 * dl, 0.07 * dl, 0.1 * dl), M.ss, 0, C.geo.sheet.y + 0.02 * dl, C.geo.sheet.z); }
+      this._ropes = { main: seg(0.007 * dl, M.r1, [-d, 0, d]), vang: seg(0.022 * dl, M.ss), jib: seg(0.009 * dl, M.r3), stay: RG.stay && seg(0.009 * dl, M.r3), spin: seg(0.011 * dl, M.r2), tackL: seg(0.012 * dl, M.r1), haly: seg(0.01 * dl, M.r2) }; this._ropes.vang.visible = !RG.rise && !RG.bare;   // no strut under the boom of a gaff sail or a dinghy
+      for (const o of RG.bare ? [C.geo.sheet.at] : [C.geo.sheet.at, 0.24 * RG.mainFoot]) add(new THREE.CylinderGeometry(0.04 * dl, 0.04 * dl, 0.035 * dl, 14).rotateZ(Math.PI / 2), M.blk, 0, -RG.boomR[1] * 1.35 - 0.04 * dl, o, this.boomPivot);
+      this.sheetCar = add(new THREE.BoxGeometry(0.11 * dl, 0.07 * dl, 0.1 * dl), M.ss, 0, C.geo.sheet.y + 0.02 * dl, C.geo.sheet.z); this.sheetCar.visible = !RG.bare; }
+    const S2 = RG.mast2; this.booms = [this.boomPivot];
+    if (S2) {   // second mast (a ketch's mizzen, a schooner's foremast). Its sail is a share of C.main: same angle, same gusts, same reefs
+      const { z, top: t2 } = S2, cp = edgePt(1, sOfZ(z), 0.1, 0.02), b2 = new THREE.Group(); b2.position.set(0, S2.boomY, z); G.add(b2); this.booms.push(b2);
+      add(oval(new THREE.CylinderGeometry(...S2.r, t2 - S2.base, 18), 0.92, 1.4), M.alu, 0, (S2.base + t2) / 2, z);
+      add(oval(new THREE.CylinderGeometry(...S2.boomR, S2.boomLen, 16), 0.85, 1.35).rotateX(Math.PI / 2).translate(0, 0, S2.boomOff), M.alu, 0, 0, 0, b2);
+      for (const sx of [-1, 1]) { const y = S2.spr[0], w = S2.sw; add(new THREE.CylinderGeometry(RG.sprR * 0.8, RG.sprR * 1.2, w, 10).rotateZ(Math.PI / 2), M.alu, sx * w / 2, y, z);
+        cable([0, t2 - 0.3, z], [sx * w, y, z]); cable([sx * w, y, z], [sx * cp[0], cp[1], z]); for (const d of [-0.35, 0.35]) cable([0, y, z], [sx * cp[0], cp[1], z + d * dl]); }
+      const at = S2.boomLen * 0.93, m = add(new THREE.CylinderGeometry(0.008 * dl, 0.008 * dl, 1, 6).translate(0, 0.5, 0), M.r1); this._ropes.main2 = m; m.userData = { at, z, y: deckAt(0, Math.min(z + at, VH.z1)) + 0.05 };
+    }
     // Windex
     this.windex = new THREE.Group(); this.windex.position.set(0, mTop + 0.25 * RG.windexK, mz); this.windex.scale.setScalar(RG.windexK); G.add(this.windex);
     {
@@ -1751,7 +2004,7 @@ export class Yacht {
 
     // sails (deformable grid cloth)
     const clothMat = new THREE.MeshStandardMaterial({ color: C.look.sail, roughness: 0.85, side: THREE.DoubleSide });   // furled jib roll (no seams)
-    const mark = markTexture(C.look.no), dacron = (H, battens, panel = RG.panel) => sailCloth(new THREE.MeshStandardMaterial({ color: C.look.sail, roughness: C.look.cloth.rough, side: THREE.DoubleSide }), { H, panel, battens, k: RG.k, mark: battens ? mark : null, jib: !battens, crease: true, reefs: battens ? C.reef.area.slice(1, 3).map((a) => 1 - Math.sqrt(a)) : null, ...C.look.cloth });
+    const mark = RG.bare ? null : markTexture(C.look.no), art = RG.bare && sailArt(C.look.no), dacron = (H, battens, panel = RG.panel) => sailCloth(new THREE.MeshStandardMaterial({ color: C.look.sail, roughness: C.look.cloth.rough, side: THREE.DoubleSide }), { H, panel, battens, k: RG.k, mark: battens ? mark : null, jib: !battens, crease: true, reefs: battens ? C.reef.area.slice(1, 3).map((a) => 1 - Math.sqrt(a)) : null, art, peak: RG.peak, ...C.look.cloth });
     const mk = (nu, nv, mat) => {
       const p = new Float32Array((nu + 1) * (nv + 1) * 3), ix = [];
       for (let v = 0; v < nv; v++) for (let u = 0; u < nu; u++) { const a = v * (nu + 1) + u, c = a + nu + 1; ix.push(a, a + 1, c, a + 1, c + 1, c); }
@@ -1760,12 +2013,23 @@ export class Yacht {
       return { mesh: m, nu, nv };
     };
     const Lb = RG.mainFoot;
-    this.mainMesh = mk(16, 26, dacron(RG.mainLuffH, 1));
+    this.mainMesh = mk(16, 26, dacron(RG.mainLuffH, RG.bare ? 0 : 1));
     // v = 0..1 over the visible cloth; reefed: the part of the sail above the reef line, head lowered by mainH
     this.mainMesh.luff = (v, o) => o.set(0, RG.mainLuff0 + v * RG.mainLuffH * this.mainH, mz);
-    this.mainMesh.chord = (v) => { const w = 1 - this.mainH + v * this.mainH; return Lb + ((RG.head ?? 0) - Lb) * w + RG.roach * Math.sin(Math.PI * w) * (1 - w * 0.5) * 0.9; };
+    this.mainMesh.chord = (v) => { const w = 1 - this.mainH + v * this.mainH; return RG.chord ? RG.chord(w) : Lb + ((RG.head ?? 0) - Lb) * w + RG.roach * Math.sin(Math.PI * w) * (1 - w * 0.5) * 0.9; };
     this.mainMesh.hm = (v) => (1 - this.mainH + v * this.mainH) * RG.mainLuffH;   // cloth height from the sail's own foot (reef-invariant)
     this.mainMesh.camber = 0.13; this.mainMesh.twist = MAIN_TWIST; this.mainMesh.d = { ...SAIL_REST, x: 0.5, vx: 0, slow: 0.5, lift: 0, tw: 1 };
+    if (S2) { const s2 = this.main2 = mk(12, 18, dacron(S2.luffH, 0));
+      s2.luff = (v, o) => o.set(0, S2.luff0 + v * S2.luffH * this.mainH, S2.z);
+      s2.chord = (v) => { const w = 1 - this.mainH + v * this.mainH; return S2.foot + ((S2.head ?? 0) - S2.foot) * w; };
+      s2.hm = (v) => (1 - this.mainH + v * this.mainH) * S2.luffH; s2.camber = 0.12; s2.twist = MAIN_TWIST; s2.d = this.mainMesh.d; s2.mz = S2.z; }
+    if (RG.peak) this.mainMesh.rise = (v) => RG.peak * v;   // spritsail: the head runs up to the end of the sprit
+    this.mainMesh.mz = mz; this.gaffs = []; this.pram = this.rudderPivot.userData.pram;
+    for (const [sm, z, y0, S, br] of [[this.mainMesh, mz, RG.mainLuff0 + RG.mainLuffH, RG, RG.boomR[1]], [this.main2, S2?.z, S2?.luff0 + S2?.luffH, S2, S2?.boomR[1]]]) if (S?.rise) {   // gaff: the spar the head is laced to, a three-cornered topsail over it
+      const L = S.topY - y0, ts = mk(8, 10, dacron(L, 0)); sm.d.lace = 1; sm.rise = (v) => S.rise * v;
+      ts.luff = (v, o) => o.set(0, y0 + v * L, z); ts.chord = (v) => S.head * 0.96 * (1 - v); ts.rise = (v) => (S.rise + 0.35) * (1 - v); ts.hm = (v) => v * L; ts.camber = 0.06; ts.twist = 0; ts.d = Object.create(this.mainMesh.d, { lace: { value: 0 } });
+      this.gaffs.push({ sm, ts, z, y: S.boomY + 5 * br, L: Math.hypot(S.head, S.rise), spar: add(new THREE.CylinderGeometry(br * 0.5, br * 0.8, 1, 12).translate(0, 0.5, 0), M.alu) });
+    }
     this.jibMesh = mk(12, 20, dacron(Math.hypot(RG.jdy, RG.jdz), 0));
     this.jibMesh.luff = (v, o) => o.set(0, RG.jy0 + v * RG.jdy, RG.jz0 + v * RG.jdz);
     this.jibMesh.chord = (v) => (RG.jfoot * (1 - v) + RG.jroach * Math.sin(Math.PI * v)) * (1 - this.jibF);   // furling shrinks the chord toward the luff
@@ -1783,7 +2047,7 @@ export class Yacht {
     {
       const S = C.spin, [, ty, tz] = S.tack, sm = this.spinMesh = mk(28, 44, spinCloth(C.look, S));
       sm.mesh.visible = false;
-      if (S.spritR) add(new THREE.CylinderGeometry(S.spritR, S.spritR * 1.35, S.spritLen, 18).rotateX(Math.PI / 2), END ? M.alu : M.blk, 0, ty - 0.03 * S.chord, tz + S.spritLen / 2);          // bowsprit to the tack
+      if (S.spritR) add(new THREE.CylinderGeometry(S.spritR, S.spritR * 1.35, S.spritLen, 18).rotateX(-Math.PI / 2), OLD ? M.alu : M.blk, 0, ty - 0.03 * S.chord, tz + S.spritLen / 2);          // bowsprit to the tack
     }
     // reefed foot bunch / flaked sail on the boom: lumpy tube along the boom, scaled by amount of stowed cloth
     {
@@ -1795,7 +2059,8 @@ export class Yacht {
       }
       fg.rotateX(Math.PI / 2); fg.translate(0, 0, RG.boomOff); fg.computeVertexNormals();
       this.flakeMat = new THREE.MeshStandardMaterial({ color: C.look.sail, roughness: 0.9 });
-      this.flake = add(fg, this.flakeMat, 0, 0.1, 0, this.boomPivot); this.flake.visible = false;
+      this.flakes = [add(fg, this.flakeMat, 0, 0.1, 0, this.boomPivot)];
+      if (S2) this.flakes.push(add(fg.clone().translate(0, 0, -RG.boomOff).scale(1, 1, S2.foot * 0.95 / RG.flakeLen).translate(0, 0, S2.boomOff), this.flakeMat, 0, 0.1, 0, this.booms[1]));
     }
     // rolled jib on the forestay
     {
@@ -1861,7 +2126,7 @@ export class Yacht {
   _stretch(m, ax, ay, az, bx, by, bz) { if (!m) return; m.position.set(ax, ay, az); _tq.set(bx - ax, by - ay, bz - az); const l = _tq.length() || 1e-3; m.scale.set(1, l, 1); m.quaternion.setFromUnitVectors(Y, _tq.multiplyScalar(1 / l)); }
   _updateRopes(th, jt, lift) {
     const R = this._ropes, S = C.geo.sheet, RG = C.rig, s = Math.sin(th), c = Math.cos(th), y = RG.boomY - RG.boomR[1] * 1.35 - 0.05, cx = clamp(s * S.at * 0.4, -S.w, S.w), v = 0.24 * RG.mainFoot;
-    this.sheetCar.position.x = cx; this._stretch(R.main, cx, S.y + 0.05, S.z, s * S.at, y + lift * S.at, C.mastZ + c * S.at); this._stretch(R.vang, 0, RG.mastBase + 0.12, C.mastZ + RG.mastR[1] * 1.4, s * v, y + lift * v, C.mastZ + c * v);
+    this.sheetCar.position.x = cx; this._stretch(R.main, cx, S.y + 0.05, S.z, s * S.at, y + lift * S.at, C.mastZ + c * S.at); if (R.main2) { const { at, z, y } = R.main2.userData; this._stretch(R.main2, 0, y, Math.min(z + at, VH.z1 - 0.1), s * at, RG.mast2.boomY + lift * at, z + c * at); } this._stretch(R.vang, 0, RG.mastBase + 0.12, C.mastZ + RG.mastR[1] * 1.4, s * v, y + lift * v, C.mastZ + c * v);
     if (this._runners) for (const m of this._runners) {   // backstays: the windward one is tight, the leeward one is let go and pulled forward to the shrouds, clear of the mainsail
       const sx = m.userData.sx, k = smooth(0.02, 0.08, sx * th), z = RG.stayA + (C.mastZ + RG.sweep + 0.7 - RG.stayA) * k; this._stretch(m, 0, RG.mastTop - 0.2, C.mastZ, sx * RG.stays2, deckAt(RG.stays2, z) + 0.05, z);
     }
@@ -1876,7 +2141,7 @@ export class Yacht {
     const q = edgePt(Math.sign(p.getX(c)) || 1, 0.9, 0.1, 0.12);
     this._stretch(R.spin, q[0], q[1], q[2], p.getX(c), p.getY(c), p.getZ(c));
     this._stretch(R.tackL, S.tack[0], S.tack[1] - 0.03 * S.chord, S.tack[2], p.getX(0), p.getY(0), p.getZ(0));
-    this._stretch(R.haly, 0, Math.min(C.rig.mastTop - 0.1, S.head[1] + 0.03 * S.chord), C.mastZ - C.rig.mastR[0] * 1.5, p.getX(h), p.getY(h), p.getZ(h));
+    this._stretch(R.haly, 0, Math.min(C.rig.mastTop - 0.1, S.head[1] + 0.03 * S.chord), (C.rig.foreZ ?? C.mastZ) - C.rig.mastR[0] * 1.5, p.getX(h), p.getY(h), p.getZ(h));
   }
 
   // Updates ribbon vertices in place; uses the same cloth formulas as _shapeSail. No allocations.
@@ -1983,7 +2248,7 @@ export class Yacht {
   _shapeSail(sm, theta, alpha, flap, t, phase) {
     const pos = sm.mesh.geometry.attributes.position, uv = sm.mesh.geometry.attributes.uv, sl = sm.mesh.geometry.attributes.sl, { nu, nv } = sm;
     const s = clamp(alpha / 0.2, -1, 1) * (1 - flap);       // camber sign/amount (side opposite to the wind)
-    const P = _sp, d = sm.d, tw = sm.twist * (d ? d.tw : 1), lift = sm === this.mainMesh ? d.lift : 0;
+    const P = _sp, d = sm.d, tw = sm.twist * (d ? d.tw : 1), lift = sm.mz === undefined ? 0 : d.lift;
     for (let j = 0; j <= nv; j++) {
       const v = j / nv; sm.luff(v, P);
       const len = sm.chord(v), th = theta - Math.sign(alpha || 1) * Math.abs(s) * tw * v * v * 0.6;
@@ -1995,13 +2260,14 @@ export class Yacht {
             (Math.sin(t * 13 + phase + u * 7 - v * 3) * 0.6 + Math.sin(t * 21 + phase * 1.7 - u * 4 + v * 6) * 0.4);
         uv.setXY(j * (nu + 1) + i, len * u, hm); sl.setX(j * (nu + 1) + i, len);
         const x = P.x + dx * len * u + dz * off, z = P.z + dz * len * u - dx * off;
-        pos.setXYZ(j * (nu + 1) + i, x, P.y + (sm.rise ? sm.rise(v) * u : 0) + lift * len * u * (1 - v), sm === this.mainMesh && i ? z + SHR.push(x, z) : z);
+        pos.setXYZ(j * (nu + 1) + i, x, P.y + (sm.rise ? sm.rise(v) * u : 0) + lift * len * u * (1 - v), sm.mz !== undefined && i ? z + SHR.push(x, z, sm.mz) : z);
       }
     }
     pos.needsUpdate = uv.needsUpdate = sl.needsUpdate = true; fastNormals(sm.mesh.geometry);
   }
 
   _updatePuffs(dt) {
+    if (!C.engine.exh) return;
     const e = this.eng, w = this._wind;
     this._puffAcc += (e.running ? 3 + 6 * Math.abs(e.thr) : 0) * dt;
     for (const p of this.puffs) {
@@ -2030,14 +2296,21 @@ export class Yacht {
     this.telemetry.mainTrim = m.trim; this.telemetry.jibTrim = j.trim;
     const aw = this._awLocal, aws = aw ? Math.hypot(aw.x, aw.z) : 0;
     this._loadSail(this.mainMesh, m.flap, aws, dt); this._loadSail(this.jibMesh, j.flap, aws, dt);
-    if (this.staysail) { const u = this.staysail.mesh.material.userData.sail, f = this.jibMesh.mesh.material.userData.sail; u.uCr.value.copy(f.uCr.value).setW(0); u.uFl.value.copy(f.uFl.value); }
-    this.boomPivot.rotation.order = 'YXZ'; this.boomPivot.rotation.set(-this.mainMesh.d.lift, m.theta, 0);
-    for (const w of this.wheels) w.rotation.z = -7 * this.rudderAngle;   // helm wheel(s), clockwise (seen from aft) for starboard rudder
+    const follow = (sm, lead) => { const u = sm.mesh.material.userData.sail, f = lead.mesh.material.userData.sail; u.uCr.value.copy(f.uCr.value).setW(0); u.uFl.value.copy(f.uFl.value); };   // same creases and flutter
+    if (this.staysail) follow(this.staysail, this.jibMesh);
+    for (const b of this.booms) { b.rotation.order = 'YXZ'; b.rotation.set(-this.mainMesh.d.lift, m.theta, 0); }
+    for (const w of this.wheels) if (w.userData.tiller) w.rotation.y = this.rudderAngle; else w.rotation.z = -7 * this.rudderAngle;   // helm wheel(s), clockwise (seen from aft) for starboard rudder
     if (this.keelPivot) this.keelPivot.rotation.z = this.cant;
     if (this.boards) for (const b of this.boards) b.position.y = -clamp(-2 * b.parent.userData.sx * this.cant / C.cant.max, 0, 1) * (C.geo.boards.up - 0.25);   // the leeward one goes down as the keel goes out to windward
-    for (const r of this.rudders) r.rotation.y = -this.rudderAngle;   // +rudder = turn to starboard: trailing edge swings to port
+    for (const r of this.rudders) r.rotation.y = this.rudderAngle;   // +rudder = turn to starboard: the trailing edge swings to starboard, the end of a tiller to port
     this.mainMesh.mesh.visible = this.mainH > 0.06;
     if (this.mainMesh.mesh.visible) this._shapeSail(this.mainMesh, m.theta, m.alpha, m.flap, t, 0);
+    if (this.main2) { const s2 = this.main2; if (s2.mesh.visible = this.mainH > 0.06) { this._shapeSail(s2, m.theta, m.alpha, m.flap, t, 1.1); follow(s2, this.mainMesh); } }
+    for (const { sm, ts, spar, z, y, L } of this.gaffs) {
+      const p = sm.mesh.geometry.attributes.position, a = sm.nv * (sm.nu + 1), b = a + sm.nu;
+      if (sm.mesh.visible) this._stretch(spar, p.getX(a), p.getY(a), p.getZ(a), p.getX(b), p.getY(b), p.getZ(b)); else this._stretch(spar, 0, y, z, Math.sin(m.theta) * L, y, z + Math.cos(m.theta) * L);   // lowered: lies on the boom
+      if (ts.mesh.visible = this.mainFrac > 0.99) { this._shapeSail(ts, Math.atan2(p.getX(b) - p.getX(a), p.getZ(b) - p.getZ(a)), m.alpha, m.flap, t, 4.4); follow(ts, this.mainMesh); }   // topsails come in with the first reef
+    }
     this.jibMesh.mesh.visible = this.jibF < 0.97;
     if (this.jibMesh.mesh.visible) this._shapeSail(this.jibMesh, j.theta, j.alpha, j.flap, t, 2.1);
     if (this.staysail) { this.staysail.mesh.visible = this.jibF < 0.97; if (this.staysail.mesh.visible) this._shapeSail(this.staysail, j.theta, j.alpha, j.flap, t, 3.2); }
@@ -2047,9 +2320,10 @@ export class Yacht {
     this._updateSpinLines();
     // stowed main on the boom, rolled jib on the forestay, prop, exhaust
     { const b = 1 - this.mainFrac, fk = C.rig.flakeK, rad = (0.04 + 0.22 * b) * fk, k = rad / 0.25;
-      this.flake.visible = b > 0.005; this.flake.scale.set(k, k * 0.85, 1); this.flake.position.y = 0.06 * fk + rad * 0.8;
+      for (const f of this.flakes) { f.visible = b > 0.005; f.scale.set(k, k * 0.85, 1); f.position.y = 0.06 * fk + rad * 0.8; }
       if (C.look.canvas) this.flakeMat.color.setHex(C.look.canvas); else this.flakeMat.color.setHex(C.look.sail).lerp(_cover, smooth(2, 3, this.reefM)); }
-    this.furl.visible = this.jibF > 0.005;
+    if (this.pram) setSprit(this.pram.sprit, this.mainMesh.mesh.geometry.attributes.position, m.theta, -clamp(m.alpha / 0.2, -1, 1), this.mainH);
+    this.furl.visible = this.jibF > 0.005 && C.jib.area > 0;
     { const [r0, r1] = C.rig.furlR, r = r0 + (r1 - r0) * this.jibF; this.furl.scale.set(r, this.furlLen, r);
       const sun = this.jibMesh.mesh.material.userData.sail.uSun; if (sun) this.furl.material.color.setHex(C.look.sail).lerp(sun.value, smooth(0.6, 0.97, this.jibF)); }   // rolled up, only the sun strip shows
     this.propRot.rotation.z = this.eng.ang;

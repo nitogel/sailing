@@ -5,7 +5,7 @@ const MIN = -0.6, MAX = 1, H = 122, SLOT_T = 34, SLOT_B = 112;             // px
 const yOf = v => SLOT_T + (MAX - v) / (MAX - MIN) * (SLOT_B - SLOT_T);
 const vOf = y => MAX - (y - SLOT_T) / (SLOT_B - SLOT_T) * (MAX - MIN);
 
-export function createThrottle(controls, togglePower) {
+export function createThrottle(controls, togglePower, paddle) {   // paddle: she has no engine, the crew paddles
   const st = document.createElement('style');
   st.textContent = `#thr{pointer-events:auto;position:relative;width:78px;height:${H}px;border-radius:var(--r);background:var(--metal);border:1px solid var(--line);
     font:600 9px/1 system-ui,sans-serif;color:var(--dim);user-select:none;touch-action:none}
@@ -17,7 +17,7 @@ export function createThrottle(controls, togglePower) {
   #thr .h.drag{cursor:grabbing}#thr .h.neu{background:linear-gradient(#ffe9a8,#c9a54a)}
   #thr .pct{position:absolute;left:4px;bottom:3px;width:70px;text-align:center;color:#cfd6dd}`;
   document.head.appendChild(st);
-  const el = document.createElement('div'); el.id = 'thr'; el.title = tr('Engine: drag the lever (T / G keys, Space = neutral). Double-click = neutral.');
+  const el = document.createElement('div'); el.id = 'thr'; el.title = tr(paddle ? 'Paddle: drag the lever for harder strokes (T / G keys, Space = stop)' : 'Engine: drag the lever (T / G keys, Space = neutral). Double-click = neutral.');
   el.innerHTML = `<button class="pw"></button><div class="slot"></div>
     <span class="tick" style="top:${yOf(MAX) - 4}px">${tr('AHD')}</span><span class="tick n" style="top:${yOf(0) - 4}px">${tr('N|gear')}</span><span class="tick" style="top:${yOf(MIN) - 11}px">${tr('AST')}</span>
     <div class="h"></div><div class="pct"></div>`;
@@ -43,7 +43,7 @@ export function createThrottle(controls, togglePower) {
       const s = (on ? (run ? 'R' : 'C') : 'O') + Math.round(v * 100) + '|' + Math.round((T.rpm || 0) / 50);
       if (s === last) return; last = s;
       pw.className = 'pw' + (on ? (run ? ' on' : ' crank') : '');
-      pw.textContent = !on ? tr('ENGINE OFF') : run ? tr('{0} RPM', Math.round((T.rpm || 0) / 50) * 50) : tr('STARTING…');
+      pw.textContent = paddle ? tr(on ? 'PADDLING' : 'PADDLE OFF') : !on ? tr('ENGINE OFF') : run ? tr('{0} RPM', Math.round((T.rpm || 0) / 50) * 50) : tr('STARTING…');
       pct.textContent = Math.abs(v) < 0.005 ? tr('NEUTRAL') : tr(v > 0 ? 'AHEAD {0}%' : 'ASTERN {0}%', Math.round(Math.abs(v) * 100));
     },
   };
@@ -51,7 +51,7 @@ export function createThrottle(controls, togglePower) {
 
 // Sail buttons next to the throttle: main reef (cycles full / reef 1 / reef 2 / down), jib out/furl, boom vang, spinnaker, stow all.
 // createSailPanel(controls, key) -> { update(T) }; key(code) fires the same action as the keyboard shortcut.
-export function createSailPanel(controls, key) {
+export function createSailPanel(controls, key, solo) {   // solo: one sail, no jib and no spinnaker
   const st = document.createElement('style');
   st.textContent = `#sailp{pointer-events:auto;width:132px;height:${H}px;border-radius:var(--r);background:var(--metal);border:1px solid var(--line);
     display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:7px;box-sizing:border-box;user-select:none}
@@ -66,6 +66,7 @@ export function createSailPanel(controls, key) {
   const van = mk('VANG', 'Boom vang: eased / half / hard (Shift + W / S for anything between)', () => { controls.vang = controls.vang < 0.25 ? 0.5 : controls.vang < 0.75 ? 1 : 0; });
   const spi = mk('SPINNAKER', 'Spinnaker: hoist / douse (key P)', () => key('KeyP'));
   const stow = mk('ALL SAILS', 'Stow all sails / set them again (key 0)', () => key('Digit0'));
+  jib.hidden = spi.hidden = !!solo;
   el.style.order = '-1';                                  // left end of the instrument row
   (document.getElementById('instruments') || document.body).appendChild(el);
   let last = '';

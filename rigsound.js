@@ -1,7 +1,9 @@
 // rigsound.js - the boat's own noises: creaking wood and rope, halyards on the mast, winch pawls, the boom on a gybe,
 // a sail snapping full, the hull groaning on a slam. No assets and no loops: every sound is synthesised when it happens,
 // as excitation impulses rung through a few damped resonators (modes), so no two are the same.
-// Usage: const rs = createRigSound(); rs.start(audioContext) on a user gesture; rs.update(dt, {...}) ~20 times a second.
+// Usage: const rs = createRigSound({ aboard, loa, beam, bowZ, sternZ }); rs.update(dt, {...}) ~20 times a second.
+import * as audio from './audio.js';
+import { ring } from './soundbake.js';
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const num = (x, d = 0) => (Number.isFinite(x) ? x : d);
 
@@ -25,7 +27,7 @@ export function synth(kind, strength, wood, sr, rnd = Math.random) {
   const stick = kind === 'creak' || kind === 'rope' || kind === 'groan';
   const dur = stick ? (kind === 'groan' ? 0.5 + 0.7 * strength : kind === 'rope' ? 0.12 + 0.3 * rnd() : 0.2 + 0.55 * rnd() * (wood ? 1 : 0.6))
     : kind === 'boom' ? 0.7 : kind === 'tap' ? 0.35 : kind === 'snap' ? 0.2 : 0.04;
-  const n = Math.ceil(sr * (dur + 0.12)), x = new Float32Array(n), y = new Float32Array(n);
+  const n = Math.ceil(sr * (dur + 0.12)), x = new Float32Array(n);
   // excitation
   if (stick) {   // stick-slip: a jittery train of little releases whose rate glides as the load comes on and off
     const r0 = (kind === 'groan' ? 16 : kind === 'rope' ? 80 : 32) * (0.7 + 0.8 * rnd()), r1 = r0 * (0.5 + 1.8 * rnd());
@@ -39,12 +41,7 @@ export function synth(kind, strength, wood, sr, rnd = Math.random) {
     x[0] = 1;
     for (let i = 0; i < sr * hit; i++) x[i] += (rnd() * 2 - 1) * 0.5 * (1 - i / (sr * hit));
   }
-  // resonators: two-pole, each mode detuned a few percent so no two sounds ring alike
-  for (const [f0, tau, lvl] of MODES[kind][wood ? 'wood' : 'grp']) {
-    const f = f0 * (0.93 + 0.14 * rnd()), r = Math.exp(-1 / (tau * sr)), c = 2 * r * Math.cos(2 * Math.PI * f / sr), g = lvl * Math.sin(2 * Math.PI * f / sr);
-    let a = 0, b = 0;
-    for (let i = 0; i < n; i++) { const v = c * a - r * r * b + x[i] * g; b = a; a = v; y[i] += v; }
-  }
+  const y = ring(x, MODES[kind][wood ? 'wood' : 'grp'], sr, rnd);
   let peak = 0;
   for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(y[i]));
   const fade = Math.floor(sr * 0.02);
@@ -102,28 +99,15 @@ export function rigEvents(play, rnd = Math.random) {
   };
 }
 
-export function createRigSound(wood = typeof location !== 'undefined' && new URLSearchParams(location.search).get('boat') === 'endeavour') {
-  let ctx = null, out = null, muted = false;
-  function play(kind, strength, delay = 0) {
-    const data = synth(kind, strength, wood, ctx.sampleRate), buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
-    buf.getChannelData(0).set(data);
-    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf;
-    g.gain.value = GAIN[kind] * (0.3 + 0.7 * strength);
-    s.connect(g);
-    if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = (Math.random() - 0.5) * 0.8; g.connect(p); p.connect(out); } else g.connect(out);
-    s.start(ctx.currentTime + delay);
-  }
-  const events = rigEvents(play);
-  return {
-    start(shared) {
-      if (!ctx) {
-        ctx = shared; if (!ctx) return;
-        out = ctx.createGain(); out.gain.value = muted ? 0 : 1; out.connect(ctx.destination);
-      }
-      if (ctx.state === 'suspended') ctx.resume();
-    },
-    setMuted(m) { if (muted === !!m) return; muted = !!m; if (out) out.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.05); },
-    get muted() { return muted; },
-    update(dt, s) { if (ctx && !muted && ctx.state === 'running') events(clamp(num(dt), 0, 0.25), s); },
-  };
+export function createRigSound({ aboard, loa, beam, bowZ, sternZ }, wood = typeof location !== 'undefined' && ['endeavour', 'bluenose'].includes(new URLSearchParams(location.search).get('boat'))) {
+  const side = () => (Math.random() < 0.5 ? -1 : 1), ref = 10 * (loa / 10) ** 0.6;
+  const from = { creak: () => [side() * beam * 0.35, 0.08 * loa, 0.1 * loa], rope: () => [side() * beam * 0.4, 0.1 * loa, 0.25 * loa], tap: () => [0, 0.5 * loa, -0.06 * loa], click: () => [side() * beam * 0.3, 0.1 * loa, 0.28 * loa],
+    boom: () => [0, 0.2 * loa, 0.1 * loa], snap: () => [side() * 0.1 * loa, 0.45 * loa, 0.1 * loa], groan: () => [0, 0, bowZ * 0.5] };
+  const events = rigEvents((kind, strength, delay = 0) => {
+    if (!audio.audible('yacht')) return;
+    const sr = audio.ctx.sampleRate, data = synth(kind, strength, wood, sr), buf = new AudioBuffer({ length: data.length, sampleRate: sr }); buf.copyToChannel(data, 0);
+    audio.shot(buf, 'yacht', { gain: 2.6 * GAIN[kind] * (0.3 + 0.7 * strength), pos: aboard(...from[kind]()), ref, delay, wet: kind === 'tap' ? 0.25 : 0.12 });
+    if (kind === 'boom' && strength > 0.5) audio.duck(0.55, 0.2);
+  });
+  return { update(dt, s) { if (audio.desk) events(clamp(num(dt), 0, 0.25), s); } };
 }

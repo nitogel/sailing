@@ -20,7 +20,7 @@ export default {
   'SOUND': 'ЗВУК', 'SKIPPER': 'ШКІПЕР', 'NAME': 'ІМ’Я',
   'Your name, shown above your boat to other players. Click to edit, Enter to save.': 'Ваше ім’я, його бачать інші гравці над вашою яхтою. Клацніть, щоб змінити, Enter – зберегти.',
   'YACHT (reloads)': 'ЯХТА (перезапуск)', 'LANGUAGE (reloads)': 'МОВА (перезапуск)',
-  'Sloop 10 m': 'Шлюп, 10 м', 'Hanse 460 14 m': 'Hanse 460, 14 м', 'Comanche 30.5 m': 'Comanche, 30,5 м', 'Endeavour J-class 39.6 m': 'Endeavour, клас J, 39,6 м',
+  'Optimist 2.3 m': 'Оптиміст, 2,3 м', 'Sloop 10 m': 'Шлюп, 10 м', 'Hanse 460 14 m': 'Hanse 460, 14 м', 'Gipsy Moth IV 16.2 m': 'Gipsy Moth IV, 16,2 м', 'Maiden 17.7 m': 'Maiden, 17,7 м', 'Australia II 19.2 m': 'Australia II, 19,2 м', 'Bluenose 43.6 m': 'Bluenose, 43,6 м', 'Comanche 30.5 m': 'Comanche, 30,5 м', 'Endeavour J-class 39.6 m': 'Endeavour, клас J, 39,6 м',
   'HOTKEYS': 'КЛАВІШІ',
   help: `<kbd>Y</kbd> наступна яхта (з перезавантаженням)<br>
   <kbd>A</kbd>/<kbd>D</kbd> або <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> стерно<br>
@@ -51,8 +51,13 @@ export default {
   'Wind': 'Вітер', 'Water': 'Вода', 'Boat': 'Яхта', 'wind sound': 'звук вітру', 'water sound': 'звук води', 'yacht sounds (engine, horn)': 'звуки яхти (двигун, гудок)',
   'Mute {0}': 'Вимкнути {0}', 'Unmute {0}': 'Увімкнути {0}',
   'W|mark': 'Н', 'G|mark': 'В', 'Pin': 'Пін', 'RC': 'ГК',   // on the chart: навітряний знак, ворота, пін-буй, судно гоночного комітету
+  'Optimist': 'Оптиміст', '2.3 m · 1.1 m beam': '2,3 м · ширина 1,1 м', 'The boat most sailors started in, at the age of eight. One sail, one child, no engine but a paddle. Best under 20 knots of wind.': 'Човен, з якого у вісім років починає більшість яхтсменів. Одне вітрило, одна дитина, замість двигуна – весло. Найкраще до 20 вузлів вітру.',
   'Sloop': 'Шлюп', '10 m · 3.2 m beam': '10 м · ширина 3,2 м', 'Nimble and forgiving. Quick to tack. The best boat to learn on.': 'Спритний і вибачливий. Швидко робить оверштаг. Найкращий вибір для навчання.',
   '14 m · 4.8 m beam': '14 м · ширина 4,8 м', 'Modern cruiser-racer. More power and momentum, still easy to handle.': 'Сучасна круїзно-гоночна яхта. Потужніша та інертніша, але керувати нею все ще легко.',
+  'Gipsy Moth IV': 'Gipsy Moth IV', '16.2 m · 3.2 m beam': '16,2 м · ширина 3,2 м', 'Francis Chichester sailed her alone around the world in 1966–67. Two masts, a long keel and a tiller.': 'На ній Френсіс Чичестер у 1966–67 роках сам обійшов навколо світу. Дві щогли, довгий кіль і румпель.',
+  'Maiden': 'Maiden', '17.7 m · 5.0 m beam': '17,7 м · ширина 5,0 м', 'Raced around the world in 1989–90 by the first all-woman crew. Stiff and fast in a blow.': 'У 1989–90 роках на ній пройшла навколосвітню гонку перша повністю жіноча команда. Стійка і швидка у свіжий вітер.',
+  'Australia II': 'Australia II', '19.2 m · 3.6 m beam': '19,2 м · ширина 3,6 м', 'Took the America’s Cup from New York in 1983, after 132 years. The secret was the wings on her keel.': 'У 1983 році забрала Кубок Америки з Нью-Йорка, де він пробув 132 роки. Секретом були крила на кілі.',
+  'Bluenose': 'Bluenose', '43.6 m · 8.2 m beam': '43,6 м · ширина 8,2 м', 'The fishing schooner on Canada’s ten-cent coin. 258 tonnes under gaff sails: think well ahead.': 'Рибальська шхуна з канадської монети в десять центів. 258 тонн під гафельними вітрилами: думайте заздалегідь.',
   'Comanche': 'Comanche', '30.5 m · 7.8 m beam': '30,5 м · ширина 7,8 м', 'Record-breaking ocean racer. Swings her keel to windward and planes at over 20 knots.': 'Океанська гоночна яхта, що била рекорди. Відхиляє кіль на вітер і глісує швидше за 20 вузлів.',
   'Endeavour J-class': 'Endeavour, клас J', '39.6 m · 6.0 m beam': '39,6 м · ширина 6,0 м', 'Classic 1934 racer. Huge sails, long overhangs, slow to turn.': 'Класична гоночна яхта 1934 року. Величезні вітрила, довгі звиси, повільні повороти.',
   'The game reloads to switch yachts.': 'Щоб змінити яхту, гра перезавантажиться.',
@@ -143,6 +148,7 @@ export default {
 
   // ---- throttle.js
   'Engine: drag the lever (T / G keys, Space = neutral). Double-click = neutral.': 'Двигун: тягніть важіль (клавіші T / G, Space – нейтраль). Подвійне клацання – нейтраль.',
+  'Paddle: drag the lever for harder strokes (T / G keys, Space = stop)': 'Весло: тягніть важіль, щоб гребти сильніше (клавіші T / G, Space – стоп)', 'PADDLING': 'ГРЕБЕМО', 'PADDLE OFF': 'БЕЗ ВЕСЛА',
   'ENGINE OFF': 'ДВИГ. ВИМК', 'STARTING…': 'ПУСК…', '{0} RPM': '{0} ОБ/ХВ', 'AHD': 'ВПЕР', 'AST': 'НАЗ', 'NEUTRAL': 'НЕЙТРАЛЬ', 'AHEAD {0}%': 'ВПЕРЕД {0}%', 'ASTERN {0}%': 'НАЗАД {0}%',
   'Mainsail: full / reef 1 / reef 2 / down (key 1)': 'Грот: повний / риф 1 / риф 2 / прибрано (клавіша 1)', 'Jib: unfurl / furl (hold 2 / 3 for partial)': 'Стаксель: розкрутити / закрутити (тримайте 2 / 3, щоб частково)',
   'VANG': 'ВІДТЯЖКА', 'Boom vang: eased / half / hard (Shift + W / S for anything between)': 'Відтяжка гіка: вільно / наполовину / туго (Shift + W / S для проміжних значень)',
@@ -164,7 +170,7 @@ export default {
   '5 THROW LINES': '5 ПОДАТИ ШВАРТОВИ', '5 CAST OFF': '5 ВІДДАТИ ШВАРТОВИ', 'Throw / cast off mooring lines (5)': 'Подати / віддати швартови (5)', 'FENDERS': 'КРАНЦІ', 'STOWED': 'ПРИБРАНО', 'OUT': 'ЗА БОРТОМ', '6 FENDERS': '6 КРАНЦІ', 'Fenders out / stowed (6)': 'Кранці за борт / прибрати (6)',
   marina: `Підходьте повільно під двигуном (важіль на нейтраль / назад – зважайте, що гвинт заносить корму). Заходьте між червоним (ліворуч) і зеленим (праворуч) вогнями, цільтеся в зелений контур, зупиніться рівно (&lt; 0.5 вуз) і натисніть <b>5</b>, щоб подати швартови. Кранці за бортом (<b>6</b>) пом’якшують дотики.`,
   'Hard contact! ({0} kn)': 'Сильний удар! ({0} вуз)', 'Target: {0}': 'Місце: {0}', 'Fenders out': 'Кранці за бортом', 'Fenders stowed': 'Кранці прибрано',
-  'At the harbour entrance - engine on, sails stowed. Aim between the lights.': 'Ви біля входу в гавань – двигун працює, вітрила прибрано. Прямуйте між вогнями.',
+  'At the harbour entrance - sail down, paddle in hand. Aim between the lights.': 'Ви біля входу в гавань: вітрило спущене, весло в руках. Цільтеся між вогнями.', 'At the harbour entrance - engine on, sails stowed. Aim between the lights.': 'Ви біля входу в гавань – двигун працює, вітрила прибрано. Прямуйте між вогнями.',
   'Not in a berth - bring the boat inside the green outline first': 'Ви не на місці – спершу заведіть яхту в зелений контур', 'Too fast to throw lines ({0} kn, max 0.5)': 'Зашвидко, щоб подати швартови ({0} вуз, найбільше 0.5)', 'Not aligned with the berth ({0} deg off, max {1})': 'Яхта стоїть криво (відхилення {0}°, найбільше {1}°)',
   'Lines secured': 'Швартови закріплено', 'Lines cast off': 'Швартови віддано', 'Harbour entered - mooring timer running': 'Ви в гавані – час швартування пішов', 'Fenders still out - stow them (6) when under way': 'Кранці досі за бортом – на ходу їх прибирають (6)',
   'Score': 'Бали', 'Entrance to lines': 'Від входу до швартовів', 'n/a (started inside)': '– (почали всередині)', 'Max contact speed': 'Найсильніший дотик', 'Contacts (hard)': 'Дотики (удари)', 'Alignment error': 'Відхилення', '{0} deg, {1} m off-centre': '{0}°, {1} м від осі',

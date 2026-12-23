@@ -8,7 +8,13 @@ A 3D sailing simulator that runs in the browser. Trim the sails, race other peop
 
 ## What's in it
 
-- **Four yachts:** a 10 m sloop, a Hanse 460 cruiser (14 m), the 100 ft racer *Comanche* (30.5 m, canting keel, planes at over 20 kn) and the J-class *Endeavour* (39.6 m).
+- **Nine boats:** an Optimist, the 2.3 m dinghy children learn in, a 10 m sloop to learn on, a Hanse 460 cruiser (14 m) and six famous yachts:
+  - *Gipsy Moth IV* (16.2 m): the ketch Francis Chichester sailed alone around the world in 1966-67.
+  - *Maiden* (17.7 m): raced around the world in 1989-90 by the first all-woman crew.
+  - *Australia II* (19.2 m): took the America's Cup from New York in 1983, with wings on her keel.
+  - *Comanche* (30.5 m): 100 ft racer with a canting keel, planes at over 20 kn.
+  - *Endeavour* (39.6 m): J-class from 1934.
+  - *Bluenose* (43.6 m): the Canadian fishing schooner, 258 tonnes under gaff sails.
 - **Sailing physics:** lift and stall on the sails, keel and rudder, buoyancy on real waves, heel, leeway, reefing, spinnaker, telltales on the sails.
 - **Multiplayer:** everyone shares one sea and one wind, with voice over VHF or by shouting to boats nearby.
 - **Racing:** windward-leeward courses with a 3-minute start sequence, mark roundings, penalties and a live leaderboard. A committee boat with her crew hoists the start flags, shows the countdown on her mast and marks the end of the line. HOW TO RACE has a diagram of the course.
@@ -99,7 +105,9 @@ npm run deploy
 | `forecast.js`, `weather.js` | The shared weather schedule, and how it looks and sounds |
 | `crew.js`, `crewbody.js`, `crewpose.js` | The people aboard: what they do, their bodies, their arms and legs |
 | `harbour.js`, `harbourpaths.js` | People, gulls and small boats in the harbour |
-| `camera.js`, `movie.js`, `rigsound.js` | Camera views and photo mode; the shots of movie mode; creaks, ropes and halyards |
+| `camera.js`, `movie.js` | Camera views and photo mode; the shots of movie mode |
+| `soundbake.js`, `sounds/`, `audio.js` | The sound bank: synthesised at load, with recordings over some of it; and the mixing desk: 3D, echo, ducking, limiter |
+| `watersound.js`, `windsound.js`, `rigsound.js`, `enginesound.js`, `horn.js`, `ambience.js` | What you hear: hull and sea, wind and sails, creaks and halyards, engine, horns, the shore |
 | `race.js`, `course.js` | Racing rules, course layout, which flags are up when |
 | `committee.js` | The committee boat: model, flags, clock, crew |
 | `howto.js` | The racing help with the course diagram |
@@ -117,4 +125,4 @@ Coastline © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributo
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The recordings in `sounds/` are CC0; [who made them](sounds/README.md).

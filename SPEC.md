@@ -30,11 +30,16 @@ World axes: Y up. Compass heading 0 = north = -Z, increasing clockwise (east = +
 | `forecast.js` | weather schedule: pure function of shared time, `weatherAt(ms)`, `squallAt(x, z, ms, dir, amount)`, `strikeAt(ms)`; no network messages; runs in node |
 | `weather.js` | `createWeather({...})`: rain, squall curtains, lightning, thunder, and the numbers for light, haze, clouds and sea. `?weather=` holds a state on localhost |
 | `harbour.js`, `harbourpaths.js` | `createHarbour({...})`: moored boats, walkers, gulls, small boats, all from shared time; paths and `giveWay()` (local) run in node |
+| `optimist.js` | the Optimist: `OPTIMIST` (numbers), `PRAM` (hull lines), `buildPram()`, `sailArt()`, `setSprit()`, `setHands()`, `SEAT`. Imports only three.js |
 | `crew.js`, `crewbody.js`, `crewpose.js` | `createCrew(yacht, {...})`: one skinned mesh for everybody aboard; `crewStatic(spec)` for other players' boats; two-bone IK and steps run in node |
 | `camera.js` | `createCameraRig({...})`: views, handheld motion, lens drops, photo mode. `rig.frozen` pauses the world (offline only) |
 | `resume.js` | reads what the browser remembers of the boat (`boat.last`, written by `saveBoat` in main.js): place, trim, lines, anchor, wind. Pure, `resume.test.mjs` |
 | `movie.js` | movie mode: the list of shots, when it starts (`IDLE` seconds without input) and cuts. Pure, `movie.test.mjs` |
-| `rigsound.js` | `createRigSound()`: rigging and hull noises, synthesised as they happen |
+| `soundbake.js` | pure: `bake(emit)` synthesises every loop (`LOOPS`, all at -20 dB) and one-shot (`SHOTS`, in variants) once at load, in a worker. `soundbake.test.mjs` |
+| `sounds/` | recordings (CC0, credits in its README) that `audio.js` lays over the baked sounds of the same name: hull, sea, halyards, engine, flapping sails (`CLIPS`). A file that does not load leaves the baked sound. Cut by hand with `tools/clips.mjs` from the originals in `tools/recordings/` (not in git); same loudness as the baked ones |
+| `audio.js` | the mixing desk, one `AudioContext`: `loop(name, kind, {at})` → setter, `shot(name, kind, {gain, pos})`, `point()`, `duck()`, `setSpace()`, `setMuted(kind)`, `hush()`. The camera is the listener. Everything but radio, VHF and voice chat plays through it |
+| `watersound.js`, `windsound.js`, `enginesound.js`, `horn.js`, `ambience.js` | what plays when: hull and sea; wind and sails; diesel; horns; shore, insects, gulls, marina, other boats. Levels are in each file's `TUNE` |
+| `rigsound.js` | `createRigSound(hull)`: rigging and hull noises, synthesised as they happen |
 | `course.js` | pure: `layoutCourse(...)` (also run by the server), `signals(state, cd, ocs, last)` = flags on the committee boat, `segSeg(...)` = distance between two hulls. `course.test.mjs` |
 | `committee.js` | `createCommittee({mobile})` → `{group, beam, bow, stern, board(), update()}`: the committee boat. Her origin is the signal mast, where the start line ends. `race.js` moves her and makes her solid |
 | `wind.js` | `class Wind` |
@@ -96,6 +101,9 @@ Physics (rigid body, semi-implicit Euler, substep to dt<=1/120):
 - **Shelter** (`lee.js`): behind land the wind is weaker and the waves are lower, because they grow with the open water upwind. A 40 m grid over the map, solved in one sweep when the wind changes; `Wind.sample`, `calmAt` and the ocean shaders all read it.
 - **Wind shadows of sails**: other players' boats take the wind downwind of their apparent wind; running, the main takes half of the jib's wind.
 - **Running**: an eased sail stays out on its side until the wind is ~15 deg by the lee, then gybes.
+- **Boats**: every boat is `C0` (the sloop) with the changes in `OVER[id]` and hull lines in `VHS[id]`; `spec(id)` gives both for any boat. A new boat also needs a line in `FLEET` (main.js, plus a start-screen card), `BOATS` (worker.js), `RIG` (navlights.js), `TACKLE` (anchorage.js), `BERTHS` (marina.js), `DRESS` (crew.js), `uk.js` and the `boatSel` list in index.html. remote.js builds the light model from `spec(id)`.
+- **Optimist** (`optimist.js`): her numbers, hull lines, parts, sail picture and hands are in a file of her own; yacht.js, remote.js, crew.js and camera.js take them from there. `VHS.optimist.pram` replaces the hull formulas, `rig.bare` = a mast with no wires or fittings, `rig.peak` = how far the spritsail's head rises, `rig.chord` = its width at each height. The sailor is ballast (`cant.side`, no `cant.m`), paddles instead of an engine (`engine.paddle`, `exh: null`), and rights her after a capsize (`capsizeHeel`, `turtle`, `recover`, `right`).
+- **Second mast** (Gipsy Moth IV, Bluenose, `rig.mast2`): its sail is drawn on its own, but its force is a share of the main's: same angle, gusts and reefs. A gaff sail is `rig.head` + `rig.rise`. A tiller is `geo.tiller`.
 - Results (polars, periods, stopping distances, gale handling) are in `.claude/rules/physics.md`; `tools/physics.html` measures them again.
 - **Ballast righting**: centre of mass low (keel bulb), so heel produces righting moment via buoyancy shift + explicit righting arm term if needed.
 - **Hydrodynamics** in boat frame: forward drag (skin + wave-making rising steeply near hull speed 1.34*sqrt(LWL_ft) ≈ 4 m/s), large lateral resistance from keel as a foil (lift ∝ leeway angle, gives realistic leeway 3–6°), yaw damping.

@@ -3,6 +3,7 @@
 //   rig.frozen: photo mode offline pauses the world (online it keeps running: the others must not see the boat stop).
 import * as THREE from 'three';
 import { HULL } from './yacht.js';
+import { SEAT } from './optimist.js';
 import { createMovie } from './movie.js';
 import { tr, localize } from './i18n.js';
 
@@ -46,6 +47,7 @@ body.photo .view3d { cursor: grab; touch-action: none; }
 
 export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundHeight, net, race, getDn, getPost, getRain }) {
   const LOA = yacht.dims.loa, BK = LOA / 10, dom = renderer.domElement, still = matchMedia('(prefers-reduced-motion: reduce)');
+  let seat = 1;   // which side the Optimist's sailor sits on, in the helm view
   let shake = true; try { shake = localStorage.getItem('cam.shake') !== '0'; } catch {}
 
   // ---- views ----
@@ -69,7 +71,9 @@ export function createCameraRig({ camera, renderer, scene, yacht, ocean, groundH
     camera.up.set(0, 1, 0);
     if (VIEWS[view] === 'helm') {
       const z = HULL.sternZ - 0.07 * LOA, g = yacht.group; g.updateMatrixWorld();
-      camera.position.copy(g.localToWorld(_eye.set(0.42 * HULL.beam(z), HULL.sheerY(z) + 1.75 + 0.012 * LOA, z)));
+      _eye.set(0.42 * HULL.beam(z), HULL.sheerY(z) + 1.75 + 0.012 * LOA, z);
+      if (yacht.id === 'optimist') { const th = yacht.sails.main.theta; if (Math.abs(th) > 0.04) seat += (-Math.sign(th) - seat) * ease(2.5, dt); _eye.set(0.52 * seat, SEAT.y + 0.62, SEAT.z + 0.1); }   // a child on the windward gunwale
+      camera.position.copy(g.localToWorld(_eye));
       camera.up.lerp(_want.set(0, 1, 0).applyQuaternion(g.quaternion), 0.45).normalize();   // the head stays more level than the deck
       const y = h + orbYaw, q = orbPitch - 0.1;
       camera.lookAt(_tgt.set(Math.sin(y) * Math.cos(q), -Math.sin(q), -Math.cos(y) * Math.cos(q)).add(camera.position));
