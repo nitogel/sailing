@@ -399,8 +399,8 @@ export function createCrew(yacht, { mobile = false, mark, peers, idle } = {}) {
     if (sideT > 0.35) { side = want; sideT = 0; for (const p of people) p.sideAt = t + (p.role === 'helm' ? 1.1 : 0.25 + p.i * 0.22); }
     const rest = idle?.() || false, lean = Math.abs(heel), air = T.tws || 0;
     strong = !rest && (strong ? lean > 0.12 && air > 5 : lean > 0.19 && air > 6.5);
-    // storm suits on at 22 kn, when the panel says 'Strong breeze'; back to normal clothes once it has blown under 17 kn for 20 s in all
-    if (air > 11.3) { storm = true; calm = 0; } else if (air < 8.7 && (calm += dt) > 20) storm = false;
+    // storm suits on at 34 kn, when the panel says 'Gale'; back to normal clothes after 20 s under it, so a lull between gusts changes nothing
+    if (air > 17.5) { storm = true; calm = 0; } else if ((calm += dt) > 20) storm = false;
     mesh.geometry = storm ? suits : plain;
     // what the hands on the lines are asked to do
     if (last.sheet === null) Object.assign(last, { sheet: controls.sheet, reef: controls.mainReef, furl: controls.jibFurl, car: controls.jibCar, spin: !!controls.spinnaker });
